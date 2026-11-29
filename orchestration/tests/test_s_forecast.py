@@ -86,9 +86,15 @@ class FakeCommands:
         self.errors = errors or (lambda line, now: None)
         self.report_times: list[datetime] = []
 
+    @staticmethod
+    def clock(instant: datetime) -> str:
+        """The "HH:MM" Helsinki time for the rules and the recorded calls. A timer can fire a moment early, so
+        the clock reads 1 s ahead (the `near()` tolerance): 10:19:59.999 is 10:20."""
+        return (instant + timedelta(seconds=1)).astimezone(HELSINKI).strftime("%H:%M")
+
     @activity.defn(name="run_command")
     async def run_command(self, request: CommandRequest) -> CommandResult:
-        now = activity.info().current_attempt_scheduled_time.astimezone(HELSINKI).strftime("%H:%M")
+        now = self.clock(activity.info().current_attempt_scheduled_time)
         self.calls.append((request.kind, request.args, now))
         self.requests.append(request)
         self.schedule_to_close.append(activity.info().schedule_to_close_timeout)
@@ -200,7 +206,7 @@ async def test_every_gate_opens_and_the_model_runs_at_the_afternoon_cut(env):
     assert [request.interruptible for request in outage] == [True, False, True, False]
     # One check per gate at its start (several gates share 09:00).
     assert sorted(fake.times(readiness(issue, "morning"))) == ["09:00", "09:00", "09:00", "09:30", "10:05"]
-    assert sorted(fake.times(readiness(issue, "afternoon"))) == ["09:15", "12:00", "13:00", "13:30", "14:00"]
+    assert sorted(fake.times(readiness(issue, "afternoon"))) == ["09:20", "12:00", "13:00", "13:30", "14:00"]
     # Every store ends within the bound that keeps it ahead of payload cleanup (spec S6).
     stores = [timeout for timeout, args in zip(fake.schedule_to_close, fake.names()) if "--from-payload=" in args]
     assert len(stores) == 2 and all(timeout <= STORE_SCHEDULE_TO_CLOSE < timedelta(days=RETENTION_DAYS)
@@ -486,7 +492,7 @@ async def test_a_failed_readiness_check_fails_the_run_at_once(env):
     fake = BrokenAfternoon()
     with pytest.raises(WorkflowFailureError):
         await run_daily(env, fake, SForecastInput(await tomorrow(env)))
-    # The failed 09:15 check (not recorded) ends the run: nothing runs after the 09:00 checks.
+    # The failed 09:20 check (not recorded) ends the run: nothing runs after the 09:00 checks.
     assert max(at for _, _, at in fake.calls) == "09:00"
     assert fake.reports == []
 
@@ -506,7 +512,7 @@ CLOSED_GATES = {
     "day_ahead_d1": ("spot:fetch-neighbours", every_10("13:00", "17:50"), "17:58", "18:00", "deadline_missed"),
     "jao_capacity_d": ("jao:fetch", every_10("09:00", "11:20"), "11:28", "11:30", "inputs_missing"),
     "jao_capacity_d1": ("jao:fetch", every_10("12:00", "17:50"), "17:58", "18:00", "deadline_missed"),
-    "weather_ecmwf_00z": ("weather:fetch --only=ecmwf_00z", every_10("09:15", "17:55"), "17:58", "18:00",
+    "weather_ecmwf_00z": ("weather:fetch --only=ecmwf_00z", every_10("09:20", "17:50"), "17:58", "18:00",
                           "deadline_missed"),
     "weather_prev_day1_morning": ("weather:fetch --only=ecmwf_prev_day1", ["09:30", "09:40", "09:50"], "09:58",
                                   "11:30", "inputs_missing"),
@@ -696,6 +702,39 @@ async def test_a_scheduled_gate_whose_start_timer_fires_after_its_deadline_misse
     assert result.status == "no_forecast" and result.missing == ["weather_prev_day1_morning"]
     assert [r.reason for r in fake.reports] == ["inputs_missing"]
     assert not any(args[0] == "predict" for _, args, _ in fake.calls)
+
+
+async def test_a_pass_that_overruns_keeps_the_later_passes_on_the_gate_grid(env, monkeypatch):
+    """PR #44 review: the 09:20 weather_ecmwf_00z fetch runs 15 minutes (to 09:35). The next pass is
+    the first slot of the gate's own grid after that (09:40), not 09:35, so no later pass starts at
+    :15 with the hourly `weather-fetch-ecmwf-00z` collector. As above, only that one fetch is a
+    workflow timer of the same length (unsandboxed worker); the gates are the real workflow code."""
+    issue = await tomorrow(env)
+    command = ["weather:fetch", "--only=ecmwf_00z"]
+    fake = FakeCommands(ready={"weather_ecmwf_00z": from_time("10:20")})
+    original = SDailyForecast._fetch
+
+    async def slow_first_weather_fetch(self, args, until):
+        if args == command and workflow.now() < helsinki(issue, "09:21"):
+            await workflow.sleep(timedelta(minutes=15))
+            return {"command": "weather:fetch", "error": "test_error", "step": "fetch"}
+        return await original(self, args, until)
+
+    monkeypatch.setattr(SDailyForecast, "_fetch", slow_first_weather_fetch)
+    async with Worker(env.client, task_queue=QUEUE, workflows=[SDailyForecast],
+                      activities=[fake.run_command, fake.report_issue], workflow_failure_exception_types=[Exception],
+                      workflow_runner=UnsandboxedWorkflowRunner()):
+        result = await env.client.execute_workflow(SDailyForecast.run, SForecastInput(issue),
+                                                   id=f"s-test-{uuid.uuid4()}", task_queue=QUEUE)
+
+    assert result.status == "forecast_stored" and fake.reports == []
+    line = " ".join(command)
+    # Timed from the pass start, the passes would be 09:35, 09:45, 09:55, 10:05 and 10:15.
+    assert at_times(fake, fetch(line), issue, ["09:40", "09:50", "10:00", "10:10"])
+    checks = [at for at, name in zip(fake.attempt_times, fake.names()) if name == readiness(issue, "afternoon")]
+    grid = [helsinki(issue, f"{hour:02d}:{minute:02d}") for hour in range(9, 18) for minute in range(0, 60, 10)]
+    assert checks and all(any(near(at, slot) for slot in grid) for at in checks)
+    assert any(near(at, helsinki(issue, "10:20")) for at in checks)
 
 
 async def test_a_row_that_appears_after_the_cut_never_opens_the_gate(env):

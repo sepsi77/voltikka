@@ -181,6 +181,25 @@ class FetchWeatherStagedCommandTest extends TestCase
         $this->assertSame(['forecast_runs_stored' => 1], array_intersect_key($this->lastJsonLine()['counts'], ['forecast_runs_stored' => 0]));
     }
 
+    public function test_run_date_is_a_saved_data_option_only_when_given(): void
+    {
+        // A payload saved before --run-date existed has no `run-date` key; a replay without the
+        // option must still match it (StagedImport compares the saved options exactly).
+        $this->fakeApi();
+        $options = ['--only' => ['ecmwf_00z'], '--point' => ['ee01_hiiumaa']];
+
+        $this->assertSame(0, Artisan::call('weather:fetch', $options + ['--fetch-only' => true]));
+        $default = ImportPayloadReader::open($this->lastJsonLine()['payload']['path'])->header()['options'];
+        $this->assertArrayNotHasKey('run-date', $default);
+
+        $this->assertSame(0, Artisan::call('weather:fetch', $options + ['--run-date' => '2026-10-31', '--fetch-only' => true]));
+        $reference = $this->lastJsonLine()['payload'];
+        $this->assertSame('2026-10-31', ImportPayloadReader::open($reference['path'])->header()['options']['run-date']);
+        // The store of a --run-date payload needs the same option.
+        $this->assertSame(1, Artisan::call('weather:fetch', $options + ['--from-payload' => $reference['path']]));
+        $this->assertSame('options_mismatch', $this->lastJsonLine()['reason']);
+    }
+
     public function test_ecmwf_00z_not_available_answer_is_saved_and_stays_a_quiet_wait_in_every_mode(): void
     {
         Http::fake(['single-runs-api.open-meteo.com/*' => Http::response(

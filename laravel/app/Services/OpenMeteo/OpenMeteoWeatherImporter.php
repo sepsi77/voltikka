@@ -133,22 +133,36 @@ class OpenMeteoWeatherImporter
     }
 
     /**
-     * Store one hourly forecast vintage in hourly_forecast_runs. Returns false when the same
-     * payload is already stored. Index 0 of every series is the UTC hour that starts at
-     * first_timestamp: the API time plus the product's time_shift_seconds (-3600 for a
-     * preceding-hour mean such as shortwave_radiation).
+     * True when a series has an empty value after its first hour. The first hour is exempt:
+     * shortwave_radiation is the mean of the preceding hour, so a run's first hour has none.
+     * Open-Meteo answers a run that is still being published with empty later hours.
      *
-     * @param  array{variables: list<string>, time_shift_seconds?: int}  $product
-     * @param  array<string, mixed>  $payload  Forecast response (timeformat=unixtime, GMT)
+     * @param  array<string, mixed>  $seriesByVariable  variable => hourly values
      */
-    public function storeHourlyForecastRun(
-        string $productKey,
-        array $product,
-        string $point,
-        array $payload,
-        ?string $issuedAt,
-        CarbonInterface $fetchedAt
-    ): bool {
+    public static function hasEmptyHours(array $seriesByVariable): bool
+    {
+        foreach ($seriesByVariable as $series) {
+            foreach (array_slice(array_values((array) $series), 1) as $value) {
+                if ($value === null) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The checked UTC hours and normalized series of an hourly forecast answer (units, consecutive
+     * hours, equal lengths; a non-finite or non-numeric value becomes null). Throws on a wrong unit
+     * or shape, so the point fails instead of storing wrong values.
+     *
+     * @param  array{variables: list<string>}  $product
+     * @param  array<string, mixed>  $payload
+     * @return array{0: list<int>, 1: array<string, list<float|null>>}
+     */
+    public function hourlyForecastSeries(array $product, array $payload): array
+    {
         $this->assertUnits($payload, $product['variables'], 'hourly');
         $times = $this->hourlyTimes($payload);
         $hourCount = count($times);
@@ -171,6 +185,28 @@ class OpenMeteoWeatherImporter
             $values[$variable] = array_map(fn ($value) => $this->number($value), array_values($series));
         }
 
+        return [$times, $values];
+    }
+
+    /**
+     * Store one hourly forecast vintage in hourly_forecast_runs. Returns false when the same
+     * payload is already stored. Index 0 of every series is the UTC hour that starts at
+     * first_timestamp: the API time plus the product's time_shift_seconds (-3600 for a
+     * preceding-hour mean such as shortwave_radiation).
+     *
+     * @param  array{variables: list<string>, time_shift_seconds?: int}  $product
+     * @param  array<string, mixed>  $payload  Forecast response (timeformat=unixtime, GMT)
+     */
+    public function storeHourlyForecastRun(
+        string $productKey,
+        array $product,
+        string $point,
+        array $payload,
+        ?string $issuedAt,
+        CarbonInterface $fetchedAt
+    ): bool {
+        [$times, $values] = $this->hourlyForecastSeries($product, $payload);
+        $hourCount = count($times);
         $firstTimestamp = $times[0] + (int) ($product['time_shift_seconds'] ?? 0);
         $now = now();
 

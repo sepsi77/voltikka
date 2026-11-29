@@ -35,13 +35,16 @@ use Throwable;
  */
 class FetchWeather extends Command
 {
-    use StagedImport;
+    use StagedImport {
+        stagedDataOptions as private allDataOptions;
+    }
 
     protected $signature = 'weather:fetch
                             {--from= : Observed backfill start date (YYYY-MM-DD, Europe/Helsinki local day)}
                             {--to= : Observed backfill end date, inclusive (default yesterday)}
                             {--point=* : Only these point keys (default: all configured points of each part)}
-                            {--only=* : Only these parts: observed, observed_hourly, ecmwf_ens, ecmwf_ec46, ecmwf_seas5, solar_ghi, ecmwf_00z, ecmwf_prev_day1}';
+                            {--only=* : Only these parts: observed, observed_hourly, ecmwf_ens, ecmwf_ec46, ecmwf_seas5, solar_ghi, ecmwf_00z, ecmwf_prev_day1}
+                            {--run-date= : ecmwf_00z only: fetch the run of this Helsinki date instead of today (YYYY-MM-DD, not in the future), to refetch a past run}';
 
     protected $description = 'Fetch Open-Meteo observed weather and forecast/outlook vintages for market reviews and models';
 
@@ -52,6 +55,9 @@ class FetchWeather extends Command
 
     /** @var array<string, array<string, mixed>> part => ecmwf_00z run plan (fetch step, S19) */
     private array $singleRuns = [];
+
+    /** --run-date: the run date of every single-run part, instead of the fetch date */
+    private ?string $runDate = null;
 
     public function __construct(
         private readonly OpenMeteoService $client,
@@ -137,6 +143,23 @@ class FetchWeather extends Command
             return $this->stagedFailure('fetch', 'invalid_options');
         }
 
+        $this->runDate = null;
+        if ($this->option('run-date') !== null) {
+            $singleRunParts = array_keys(array_filter($hourlyForecasts, fn ($product) => ($product['run_hour_utc'] ?? null) !== null));
+            try {
+                $date = Carbon::createFromFormat('!Y-m-d', (string) $this->option('run-date'), $timezone);
+            } catch (Throwable) {
+                $date = null;
+            }
+            if ($requestedParts === [] || array_diff($requestedParts, $singleRunParts) !== []
+                || $date === null || $date->format('Y-m-d') !== $this->option('run-date') || $date->greaterThan(Carbon::now($timezone))) {
+                $this->error('--run-date needs --only=ecmwf_00z and a date YYYY-MM-DD that is not in the future.');
+
+                return $this->stagedFailure('fetch', 'invalid_options');
+            }
+            $this->runDate = $date->format('Y-m-d');
+        }
+
         try {
             $from = $backfill
                 ? Carbon::createFromFormat('!Y-m-d', (string) $this->option('from'), $timezone)
@@ -170,6 +193,17 @@ class FetchWeather extends Command
     protected function stagedImportSource(): string
     {
         return 'open-meteo';
+    }
+
+    /**
+     * --run-date is recorded only when given, so a payload saved before the option existed (no
+     * `run-date` key) still matches a replay without it (`options_mismatch` otherwise).
+     */
+    protected function stagedDataOptions(): array
+    {
+        $options = $this->allDataOptions();
+
+        return $options['run-date'] === null ? array_diff_key($options, ['run-date' => true]) : $options;
     }
 
     /**
@@ -344,7 +378,7 @@ class FetchWeather extends Command
      */
     private function fetchSingleRunPart(ImportPayloadWriter $payload, string $part, array $product, array $pointKeys, array $points, float $delay): int
     {
-        $runDate = $payload->fetchedAt()->setTimezone((string) config('open_meteo.timezone'))->format('Y-m-d');
+        $runDate = $this->runDate ?? $payload->fetchedAt()->setTimezone((string) config('open_meteo.timezone'))->format('Y-m-d');
         $hour = sprintf('%02d:00', (int) $product['run_hour_utc']);
         $issuedAt = "{$runDate} {$hour}:00";
 
@@ -447,7 +481,7 @@ class FetchWeather extends Command
             }
         }
 
-        $counts = ['daily_rows' => 0, 'hourly_rows' => 0, 'outlook_runs_stored' => 0, 'forecast_runs_stored' => 0, 'failed_points' => 0, 'invalid_points' => 0];
+        $counts = ['daily_rows' => 0, 'hourly_rows' => 0, 'outlook_runs_stored' => 0, 'forecast_runs_stored' => 0, 'partial_points' => 0, 'failed_points' => 0, 'invalid_points' => 0];
         $messages = [];
         $observedRows = [];
         $invalid = [];
@@ -493,13 +527,27 @@ class FetchWeather extends Command
                     $counts['outlook_runs_stored'] += (int) $stored;
                     $messages[] = "Outlook {$part} {$point}: ".($stored ? 'new run stored' : 'unchanged').'.';
                 } elseif ($model['kind'] === 'hourly_forecast') {
+                    $decoded = $this->importer->decode($body, 'hourly');
                     if ($model['run_hour_utc'] !== null) {
                         $issuedAt = (string) $singleRuns[$part]['issued_at'];
+                        // Open-Meteo can answer while the run is still being published: the later
+                        // hours are empty (2026-11-28: 73 of 216 hours at 07:15 UTC). The first
+                        // stored answer of a point is final (the model keeps it), so a partial one
+                        // is not stored: like "not available yet", a wait, and the next fetch asks
+                        // again for this point.
+                        // The answer is checked first (units, hours, lengths), so a malformed
+                        // answer still fails the point instead of counting as a wait.
+                        if (OpenMeteoWeatherImporter::hasEmptyHours($this->importer->hourlyForecastSeries($model, $decoded)[1])) {
+                            $counts['partial_points']++;
+                            $messages[] = "Forecast {$part} {$point}: run {$issuedAt} UTC has empty hours (not complete yet); not stored.";
+
+                            return;
+                        }
                     } else {
                         $before = $modelRuns[$part]['before'] ?? null;
                         $issuedAt = $before !== null && $before === ($modelRuns[$part]['after'] ?? null) ? $before : null;
                     }
-                    $stored = $this->importer->storeHourlyForecastRun($part, $model, $point, $this->importer->decode($body, 'hourly'), $issuedAt, $time);
+                    $stored = $this->importer->storeHourlyForecastRun($part, $model, $point, $decoded, $issuedAt, $time);
                     $counts['forecast_runs_stored'] += (int) $stored;
                     $messages[] = "Forecast {$part} {$point}: ".($stored ? 'new run stored' : 'unchanged').'.';
                 } else {
