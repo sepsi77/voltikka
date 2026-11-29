@@ -36,6 +36,10 @@ prints one JSON line. Exit 0 = the check ran (ready or not); exit 1 = invalid ar
   `recorded_at` (see `../MorningFreshness/AGENTS.md`).
 - The weather points come from the collector's own configuration (`points_from`), so the check and
   the collector cannot drift apart.
+- `forecast_run` (`ecmwf_00z`): the first stored answer of every point (by `fetched_at`, then `id`)
+  must have no empty hour after the first (`OpenMeteoWeatherImporter::hasEmptyHours()`), because
+  the model keeps that answer. A row alone is not enough: on 2026-11-28 a partial run (73 of 216
+  hours) passed the check and the model failed `input_missing` at 14:30.
 - `forecast_window` (Previous Runs `ecmwf_prev_day1`, `issued_at` null): every point needs a row
   fetched at or before the view's Fingrid cut (D 10:00 / D 14:00) whose hours cover the 168 hours
   before that cut. `hourly_forecast_runs` is append-only, so this fetch cut is exact. The points

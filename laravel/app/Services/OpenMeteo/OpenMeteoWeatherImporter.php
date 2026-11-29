@@ -133,6 +133,26 @@ class OpenMeteoWeatherImporter
     }
 
     /**
+     * True when a series has an empty value after its first hour. The first hour is exempt:
+     * shortwave_radiation is the mean of the preceding hour, so a run's first hour has none.
+     * Open-Meteo answers a run that is still being published with empty later hours.
+     *
+     * @param  array<string, mixed>  $seriesByVariable  variable => hourly values
+     */
+    public static function hasEmptyHours(array $seriesByVariable): bool
+    {
+        foreach ($seriesByVariable as $series) {
+            foreach (array_slice(array_values((array) $series), 1) as $value) {
+                if ($value === null) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Store one hourly forecast vintage in hourly_forecast_runs. Returns false when the same
      * payload is already stored. Index 0 of every series is the UTC hour that starts at
      * first_timestamp: the API time plus the product's time_shift_seconds (-3600 for a

@@ -90,6 +90,25 @@ class OrchestrationReadinessCommandTest extends TestCase
         $this->assertTrue($this->input('2026-11-05', 'afternoon', 'weather_ecmwf_00z')['ready']);
     }
 
+    public function test_weather_run_with_empty_hours_is_not_ready_because_the_model_keeps_the_first_answer(): void
+    {
+        // 2026-11-28: Open-Meteo answered with the first 73 hours only. The first hour of
+        // shortwave_radiation is empty in every run (preceding-hour mean), which is fine.
+        $complete = ['temperature_2m' => [1.0, 2.0, 3.0], 'shortwave_radiation' => [null, 0.0, 5.0]];
+        $partial = ['temperature_2m' => [1.0, 2.0, null], 'shortwave_radiation' => [null, 0.0, null]];
+        $this->forecastRun('open_meteo', 'ecmwf_00z', '101004', '2026-11-05 00:00:00', '2026-11-05 07:15:00', 'x', $complete);
+        $this->forecastRun('open_meteo', 'ecmwf_00z', 'se01', '2026-11-05 00:00:00', '2026-11-05 07:15:00', 'x', $partial);
+        // A later complete answer does not help: the model reads the first stored one.
+        $this->forecastRun('open_meteo', 'ecmwf_00z', 'se01', '2026-11-05 00:00:00', '2026-11-05 08:15:00', 'later', $complete);
+
+        $input = $this->input('2026-11-05', 'afternoon', 'weather_ecmwf_00z');
+        $this->assertFalse($input['ready']);
+        $this->assertSame('2026-11-05 00:00 UTC run: 1 of 2 points have empty hours: se01', $input['detail']);
+
+        DB::table('hourly_forecast_runs')->where('point', 'se01')->where('fetched_at', '2026-11-05 07:15:00')->delete();
+        $this->assertTrue($this->input('2026-11-05', 'afternoon', 'weather_ecmwf_00z')['ready']);
+    }
+
     public function test_previous_runs_window_needs_a_row_fetched_before_the_cut_that_covers_168_hours(): void
     {
         // Cut 10:00 Helsinki on 2026-11-05 = 08:00 UTC; the window is the 168 hours before it.
@@ -196,13 +215,13 @@ class OrchestrationReadinessCommandTest extends TestCase
         ]);
     }
 
-    private function forecastRun(string $source, string $product, string $point, ?string $issuedAt, string $fetchedAt, string $hash = 'x'): void
+    private function forecastRun(string $source, string $product, string $point, ?string $issuedAt, string $fetchedAt, string $hash = 'x', array $values = []): void
     {
         DB::table('hourly_forecast_runs')->insert([
             'source' => $source, 'product' => $product, 'point' => $point,
             'payload_hash' => hash('sha256', $hash.$point.$fetchedAt), 'issued_at' => $issuedAt,
             'fetched_at' => $fetchedAt, 'first_timestamp' => 0, 'first_utc_datetime' => '2026-11-05 00:00:00',
-            'hour_count' => 1, 'values' => '{}', 'created_at' => now(), 'updated_at' => now(),
+            'hour_count' => 1, 'values' => json_encode((object) $values), 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
 }

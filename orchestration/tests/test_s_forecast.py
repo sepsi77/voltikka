@@ -200,7 +200,7 @@ async def test_every_gate_opens_and_the_model_runs_at_the_afternoon_cut(env):
     assert [request.interruptible for request in outage] == [True, False, True, False]
     # One check per gate at its start (several gates share 09:00).
     assert sorted(fake.times(readiness(issue, "morning"))) == ["09:00", "09:00", "09:00", "09:30", "10:05"]
-    assert sorted(fake.times(readiness(issue, "afternoon"))) == ["09:15", "12:00", "13:00", "13:30", "14:00"]
+    assert sorted(fake.times(readiness(issue, "afternoon"))) == ["09:20", "12:00", "13:00", "13:30", "14:00"]
     # Every store ends within the bound that keeps it ahead of payload cleanup (spec S6).
     stores = [timeout for timeout, args in zip(fake.schedule_to_close, fake.names()) if "--from-payload=" in args]
     assert len(stores) == 2 and all(timeout <= STORE_SCHEDULE_TO_CLOSE < timedelta(days=RETENTION_DAYS)
@@ -486,7 +486,7 @@ async def test_a_failed_readiness_check_fails_the_run_at_once(env):
     fake = BrokenAfternoon()
     with pytest.raises(WorkflowFailureError):
         await run_daily(env, fake, SForecastInput(await tomorrow(env)))
-    # The failed 09:15 check (not recorded) ends the run: nothing runs after the 09:00 checks.
+    # The failed 09:20 check (not recorded) ends the run: nothing runs after the 09:00 checks.
     assert max(at for _, _, at in fake.calls) == "09:00"
     assert fake.reports == []
 
@@ -506,7 +506,7 @@ CLOSED_GATES = {
     "day_ahead_d1": ("spot:fetch-neighbours", every_10("13:00", "17:50"), "17:58", "18:00", "deadline_missed"),
     "jao_capacity_d": ("jao:fetch", every_10("09:00", "11:20"), "11:28", "11:30", "inputs_missing"),
     "jao_capacity_d1": ("jao:fetch", every_10("12:00", "17:50"), "17:58", "18:00", "deadline_missed"),
-    "weather_ecmwf_00z": ("weather:fetch --only=ecmwf_00z", every_10("09:15", "17:55"), "17:58", "18:00",
+    "weather_ecmwf_00z": ("weather:fetch --only=ecmwf_00z", every_10("09:20", "17:50"), "17:58", "18:00",
                           "deadline_missed"),
     "weather_prev_day1_morning": ("weather:fetch --only=ecmwf_prev_day1", ["09:30", "09:40", "09:50"], "09:58",
                                   "11:30", "inputs_missing"),

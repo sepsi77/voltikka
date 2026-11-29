@@ -3,6 +3,7 @@
 namespace App\Services\Orchestration;
 
 use App\Models\DataFreshnessCheckpoint;
+use App\Services\OpenMeteo\OpenMeteoWeatherImporter;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -128,7 +129,8 @@ class SForecastReadiness
     }
 
     /**
-     * Every point has a stored run whose model time is D run_hour_utc:00 UTC exactly. The points
+     * Every point has a stored run whose model time is D run_hour_utc:00 UTC exactly, and its first
+     * stored answer has no empty hour after the first (OpenMeteoWeatherImporter::hasEmptyHours). The points
      * come from the collector's own configuration (`points_from`, lists keyed by point), so the
      * check and the collector cannot drift apart.
      */
@@ -145,22 +147,32 @@ class SForecastReadiness
         $runTime = CarbonImmutable::createFromFormat('!Y-m-d', $date->format('Y-m-d'), 'UTC')
             ->addHours((int) $input['run_hour_utc']);
 
-        $present = DB::table('hourly_forecast_runs')
+        // The model keeps the first stored answer of each point (ordered by fetched_at), so that
+        // answer must hold every hour: a row with empty later hours (a run that Open-Meteo was
+        // still publishing, 2026-11-28) is not ready, even though the point has a row.
+        $first = [];
+        $rows = DB::table('hourly_forecast_runs')
             ->where('source', $input['source'])
             ->where('product', $input['product'])
             ->whereIn('point', $points)
             ->where('issued_at', $runTime->format('Y-m-d H:i:s'))
-            ->distinct()
-            ->pluck('point')
-            ->map(fn ($point) => (string) $point)
-            ->all();
+            ->orderBy('fetched_at')->orderBy('id')
+            ->get(['point', 'values']);
+        foreach ($rows as $row) {
+            $first[(string) $row->point] ??= (array) json_decode((string) $row->values, true);
+        }
 
-        $missing = array_values(array_diff($points, $present));
+        $missing = array_values(array_diff($points, array_keys($first)));
+        $partial = array_keys(array_filter($first, fn (array $series) => OpenMeteoWeatherImporter::hasEmptyHours($series)));
         $run = $runTime->format('Y-m-d H:i').' UTC run';
 
-        return $missing === []
+        if ($missing !== []) {
+            return [false, "{$run}: ".count($missing).' of '.count($points).' points missing: '.implode(', ', array_slice($missing, 0, 5))];
+        }
+
+        return $partial === []
             ? [true, "{$run} at ".count($points).' points']
-            : [false, "{$run}: ".count($missing).' of '.count($points).' points missing: '.implode(', ', array_slice($missing, 0, 5))];
+            : [false, "{$run}: ".count($partial).' of '.count($points).' points have empty hours: '.implode(', ', array_slice($partial, 0, 5))];
     }
 
     /**

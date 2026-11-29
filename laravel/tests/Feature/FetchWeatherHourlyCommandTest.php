@@ -315,6 +315,60 @@ class FetchWeatherHourlyCommandTest extends TestCase
         $this->assertSame(['ee01_hiiumaa'], DB::table('hourly_forecast_runs')->pluck('point')->all());
     }
 
+    public function test_single_run_with_empty_hours_is_a_quiet_wait_and_the_next_tick_asks_again(): void
+    {
+        // 2026-11-28: the run was still being published; hours 73-215 came back empty.
+        $times = $this->hours('2026-11-01 00:00', 216);
+        $partial = array_fill_keys(['temperature_2m', 'wind_speed_10m', 'wind_speed_100m', 'shortwave_radiation'],
+            [...array_fill(0, 73, 2.0), ...array_fill(0, 143, null)]);
+        $complete = array_fill_keys(['temperature_2m', 'wind_speed_10m', 'wind_speed_100m'], array_fill(0, 216, 2.0));
+        // The first radiation hour is empty in every run (preceding-hour mean): not a partial run.
+        $complete['shortwave_radiation'] = [null, ...array_fill(0, 215, 0.0)];
+        Http::fakeSequence('single-runs-api.open-meteo.com/*')
+            ->push($this->hourlyPayload($times, $partial))
+            ->push($this->hourlyPayload($times, $complete));
+
+        $this->artisan('weather:fetch --only=ecmwf_00z --point=101004')
+            ->expectsOutputToContain('Forecast ecmwf_00z 101004: run 2026-11-01 00:00:00 UTC has empty hours (not complete yet); not stored.')
+            ->assertExitCode(0);
+        $this->assertSame(0, DB::table('hourly_forecast_runs')->count());
+
+        $this->artisan('weather:fetch --only=ecmwf_00z --point=101004')->assertExitCode(0);
+        Http::assertSentCount(2);
+        $row = DB::table('hourly_forecast_runs')->sole();
+        $this->assertSame('2026-11-01 00:00:00', $row->issued_at);
+        $this->assertSame(216, (int) $row->hour_count);
+    }
+
+    public function test_run_date_refetches_the_00_utc_run_of_a_past_day(): void
+    {
+        $times = $this->hours('2026-10-30 00:00', 216);
+        $series = array_fill_keys(['temperature_2m', 'wind_speed_10m', 'wind_speed_100m', 'shortwave_radiation'], array_fill(0, 216, 1.0));
+        Http::fake(['single-runs-api.open-meteo.com/*' => Http::response($this->hourlyPayload($times, $series))]);
+
+        $this->artisan('weather:fetch --only=ecmwf_00z --point=101004 --run-date=2026-10-30')->assertExitCode(0);
+
+        $this->assertSame('2026-10-30 00:00:00', DB::table('hourly_forecast_runs')->sole()->issued_at);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'run=2026-10-30T00%3A00'));
+    }
+
+    public function test_run_date_needs_only_the_single_run_part_and_a_past_or_current_date(): void
+    {
+        Http::fake();
+
+        foreach ([
+            '--only=ecmwf_00z --run-date=2026-11-02',          // tomorrow in Helsinki
+            '--only=ecmwf_00z --run-date=2026-11-1',
+            '--only=ecmwf_00z --run-date=yesterday',
+            '--run-date=2026-10-30',                           // default parts
+            '--only=ecmwf_00z --only=solar_ghi --run-date=2026-10-30',
+        ] as $options) {
+            $this->artisan("weather:fetch {$options}")->assertExitCode(1);
+        }
+        Http::assertNothingSent();
+        $this->assertSame(0, DB::table('hourly_forecast_runs')->count());
+    }
+
     public function test_single_run_product_covers_the_38_training_points(): void
     {
         Http::fake(['single-runs-api.open-meteo.com/*' => Http::response(

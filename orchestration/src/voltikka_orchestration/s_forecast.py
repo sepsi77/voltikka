@@ -87,7 +87,10 @@ GATES: list[Gate] = [
     Gate("day_ahead_d1", "afternoon", ("spot:fetch-neighbours",), time(13, 0), DEADLINE),
     Gate("jao_capacity_d", "morning", ("jao:fetch",), time(9, 0), MORNING_CUT),
     Gate("jao_capacity_d1", "afternoon", ("jao:fetch",), time(12, 0), DEADLINE),
-    Gate("weather_ecmwf_00z", "afternoon", ("weather:fetch", "--only=ecmwf_00z"), time(9, 15), DEADLINE),
+    # 09:20, not 09:15: the passes (:20, :30, ... :10) never coincide with the hourly collector
+    # `weather-fetch-ecmwf-00z` at :15. Two fetches in the same minute made the older payload's
+    # store fail `superseded` (2026-11-26, 2026-11-28), a false alarm.
+    Gate("weather_ecmwf_00z", "afternoon", ("weather:fetch", "--only=ecmwf_00z"), time(9, 20), DEADLINE),
     Gate("weather_prev_day1_morning", "morning", ("weather:fetch", "--only=ecmwf_prev_day1"), time(9, 30), time(10, 0)),
     Gate("weather_prev_day1_afternoon", "afternoon", ("weather:fetch", "--only=ecmwf_prev_day1"), time(13, 30),
          AFTERNOON_FETCH),

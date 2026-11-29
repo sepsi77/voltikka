@@ -91,7 +91,10 @@ scheduler would run its `contracts:complete-import`).
   (the fetch exited 0 with failed units; the store kept the good units' rows and reports step
   `fetch`, `staged.failure_step()`), so the next pass fetches again too. Any other failed store
   never starts a new fetch (S13): the gate then only re-checks, so a collector's newer store (a
-  concurrent gate store fails with `superseded`) can still open it.
+  concurrent gate store fails with `superseded`) can still open it. A gate whose collector runs on
+  a fixed minute must not pass on that minute: `weather_ecmwf_00z` starts at 09:20, so its passes
+  never meet the hourly `weather-fetch-ecmwf-00z` at :15 (at 09:15 they fetched together, and the
+  collector's older store failed `superseded`, a false alarm on 2026-11-26 and 2026-11-28).
   **Deadline rules (spec review PLT-002):** the last check starts `LAST_CHECK_BEFORE_DEADLINE`
   (2 min) before the deadline, and every check of a gate has schedule-to-close = min(30 min, time
   left to the deadline), so no readiness result can open a gate after its cut (upserted facts
@@ -119,7 +122,7 @@ scheduler would run its `contracts:complete-import`).
   | `day_ahead_d1` | `spot:fetch-neighbours` | 13:00 | 18:00 |
   | `jao_capacity_d` | `jao:fetch` | 09:00 | 11:30 |
   | `jao_capacity_d1` | `jao:fetch` | 12:00 | 18:00 |
-  | `weather_ecmwf_00z` | `weather:fetch --only=ecmwf_00z` | 09:15 | 18:00 |
+  | `weather_ecmwf_00z` | `weather:fetch --only=ecmwf_00z` | 09:20 | 18:00 |
   | `weather_prev_day1_morning` | `weather:fetch --only=ecmwf_prev_day1` | 09:30 | 10:00 |
   | `weather_prev_day1_afternoon` | `weather:fetch --only=ecmwf_prev_day1` | 13:30 | 14:00 |
   | `eex_futures` | none (the `MorningChain` owns EEX) | 09:00 | 11:30 |

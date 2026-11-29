@@ -129,6 +129,17 @@ long HTTP 503 "overloaded" periods on 2026-11-02 (archive and previous-runs abou
     training data has none.
   - A point already stored for the run is not requested again, so the hourly ticks (09:15–14:15
     Helsinki) fill only what is missing and then cost nothing.
+  - A run that is still being published comes back with empty later hours (2026-11-28 07:15 UTC:
+    73 of 216 hours, every variable). Such an answer is not stored (count `partial_points`, exit 0,
+    a wait like "not available"), because the first stored answer of a point is final: the store
+    never replaces it and the model keeps the earliest `fetched_at`. The next tick or S gate pass
+    asks again for that point. Only the first hour may be empty
+    (`OpenMeteoWeatherImporter::hasEmptyHours()`): radiation is a preceding-hour mean, so hour 0
+    of every run has none. `SForecastReadiness` applies the same rule to the stored first answer.
+  - `--run-date=YYYY-MM-DD` (only with `--only=ecmwf_00z`, not in the future) fetches the 00 UTC
+    run of an earlier Helsinki day instead of today's, to refetch a run whose points are missing.
+    It asks only for points without a row of that run; to replace a stored partial answer, delete
+    its rows first (production: with approval; the payload file keeps the old answer for 14 days).
   - HTTP 400 "The requested model run is not available" (a run not ready yet) is a quiet wait:
     exit 0, nothing stored, the other points are not requested. Other errors fail the point.
     The S workflow's readiness check owns the deadline. On 2026-11-06 the 00 UTC run was available
@@ -167,7 +178,7 @@ parses that file and writes the rows. Modes: default (fetch, then store from the
   `run_hour_utc`; the store writes these, never the current config, so a config change cannot
   relabel saved answers; a header without the model of a saved part, as in a payload written
   before 2026-11-19's fix, is refused `payload_invalid`/`incomplete` before any write),
-  `single_runs` (the `ecmwf_00z` plan: `run_date` (Helsinki day of `fetched_at`), `issued_at`,
+  `single_runs` (the `ecmwf_00z` plan: `run_date` (Helsinki day of `fetched_at`, or `--run-date`), `issued_at`,
   `already_stored`, `requested`), and `request_fetched_at` (unit key → UTC time right after each
   answered data request). Stored `fetched_at` is that time, as before the staged import, never the
   store time; `SForecastReadiness` selects `issued_at`-null vintages by `fetched_at <= cut`.
@@ -237,6 +248,7 @@ php artisan weather:fetch --only=ecmwf_seas5                # monthly, after the
 php artisan weather:fetch --from=1991-01-01 --point=helsinki --point=oulu  # observed backfill
 php artisan weather:fetch --only=solar_ghi                  # solar GHI forecast vintage (own schedule)
 php artisan weather:fetch --only=ecmwf_00z                  # S model weather: 00 UTC run of today (hourly 09:15-14:15)
+php artisan weather:fetch --only=ecmwf_00z --run-date=2026-11-28  # refetch the missing points of an earlier day's run
 php artisan weather:fetch --only=ecmwf_prev_day1            # S model 7-day southern temperature (09:40, 13:40)
 php artisan weather:import-research-runs ecmwf_00z <dir> [--apply]  # one-time: S training runs from the research cache (dry run first)
 php artisan weather:fetch --from=2023-01-01 --only=observed_hourly  # hourly wind backfill (UTC days)
