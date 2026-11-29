@@ -84,17 +84,21 @@ scheduler would run its `contracts:complete-import`).
   (`s_forecast.GATES`): one readiness key of `laravel/config/orchestration.php` (a test keeps the
   two equal) or one of the two ENTSO-E outage proofs. Every gate is its own `asyncio` task in the
   run (no workflows, no signals: the collector Schedules also serve the market review and keep
-  running unchanged). From its start, every `GATE_INTERVAL` (10 min, measured from the pass start)
-  a gate checks its key with one `orchestration:readiness` call of its view; when the key is not
+  running unchanged). A gate passes on its own grid, start + k × `GATE_INTERVAL` (10 min): after
+  a pass, the next one starts at the first grid slot after now, so a pass that overran (a slow
+  fetch) skips the slots it missed instead of shifting every later pass. Each pass
+  checks its key with one `orchestration:readiness` call of its view; when the key is not
   ready, it runs its fetch (staged, `staged_fetch()`). A failed fetch is not final: the next pass
   fetches again. A store that fails `fetch_incomplete` is a partial acquisition, not a store bug
   (the fetch exited 0 with failed units; the store kept the good units' rows and reports step
   `fetch`, `staged.failure_step()`), so the next pass fetches again too. Any other failed store
   never starts a new fetch (S13): the gate then only re-checks, so a collector's newer store (a
   concurrent gate store fails with `superseded`) can still open it. A gate whose collector runs on
-  a fixed minute must not pass on that minute: `weather_ecmwf_00z` starts at 09:20, so its passes
-  never meet the hourly `weather-fetch-ecmwf-00z` at :15 (at 09:15 they fetched together, and the
-  collector's older store failed `superseded`, a false alarm on 2026-11-26 and 2026-11-28).
+  a fixed minute must not pass on that minute: `weather_ecmwf_00z` starts at 09:20, and its passes
+  stay on the :X0 grid, so no pass starts at :15 with the hourly `weather-fetch-ecmwf-00z` (at
+  09:15 they fetched together, and the collector's older store failed `superseded`, a false alarm on
+  2026-11-26 and 2026-11-28). Off the grid are only the capped last check (deadline − 2 min)
+  and a pass whose timer fires late because the worker was down.
   **Deadline rules (spec review PLT-002):** the last check starts `LAST_CHECK_BEFORE_DEADLINE`
   (2 min) before the deadline, and every check of a gate has schedule-to-close = min(30 min, time
   left to the deadline), so no readiness result can open a gate after its cut (upserted facts
@@ -151,7 +155,15 @@ scheduler would run its `contracts:complete-import`).
 - **Patching** (`GATES_PATCH`, `workflow.patched("s-forecast-gates")`, checked first in `run`): a
   run that started before the gates replays the clock-timed path (`_run_before_gates`: outage fetch
   at 11:00, morning check at 11:30, one `fingrid:fetch` at 14:00, afternoon polls every 5 min until
-  18:00). Replay tests: `tests/histories/s_daily_forecast*.json`; without the patch both fail.
+  18:00). Replay tests: `tests/histories/s_daily_forecast.json` and `s_daily_forecast_staged.json`;
+  without the patch both fail. `GATE_GRID_PATCH` (`workflow.patched("s-forecast-gate-grid")`,
+  checked once in `run` after `GATES_PATCH`, kept in `self._gate_grid`): a gates run that started
+  without it keeps the old timing, the next pass at its pass start + interval and
+  `weather_ecmwf_00z` from 09:15 (`PRE_GRID_STARTS`, used only on that path; `GATES` holds 09:20).
+  Replay tests: `tests/histories/s_daily_forecast_gates.json` (08:55 Schedule start) and
+  `s_daily_forecast_gates_0916.json` (manual start at 09:16), recorded on origin/main d9a12fae. Only
+  the 09:16 one fails without the patch: replay does not compare timer durations, and only there
+  the old code sets no weather start timer where the new code would.
 - `SForecastInput.require_cut_fetches=False` skips the two outage gates. Only for a manual check
   after the cuts; the Schedule never sets it. A manual start after a gate's deadline (the run's start
   time is after it: retrospective) checks that gate once, with the normal 30-minute check, and never fetches: not

@@ -50,6 +50,9 @@ OUTAGE_FETCH = ["entsoe:fetch", "--dataset=outages", "--zone=FI", "--zone=SE3", 
 
 # workflow.patched() ID: a run that started before the gates replays the clock-timed path.
 GATES_PATCH = "s-forecast-gates"
+# workflow.patched() ID: a gates run that started before the gate grid times each pass from the
+# previous pass start and starts weather_ecmwf_00z at 09:15 (PRE_GRID_STARTS).
+GATE_GRID_PATCH = "s-forecast-gate-grid"
 GATE_INTERVAL = timedelta(minutes=10)
 # The outage proofs have a 30-minute window, so a failed fetch repeats every 5 minutes.
 OUTAGE_GATE_INTERVAL = timedelta(minutes=5)
@@ -87,9 +90,10 @@ GATES: list[Gate] = [
     Gate("day_ahead_d1", "afternoon", ("spot:fetch-neighbours",), time(13, 0), DEADLINE),
     Gate("jao_capacity_d", "morning", ("jao:fetch",), time(9, 0), MORNING_CUT),
     Gate("jao_capacity_d1", "afternoon", ("jao:fetch",), time(12, 0), DEADLINE),
-    # 09:20, not 09:15: the passes (:20, :30, ... :10) never coincide with the hourly collector
-    # `weather-fetch-ecmwf-00z` at :15. Two fetches in the same minute made the older payload's
-    # store fail `superseded` (2026-11-26, 2026-11-28), a false alarm.
+    # 09:20, not 09:15: passes stay on the gate's grid (:20, :30, ... :10, also after a pass that
+    # overran), so no pass starts at :15 with the hourly collector `weather-fetch-ecmwf-00z`. Two
+    # fetches in the same minute made the older payload's store fail `superseded` (2026-11-26,
+    # 2026-11-28), a false alarm.
     Gate("weather_ecmwf_00z", "afternoon", ("weather:fetch", "--only=ecmwf_00z"), time(9, 20), DEADLINE),
     Gate("weather_prev_day1_morning", "morning", ("weather:fetch", "--only=ecmwf_prev_day1"), time(9, 30), time(10, 0)),
     Gate("weather_prev_day1_afternoon", "afternoon", ("weather:fetch", "--only=ecmwf_prev_day1"), time(13, 30),
@@ -98,6 +102,8 @@ GATES: list[Gate] = [
     Gate("entsoe_outages_morning", None, tuple(OUTAGE_FETCH), MORNING_OUTAGE_FETCH, MORNING_CUT, OUTAGE_GATE_INTERVAL),
     Gate("entsoe_outages_afternoon", None, tuple(OUTAGE_FETCH), AFTERNOON_FETCH, AFTERNOON_CUT, OUTAGE_GATE_INTERVAL),
 ]
+# Gate starts before GATE_GRID_PATCH, used only to replay a run that started without it.
+PRE_GRID_STARTS = {"weather_ecmwf_00z": time(9, 15)}
 
 # Read-only readiness checks retry for up to 30 minutes, as in jobs.py: the gates check many times a
 # day, and a short database break must not end the run.
@@ -254,6 +260,8 @@ class SDailyForecast:
         self._stopped = False
         # Gates inside an activity (readiness check or fetch); a stopped run waits for them.
         self._busy = 0
+        # GATE_GRID_PATCH: passes stay on each gate's grid (set once in `run`).
+        self._gate_grid = False
 
     @workflow.query
     def stage(self) -> dict:
@@ -268,6 +276,7 @@ class SDailyForecast:
         afternoon_cut = local_instant(day, AFTERNOON_CUT)
         if not workflow.patched(GATES_PATCH):
             return await self._run_before_gates(params, day, issue, morning_cut, afternoon_cut)
+        self._gate_grid = workflow.patched(GATE_GRID_PATCH)
         if params.require_cut_fetches and workflow.now() >= morning_cut:
             return await self._no_forecast(issue, ["entsoe_outages_morning"], "started_after_morning_cut")
 
@@ -308,9 +317,12 @@ class SDailyForecast:
         return await self._predict(day, issue, morning_cut, afternoon_cut)
 
     async def _gate(self, gate: Gate, day: date, issue: str) -> None:
-        """One gate loop: from `start`, every `interval` (measured from the pass start): check the key;
-        when it is not ready, run the fetch (fetch, then store). A failed fetch is not final: the next
-        pass fetches again, also after a store that failed `fetch_incomplete` (a partial acquisition).
+        """One gate loop: passes on the gate's grid, `start` + k * `interval`: check the key; when it is
+        not ready, run the fetch (fetch, then store). After a pass, the next one starts at the first grid
+        slot after now, so a pass that overran skips the slots it missed and later passes never drift
+        onto a collector's minute. A run without GATE_GRID_PATCH times the next pass from the pass start.
+        A failed fetch is not final: the next pass fetches again, also after a store that failed
+        `fetch_incomplete` (a partial acquisition).
         Any other failed store never starts a new fetch (S13), so after one the gate only re-checks (a
         collector's store can still make the key ready). A fetch never starts at or after the deadline
         and never runs past it (`_fetch` budget). The last check starts LAST_CHECK_BEFORE_DEADLINE
@@ -327,7 +339,9 @@ class SDailyForecast:
         # cut). It is decided from the workflow's start time, not from when this timer fired: a
         # scheduled run whose worker resumed late is not retrospective (PR #36 review).
         retrospective = workflow.info().workflow_start_time >= deadline
-        await sleep_until(local_instant(day, gate.start))
+        first = local_instant(day, gate.start if self._gate_grid else PRE_GRID_STARTS.get(gate.key, gate.start))
+        await sleep_until(first)
+        slot = 0
         while not self._stopped:
             self._gates[gate.key] = "checking"
             started = workflow.now()
@@ -361,7 +375,13 @@ class SDailyForecast:
                 elif gate.view is None:
                     self._gates[gate.key] = "open"
                     return
-            await sleep_until(min(started + gate.interval, last_check if gate.view else deadline))
+            if self._gate_grid:
+                # At least the next slot (a timer can fire a moment early), else the first one after now.
+                slot = max(slot + 1, (workflow.now() - first) // gate.interval + 1)
+                next_pass = first + slot * gate.interval
+            else:
+                next_pass = started + gate.interval
+            await sleep_until(min(next_pass, last_check if gate.view else deadline))
         self._gates[gate.key] = "stopped"
 
     async def _key_ready(self, issue: str, gate: Gate, deadline: datetime, retrospective: bool) -> bool | None:

@@ -698,6 +698,38 @@ async def test_a_scheduled_gate_whose_start_timer_fires_after_its_deadline_misse
     assert not any(args[0] == "predict" for _, args, _ in fake.calls)
 
 
+async def test_a_pass_that_overruns_keeps_the_later_passes_on_the_gate_grid(env, monkeypatch):
+    """PR #44 review: the 09:20 weather_ecmwf_00z fetch runs 15 minutes (to 09:35). The next pass is
+    the first slot of the gate's own grid after that (09:40), not 09:35, so no later pass starts at
+    :15 with the hourly `weather-fetch-ecmwf-00z` collector. As above, only that one fetch is a
+    workflow timer of the same length (unsandboxed worker); the gates are the real workflow code."""
+    issue = await tomorrow(env)
+    command = ["weather:fetch", "--only=ecmwf_00z"]
+    fake = FakeCommands(ready={"weather_ecmwf_00z": from_time("10:20")})
+    original = SDailyForecast._fetch
+
+    async def slow_first_weather_fetch(self, args, until):
+        if args == command and workflow.now() < helsinki(issue, "09:21"):
+            await workflow.sleep(timedelta(minutes=15))
+            return {"command": "weather:fetch", "error": "test_error", "step": "fetch"}
+        return await original(self, args, until)
+
+    monkeypatch.setattr(SDailyForecast, "_fetch", slow_first_weather_fetch)
+    async with Worker(env.client, task_queue=QUEUE, workflows=[SDailyForecast],
+                      activities=[fake.run_command, fake.report_issue], workflow_failure_exception_types=[Exception],
+                      workflow_runner=UnsandboxedWorkflowRunner()):
+        result = await env.client.execute_workflow(SDailyForecast.run, SForecastInput(issue),
+                                                   id=f"s-test-{uuid.uuid4()}", task_queue=QUEUE)
+
+    assert result.status == "forecast_stored" and fake.reports == []
+    line = " ".join(command)
+    # Timed from the pass start, the passes would be 09:35, 09:45, 09:55, 10:05 and 10:15.
+    assert at_times(fake, fetch(line), issue, ["09:40", "09:50", "10:00", "10:10"])
+    checks = [at for at, name in zip(fake.attempt_times, fake.names()) if name == readiness(issue, "afternoon")]
+    assert all(at.astimezone(HELSINKI).minute % 10 == 0 for at in checks)
+    assert any(near(at, helsinki(issue, "10:20")) for at in checks)
+
+
 async def test_a_row_that_appears_after_the_cut_never_opens_the_gate(env):
     fake = FakeCommands(ready={"fingrid_morning": from_time("11:29")})
 

@@ -889,7 +889,11 @@ async def test_a_date_bound_replay_of_today_passes_the_date_to_the_store(env):
 # and SWeeklyRefit. Recorded before the S forecast gates (tasks/s-forecast-gates/):
 # s_daily_forecast_staged (the clock-timed staged path; replays through the gates patch) and
 # artisan_job_failed_collector_fetch (a failed collector fetch from a Schedule input without
-# `fetch_retry_minutes`, so the new code takes no retry path and needs no patch).
+# `fetch_retry_minutes`, so the new code takes no retry path and needs no patch). Recorded on the
+# gates path before the gate grid (origin/main d9a12fae; replay through GATE_GRID_PATCH):
+# s_daily_forecast_gates (the 08:55 Schedule start) and s_daily_forecast_gates_0916 (a manual start
+# at 09:16, after the old 09:15 weather gate start). Only the 09:16 one fails without the patch: the
+# replay does not compare timer durations, and only there the old code sets no weather start timer.
 
 HISTORIES = Path(__file__).parent / "histories"
 # No workflow_failure_exception_types here: with [Exception], a nondeterminism error fails the
