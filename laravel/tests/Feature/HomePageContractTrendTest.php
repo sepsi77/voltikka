@@ -22,6 +22,9 @@ class HomePageContractTrendTest extends TestCase
 
     public function test_home_trend_uses_expected_basis_and_separates_feature_mode_caches(): void
     {
+        // The trend covers the last 180 days: fix the clock so the 2026-06-01 point stays inside it
+        // (with the real clock it dropped out on 2026-11-28).
+        Carbon::setTestNow('2026-07-29 12:00:00');
         config()->set('canonical_pricing.enabled', true);
         app()->forgetScopedInstances();
         Cache::flush();
