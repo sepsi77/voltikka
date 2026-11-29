@@ -340,6 +340,18 @@ class FetchWeatherHourlyCommandTest extends TestCase
         $this->assertSame(216, (int) $row->hour_count);
     }
 
+    public function test_a_malformed_single_run_answer_fails_the_point_even_with_empty_hours(): void
+    {
+        $times = $this->hours('2026-11-01 00:00', 216);
+        $partial = array_fill_keys(['temperature_2m', 'wind_speed_10m', 'wind_speed_100m', 'shortwave_radiation'],
+            [...array_fill(0, 73, 2.0), ...array_fill(0, 143, null)]);
+        Http::fake(['single-runs-api.open-meteo.com/*' => Http::response(
+            $this->hourlyPayload($times, $partial, ['wind_speed_10m' => 'km/h']))]);
+
+        $this->artisan('weather:fetch --only=ecmwf_00z --point=101004')->assertExitCode(1);
+        $this->assertSame(0, DB::table('hourly_forecast_runs')->count());
+    }
+
     public function test_run_date_refetches_the_00_utc_run_of_a_past_day(): void
     {
         $times = $this->hours('2026-10-30 00:00', 216);

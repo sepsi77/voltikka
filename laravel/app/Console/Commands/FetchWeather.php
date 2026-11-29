@@ -35,7 +35,9 @@ use Throwable;
  */
 class FetchWeather extends Command
 {
-    use StagedImport;
+    use StagedImport {
+        stagedDataOptions as private allDataOptions;
+    }
 
     protected $signature = 'weather:fetch
                             {--from= : Observed backfill start date (YYYY-MM-DD, Europe/Helsinki local day)}
@@ -191,6 +193,17 @@ class FetchWeather extends Command
     protected function stagedImportSource(): string
     {
         return 'open-meteo';
+    }
+
+    /**
+     * --run-date is recorded only when given, so a payload saved before the option existed (no
+     * `run-date` key) still matches a replay without it (`options_mismatch` otherwise).
+     */
+    protected function stagedDataOptions(): array
+    {
+        $options = $this->allDataOptions();
+
+        return $options['run-date'] === null ? array_diff_key($options, ['run-date' => true]) : $options;
     }
 
     /**
@@ -522,7 +535,9 @@ class FetchWeather extends Command
                         // stored answer of a point is final (the model keeps it), so a partial one
                         // is not stored: like "not available yet", a wait, and the next fetch asks
                         // again for this point.
-                        if (OpenMeteoWeatherImporter::hasEmptyHours(array_intersect_key((array) $decoded['hourly'], array_flip($model['variables'])))) {
+                        // The answer is checked first (units, hours, lengths), so a malformed
+                        // answer still fails the point instead of counting as a wait.
+                        if (OpenMeteoWeatherImporter::hasEmptyHours($this->importer->hourlyForecastSeries($model, $decoded)[1])) {
                             $counts['partial_points']++;
                             $messages[] = "Forecast {$part} {$point}: run {$issuedAt} UTC has empty hours (not complete yet); not stored.";
 
