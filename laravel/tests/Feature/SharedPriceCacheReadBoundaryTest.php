@@ -16,6 +16,7 @@ use App\Services\ContractPriceCalculator;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,20 @@ use Tests\TestCase;
 class SharedPriceCacheReadBoundaryTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // A fixed clock: the fixtures price from today's date, and on some dates the month fractions
+        // of the 5,000 kWh total add up to 299.99999999999994 instead of 300 (2026-11-29).
+        Carbon::setTestNow('2026-10-15 12:00:00');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
 
     private function seedPrices(): ElectricityContract
     {

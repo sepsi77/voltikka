@@ -10,6 +10,7 @@ use App\Models\ContractPriceDailyStatistic;
 use App\Services\ContractMarketInsights\ContractMarketInsightService;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class AnnualMethodReaderStagingTest extends TestCase
@@ -19,8 +20,17 @@ class AnnualMethodReaderStagingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The home trend reads the last 180 days: a fixed clock keeps the June 2026 fixtures inside
+        // it (with the real clock they dropped out on 2026-11-28).
+        Carbon::setTestNow('2026-07-29 12:00:00');
         config()->set('canonical_pricing.enabled', true);
         $this->activate(AnnualCostMethodVersion::AsOf);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function test_units_advance_while_active_annual_panels_keep_their_own_dated_endpoint(): void

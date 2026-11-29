@@ -28,6 +28,7 @@ use Database\Factories\Support\CanonicalPricingFixture;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,6 +37,20 @@ use Tests\TestCase;
 class PublicPagePriceCachePolicyTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // A fixed clock: the fixtures price from today's date, and on some dates the month fractions
+        // of the 5,000 kWh total add up to 299.99999999999994 instead of 300 (2026-11-29).
+        Carbon::setTestNow('2026-10-15 12:00:00');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
 
     private function seedPrices(bool $canonical = false): ElectricityContract
     {

@@ -315,6 +315,17 @@ the config default, alongside the two forced-off pricing flags. AsOf tests opt i
 `config()->set()`. This prevents a local `.env` with production's AsOf method from changing legacy
 fixture results. It is test-only and does not change production configuration.
 
+Tests whose fixtures or readers use today's date fix the clock (`Carbon::setTestNow()` in the test
+or `setUp`, reset in `tearDown`). Five tests used the real clock and started to fail on 2026-11-28
+and 2026-11-29, though no code had changed: the home trend's 180-day window dropped their June
+fixtures, and on some dates the month fractions of a flat 5,000 kWh total add up to
+`299.99999999999994`, not 300.
+
+SQLite has no ALTER COLUMN: a `->change()` migration rebuilds the table and drops its triggers. A
+column change on a table with SQLite triggers must recreate them in the same migration, as
+`2026_11_19_000001` does for the consumption range triggers of `2026_07_31_000001` (MySQL keeps
+its CHECK constraint through MODIFY).
+
 ## Frontend behavior
 
 ### Public methodology
