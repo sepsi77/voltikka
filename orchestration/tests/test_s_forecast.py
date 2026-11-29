@@ -726,7 +726,8 @@ async def test_a_pass_that_overruns_keeps_the_later_passes_on_the_gate_grid(env,
     # Timed from the pass start, the passes would be 09:35, 09:45, 09:55, 10:05 and 10:15.
     assert at_times(fake, fetch(line), issue, ["09:40", "09:50", "10:00", "10:10"])
     checks = [at for at, name in zip(fake.attempt_times, fake.names()) if name == readiness(issue, "afternoon")]
-    assert all(at.astimezone(HELSINKI).minute % 10 == 0 for at in checks)
+    grid = [helsinki(issue, f"{hour:02d}:{minute:02d}") for hour in range(9, 18) for minute in range(0, 60, 10)]
+    assert checks and all(any(near(at, slot) for slot in grid) for at in checks)
     assert any(near(at, helsinki(issue, "10:20")) for at in checks)
 
 
