@@ -143,13 +143,13 @@ def step_options(step: Step) -> dict:
 
 
 async def artisan(step: Step, day: str | None = None, store: bool = False,
-                  until: datetime | None = None) -> CommandResult:
+                  until: datetime | None = None, skip_superseded: bool = False) -> CommandResult:
     options = step_options(step)
     if until is not None:
         options["schedule_to_close_timeout"] = until - workflow.now()
     return await workflow.execute_activity(
         "run_command",
-        CommandRequest("artisan", step.args, step.interruptible, day),
+        CommandRequest("artisan", step.args, step.interruptible, day, skip_superseded),
         result_type=CommandResult,
         **(store_options(options) if store else options),
     )
@@ -172,12 +172,10 @@ def retry_deadline(step: Step) -> datetime | None:
     return workflow.info().workflow_start_time + timedelta(minutes=step.fetch_retry_minutes)
 
 
-def store_step(step: Step, reference: dict[str, str], *, skip_superseded: bool) -> Step:
+def store_step(step: Step, reference: dict[str, str]) -> Step:
     """The store activity of a staged step: same data args, not interruptible (it finishes within
-    the deploy drain), same attempts and self-reporting. A scheduled store skips a superseded
-    payload (`staged.SKIP_SUPERSEDED`); an ImportReplay store does not."""
-    return replace(step, args=store_args(step.args, reference, skip_superseded=skip_superseded),
-                   interruptible=False, staged=False,
+    the deploy drain), same attempts and self-reporting."""
+    return replace(step, args=store_args(step.args, reference), interruptible=False, staged=False,
                    timeout_minutes=min(step.timeout_minutes, STORE_TIMEOUT_MINUTES))
 
 
@@ -231,7 +229,8 @@ async def run_step(name: str, step: Step, day: str | None, reference: dict[str, 
                     # Cleanup could delete the file during the store (spec S6), so the store never starts.
                     return await failed_step(name, step, "payload_expired", "payload is past retention",
                                              failure_facts("store", stored), stored)
-                result = await artisan(store_step(step, stored, skip_superseded=reference is None), day, store=True)
+                # A scheduled store skips a superseded payload; an ImportReplay store (reference) does not.
+                result = await artisan(store_step(step, stored), day, store=True, skip_superseded=reference is None)
             else:
                 result = await artisan(step, day)
             return StepOutcome(command, "succeeded", result=result.result)

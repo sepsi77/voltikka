@@ -292,13 +292,19 @@ The PHP side (`StagedImport`, payload format, retention) is in
   `run_command(args + ["--from-payload=<path>", "--payload-sha256=<hex>"])`. The store gets the same
   data args, because PHP compares them with the payload header. Only `path` and `sha256` of the
   fetch's last JSON line reach the store; the payload never passes through Temporal.
-- **A superseded scheduled store is skipped.** Every store of a job step (`run_step`) and of an S
-  forecast gate (`staged_fetch`) passes `--skip-superseded` (`staged.SKIP_SUPERSEDED`): when a
-  newer payload of the same command and options exists, the store prints `{"status": "skipped",
-  "reason": "superseded"}` and exits 0, so the step succeeds with no Issue. The newer payload's own
-  store writes the data and reports its own failure. `ImportReplay` leaves the option off, so a
-  replay of an older file still fails `superseded`. The option changes only the activity input, not
-  the command sequence, so no patch is needed.
+- **A superseded scheduled store is skipped.** The store of a job step (`run_step`) and of an S
+  forecast gate (`_fetch` → `staged_fetch(..., skip_superseded=True)`) sets
+  `CommandRequest.skip_superseded`, and the `run_command` activity appends `--skip-superseded`
+  (`activities.SKIP_SUPERSEDED`): when a newer payload of the same command and options exists, the
+  store prints `{"status": "skipped", "reason": "superseded"}` and exits 0, so the step succeeds
+  with no Issue. The newer payload's own store writes the data and reports its own failure. Strict
+  (no skip): `ImportReplay`, so a replay of an older file still fails `superseded`, and the
+  `SWeeklyRefit` Fingrid store, because training reads Sunday's hours right after it and a skip
+  could train on data that the newer store has not written yet (PR #46 review). The flag is a request
+  field, not an arg added by workflow code: during a deploy an old worker can run a store that new
+  workflow code scheduled; it ignores the unknown field (the converter drops unknown dataclass
+  fields) and runs the old command, which its PHP understands. It changes only the activity input,
+  not the command sequence, so no patch is needed.
 - **Retry rules stay** (S13): a failed fetch skips the store; a failed store never starts a new
   fetch. A failed command runs once (`CommandFailed` is non-retryable in `step_options()` and
   `s_forecast.FETCH_OPTIONS`), except a collector fetch (`Step.fetch_retry_minutes`) and the next
