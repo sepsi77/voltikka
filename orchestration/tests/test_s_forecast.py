@@ -86,9 +86,15 @@ class FakeCommands:
         self.errors = errors or (lambda line, now: None)
         self.report_times: list[datetime] = []
 
+    @staticmethod
+    def clock(instant: datetime) -> str:
+        """The "HH:MM" Helsinki time for the rules and the recorded calls. A timer can fire a moment early, so
+        the clock reads 1 s ahead (the `near()` tolerance): 10:19:59.999 is 10:20."""
+        return (instant + timedelta(seconds=1)).astimezone(HELSINKI).strftime("%H:%M")
+
     @activity.defn(name="run_command")
     async def run_command(self, request: CommandRequest) -> CommandResult:
-        now = activity.info().current_attempt_scheduled_time.astimezone(HELSINKI).strftime("%H:%M")
+        now = self.clock(activity.info().current_attempt_scheduled_time)
         self.calls.append((request.kind, request.args, now))
         self.requests.append(request)
         self.schedule_to_close.append(activity.info().schedule_to_close_timeout)
