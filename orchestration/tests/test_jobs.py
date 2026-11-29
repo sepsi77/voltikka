@@ -47,7 +47,9 @@ FORECAST = "forecasting:run-fixed-contracts --scheduled"
 # never starts on a payload that cleanup could delete during it (staged.payload_expired; own tests).
 PAYLOAD_PATH = "/app/storage/app/import-payloads/test/run-1.ndjson.gz"
 SHA256 = "ab" * 32
-STORE_ARGS = f"--from-payload={PAYLOAD_PATH} --payload-sha256={SHA256}"
+# An ImportReplay store; a scheduled store also skips a superseded payload (staged.SKIP_SUPERSEDED).
+REPLAY_STORE_ARGS = f"--from-payload={PAYLOAD_PATH} --payload-sha256={SHA256}"
+STORE_ARGS = f"{REPLAY_STORE_ARGS} --skip-superseded"
 
 
 def fetch(command: str) -> str:
@@ -428,11 +430,31 @@ async def test_a_staged_step_runs_fetch_then_store_and_passes_only_the_reference
     assert fetch_request.args == ["fingrid:fetch", "--days=3", "--fetch-only"]
     # Only path and SHA-256 reach the store; the same data args, so the store matches the header.
     assert store_request.args == ["fingrid:fetch", "--days=3", f"--from-payload={PAYLOAD_PATH}",
-                                  f"--payload-sha256={SHA256}"]
+                                  f"--payload-sha256={SHA256}", "--skip-superseded"]
     assert (fetch_request.interruptible, store_request.interruptible) == (True, False)
     # One outcome per step: the store's result line.
     assert [(o.command, o.status, o.result) for o in result.outcomes] == [
         ("fingrid:fetch", "succeeded", {"status": "stored", "step": "store", "counts": {"rows": 7}})]
+    assert fake.reports == []
+
+
+async def test_a_scheduled_store_of_a_superseded_payload_is_skipped_without_an_issue(env):
+    """A collector and an S gate fetched the same data in the same minute (2026-11-26, 2026-11-28): the
+    older payload's store prints `skipped` (exit 0) because the job passes --skip-superseded."""
+    class Superseded(FakeArtisan):
+        @activity.defn(name="run_command")
+        async def run_command(self, request: CommandRequest) -> CommandResult:
+            if "--skip-superseded" in request.args:
+                self.requests.append(request)
+                return CommandResult(0, {"status": "skipped", "step": "store", "reason": "superseded"}, 0.1)
+            return await super().run_command(request)
+
+    fake = Superseded()
+    params = ArtisanJobInput("weather-fetch-ecmwf-00z", [Step(["weather:fetch", "--only=ecmwf_00z"], staged=True)])
+
+    result = await execute(env, fake, ArtisanJob.run, params)
+
+    assert [(o.status, o.result["status"]) for o in result.outcomes] == [("succeeded", "skipped")]
     assert fake.reports == []
 
 
@@ -724,7 +746,8 @@ async def test_a_replay_runs_only_the_store(env):
     outcome = await execute(env, fake, ImportReplay.run,
                             ImportReplayInput("fingrid:fetch", ["--days=3"], PAYLOAD_PATH, SHA256))
 
-    assert fake.names() == [f"fingrid:fetch --days=3 {STORE_ARGS}"]
+    # A replay keeps the superseded refusal: an older file must not roll newer data back silently.
+    assert fake.names() == [f"fingrid:fetch --days=3 {REPLAY_STORE_ARGS}"]
     assert fake.requests[0].interruptible is False and fake.requests[0].date is None
     assert outcome.status == "succeeded" and fake.reports == []
 
@@ -1034,7 +1057,7 @@ def test_claim_based_steps_finish_during_a_deploy_drain():
     protected = [step for step in steps.values() if not step.interruptible] + [jobs.COMPLETION_STEP, jobs.CONTRACTS_STEP]
     limits = [timedelta(minutes=step.timeout_minutes) for step in protected] + [timedelta(minutes=jobs.CONSUMER_TIMEOUT_MINUTES)]
     # Every store is claim-based (not interruptible); the EEX fetch (6 h) stays interruptible.
-    stores = [jobs.store_step(step, {"path": "p", "sha256": "s"}) for step in all_steps() if step.staged]
+    stores = [jobs.store_step(step, {"path": "p", "sha256": "s"}, skip_superseded=True) for step in all_steps() if step.staged]
     assert all(not store.interruptible for store in stores)
     limits += [timedelta(minutes=store.timeout_minutes) for store in stores]
     assert jobs.EEX_STEP.interruptible is True

@@ -35,9 +35,18 @@ def fetch_args(args: list[str]) -> list[str]:
     return [*args, FETCH_ONLY]
 
 
-def store_args(args: list[str], reference: dict[str, str]) -> list[str]:
+# A scheduled store (a job step or an S forecast gate) of a payload that a newer one of the same
+# command and options supersedes ends as {"status": "skipped"} (exit 0) instead of failing: two
+# fetchers in the same minute (a gate and its collector, or a drifted retry) are no failure, and the
+# newer payload's own store writes and reports. ImportReplay leaves it off, so a replay of an older
+# file still fails `superseded` for the operator.
+SKIP_SUPERSEDED = "--skip-superseded"
+
+
+def store_args(args: list[str], reference: dict[str, str], *, skip_superseded: bool) -> list[str]:
     """The same data args as the fetch (the store compares them with the payload header)."""
-    return [*args, f"--from-payload={reference['path']}", f"--payload-sha256={reference['sha256']}"]
+    store = [*args, f"--from-payload={reference['path']}", f"--payload-sha256={reference['sha256']}"]
+    return [*store, SKIP_SUPERSEDED] if skip_superseded else store
 
 
 def store_options(options: dict) -> dict:

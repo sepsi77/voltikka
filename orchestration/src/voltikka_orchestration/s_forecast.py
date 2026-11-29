@@ -225,7 +225,8 @@ async def staged_fetch(args: list[str], options: Callable[[], dict]) -> dict | N
         if payload_expired(reference["path"], local_date(workflow.now())):
             # Cleanup could delete the file during the store (spec S6), so the store never starts.
             return {"command": args[0], "error": "payload_expired"} | failure_facts(step, reference)
-        await run("artisan", store_args(args, reference), store_options(options()), interruptible=False)
+        await run("artisan", store_args(args, reference, skip_superseded=True), store_options(options()),
+                  interruptible=False)
     except ActivityError as error:
         key = error_key(error)
     except ApplicationError as error:

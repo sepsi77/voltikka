@@ -92,12 +92,13 @@ scheduler would run its `contracts:complete-import`).
   fetches again. A store that fails `fetch_incomplete` is a partial acquisition, not a store bug
   (the fetch exited 0 with failed units; the store kept the good units' rows and reports step
   `fetch`, `staged.failure_step()`), so the next pass fetches again too. Any other failed store
-  never starts a new fetch (S13): the gate then only re-checks, so a collector's newer store (a
-  concurrent gate store fails with `superseded`) can still open it. A gate whose collector runs on
-  a fixed minute must not pass on that minute: `weather_ecmwf_00z` starts at 09:20, and its passes
+  never starts a new fetch (S13): the gate then only re-checks, so a collector's newer store can
+  still open it. When a gate and a collector fetch the same data together, the older payload's
+  store is skipped (`--skip-superseded`, see "Staged imports"): no failure, no Issue. The weather
+  gate also stays off its collector's minute: `weather_ecmwf_00z` starts at 09:20, and its passes
   stay on the :X0 grid, so no pass starts at :15 with the hourly `weather-fetch-ecmwf-00z` (at
   09:15 they fetched together, and the collector's older store failed `superseded`, a false alarm on
-  2026-11-26 and 2026-11-28). Off the grid are only the capped last check (deadline − 2 min)
+  2026-11-26 and 2026-11-28, before the skip existed). Off the grid are only the capped last check (deadline − 2 min)
   and a pass whose timer fires late because the worker was down.
   **Deadline rules (spec review PLT-002):** the last check starts `LAST_CHECK_BEFORE_DEADLINE`
   (2 min) before the deadline, and every check of a gate has schedule-to-close = min(30 min, time
@@ -291,6 +292,13 @@ The PHP side (`StagedImport`, payload format, retention) is in
   `run_command(args + ["--from-payload=<path>", "--payload-sha256=<hex>"])`. The store gets the same
   data args, because PHP compares them with the payload header. Only `path` and `sha256` of the
   fetch's last JSON line reach the store; the payload never passes through Temporal.
+- **A superseded scheduled store is skipped.** Every store of a job step (`run_step`) and of an S
+  forecast gate (`staged_fetch`) passes `--skip-superseded` (`staged.SKIP_SUPERSEDED`): when a
+  newer payload of the same command and options exists, the store prints `{"status": "skipped",
+  "reason": "superseded"}` and exits 0, so the step succeeds with no Issue. The newer payload's own
+  store writes the data and reports its own failure. `ImportReplay` leaves the option off, so a
+  replay of an older file still fails `superseded`. The option changes only the activity input, not
+  the command sequence, so no patch is needed.
 - **Retry rules stay** (S13): a failed fetch skips the store; a failed store never starts a new
   fetch. A failed command runs once (`CommandFailed` is non-retryable in `step_options()` and
   `s_forecast.FETCH_OPTIONS`), except a collector fetch (`Step.fetch_retry_minutes`) and the next

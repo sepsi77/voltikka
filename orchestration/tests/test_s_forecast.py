@@ -43,7 +43,7 @@ def fetch(command: str) -> str:
 
 
 def store(command: str) -> str:
-    return f"{command} --from-payload={PAYLOAD_PATH} --payload-sha256={SHA256}"
+    return f"{command} --from-payload={PAYLOAD_PATH} --payload-sha256={SHA256} --skip-superseded"
 
 
 MORNING_KEYS = ["day_ahead_d", "jao_capacity_d", "fingrid_morning", "weather_prev_day1_morning", "eex_futures"]
