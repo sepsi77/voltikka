@@ -195,13 +195,15 @@ async def sleep_until(instant: datetime) -> None:
         await workflow.sleep(delay)
 
 
-async def run(kind: str, args: list[str], options: dict, interruptible: bool = True) -> CommandResult:
+async def run(kind: str, args: list[str], options: dict, interruptible: bool = True,
+              skip_superseded: bool = False) -> CommandResult:
     return await workflow.execute_activity(
-        "run_command", CommandRequest(kind, args, interruptible), result_type=CommandResult, **options
+        "run_command", CommandRequest(kind, args, interruptible, skip_superseded=skip_superseded),
+        result_type=CommandResult, **options
     )
 
 
-async def staged_fetch(args: list[str], options: Callable[[], dict]) -> dict | None:
+async def staged_fetch(args: list[str], options: Callable[[], dict], *, skip_superseded: bool) -> dict | None:
     """An input fetch as two activities: `--fetch-only`, then `--from-payload` (not interruptible)
     with the same args. `options()` gives each activity the budget left at its start; it raises
     ApplicationError (closed key in its details) when no time is left. Returns None on success, else
@@ -225,7 +227,8 @@ async def staged_fetch(args: list[str], options: Callable[[], dict]) -> dict | N
         if payload_expired(reference["path"], local_date(workflow.now())):
             # Cleanup could delete the file during the store (spec S6), so the store never starts.
             return {"command": args[0], "error": "payload_expired"} | failure_facts(step, reference)
-        await run("artisan", store_args(args, reference), store_options(options()), interruptible=False)
+        await run("artisan", store_args(args, reference), store_options(options()), interruptible=False,
+                  skip_superseded=skip_superseded)
     except ActivityError as error:
         key = error_key(error)
     except ApplicationError as error:
@@ -501,7 +504,8 @@ class SDailyForecast:
                 raise ApplicationError(f"{args[0]}: no time left before {until}", "fetch_deadline_passed")
             return dict(FETCH_OPTIONS, schedule_to_close_timeout=budget)
 
-        return await staged_fetch(args, options)
+        # A gate re-checks readiness after its store, so a skipped (superseded) store is safe here.
+        return await staged_fetch(args, options, skip_superseded=True)
 
     async def _readiness(self, issue: str, view: str, options: dict = READINESS_OPTIONS) -> dict:
         result = await run(
@@ -565,7 +569,9 @@ class SWeeklyRefit:
                 raise ApplicationError("refit_deadline_passed", "refit_deadline_passed")
             return dict(options, schedule_to_close_timeout=remaining)
 
-        if failure := await staged_fetch(["fingrid:fetch"], lambda: budget(FETCH_OPTIONS)):
+        # Strict store: training reads Sunday's Fingrid hours right after it, so a store skipped for a
+        # newer payload whose own store has not finished would train on old data (PR #46 review).
+        if failure := await staged_fetch(["fingrid:fetch"], lambda: budget(FETCH_OPTIONS), skip_superseded=False):
             return await self._failed(failure["error"], None, failure)
         as_of = None
         try:

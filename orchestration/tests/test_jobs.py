@@ -429,10 +429,32 @@ async def test_a_staged_step_runs_fetch_then_store_and_passes_only_the_reference
     # Only path and SHA-256 reach the store; the same data args, so the store matches the header.
     assert store_request.args == ["fingrid:fetch", "--days=3", f"--from-payload={PAYLOAD_PATH}",
                                   f"--payload-sha256={SHA256}"]
+    # A scheduled store skips a superseded payload (the activity appends the option).
+    assert (fetch_request.skip_superseded, store_request.skip_superseded) == (False, True)
     assert (fetch_request.interruptible, store_request.interruptible) == (True, False)
     # One outcome per step: the store's result line.
     assert [(o.command, o.status, o.result) for o in result.outcomes] == [
         ("fingrid:fetch", "succeeded", {"status": "stored", "step": "store", "counts": {"rows": 7}})]
+    assert fake.reports == []
+
+
+async def test_a_scheduled_store_of_a_superseded_payload_is_skipped_without_an_issue(env):
+    """A collector and an S gate fetched the same data in the same minute (2026-11-26, 2026-11-28): the
+    older payload's store prints `skipped` (exit 0) because the job sets CommandRequest.skip_superseded."""
+    class Superseded(FakeArtisan):
+        @activity.defn(name="run_command")
+        async def run_command(self, request: CommandRequest) -> CommandResult:
+            if request.skip_superseded:
+                self.requests.append(request)
+                return CommandResult(0, {"status": "skipped", "step": "store", "reason": "superseded"}, 0.1)
+            return await super().run_command(request)
+
+    fake = Superseded()
+    params = ArtisanJobInput("weather-fetch-ecmwf-00z", [Step(["weather:fetch", "--only=ecmwf_00z"], staged=True)])
+
+    result = await execute(env, fake, ArtisanJob.run, params)
+
+    assert [(o.status, o.result["status"]) for o in result.outcomes] == [("succeeded", "skipped")]
     assert fake.reports == []
 
 
@@ -725,6 +747,8 @@ async def test_a_replay_runs_only_the_store(env):
                             ImportReplayInput("fingrid:fetch", ["--days=3"], PAYLOAD_PATH, SHA256))
 
     assert fake.names() == [f"fingrid:fetch --days=3 {STORE_ARGS}"]
+    # A replay keeps the superseded refusal: an older file must not roll newer data back silently.
+    assert fake.requests[0].skip_superseded is False
     assert fake.requests[0].interruptible is False and fake.requests[0].date is None
     assert outcome.status == "succeeded" and fake.reports == []
 

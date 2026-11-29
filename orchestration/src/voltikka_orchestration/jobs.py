@@ -143,13 +143,13 @@ def step_options(step: Step) -> dict:
 
 
 async def artisan(step: Step, day: str | None = None, store: bool = False,
-                  until: datetime | None = None) -> CommandResult:
+                  until: datetime | None = None, skip_superseded: bool = False) -> CommandResult:
     options = step_options(step)
     if until is not None:
         options["schedule_to_close_timeout"] = until - workflow.now()
     return await workflow.execute_activity(
         "run_command",
-        CommandRequest("artisan", step.args, step.interruptible, day),
+        CommandRequest("artisan", step.args, step.interruptible, day, skip_superseded),
         result_type=CommandResult,
         **(store_options(options) if store else options),
     )
@@ -229,7 +229,8 @@ async def run_step(name: str, step: Step, day: str | None, reference: dict[str, 
                     # Cleanup could delete the file during the store (spec S6), so the store never starts.
                     return await failed_step(name, step, "payload_expired", "payload is past retention",
                                              failure_facts("store", stored), stored)
-                result = await artisan(store_step(step, stored), day, store=True)
+                # A scheduled store skips a superseded payload; an ImportReplay store (reference) does not.
+                result = await artisan(store_step(step, stored), day, store=True, skip_superseded=reference is None)
             else:
                 result = await artisan(step, day)
             return StepOutcome(command, "succeeded", result=result.result)

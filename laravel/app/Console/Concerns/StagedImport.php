@@ -53,6 +53,7 @@ trait StagedImport
         $this->addOption('fetch-only', null, InputOption::VALUE_NONE, 'Fetch and save the payload file only, then print its reference');
         $this->addOption('from-payload', null, InputOption::VALUE_REQUIRED, 'Store from this saved payload file; no API call');
         $this->addOption('payload-sha256', null, InputOption::VALUE_REQUIRED, 'Expected SHA-256 of --from-payload (default: its .sha256 file)');
+        $this->addOption('skip-superseded', null, InputOption::VALUE_NONE, 'With --from-payload: a payload that a newer one supersedes ends as skipped (exit 0, no write) instead of failing (scheduled stores; a replay leaves it off)');
     }
 
     /**
@@ -149,6 +150,14 @@ trait StagedImport
             }
             $result = $transactional ? DB::transaction($typedStore) : $typedStore();
         } catch (ImportPayloadInvalid $e) {
+            if ($e->reason === 'superseded' && $this->option('skip-superseded')) {
+                // A scheduled store whose newer payload (same command and options) came from another
+                // fetcher in the same minute, for example an S forecast gate and its collector: the
+                // newer payload's own store writes the data and reports its own failure. No Issue.
+                return $this->stagedResult(['status' => 'skipped', 'step' => 'store', 'reason' => 'superseded',
+                    'payload' => ['path' => $reader->path(), 'sha256' => $reader->sha256()]]);
+            }
+
             // superseded, or for example wrong_date, which only the store step can judge.
             return $this->stagedFailure('store', 'payload_invalid', $e, ['reason' => $e->reason, ...$opened]);
         } catch (Throwable $e) {
@@ -229,7 +238,7 @@ trait StagedImport
     {
         $global = array_keys($this->getApplication()?->getDefinition()->getOptions() ?? []);
 
-        return array_diff_key($this->options(), array_flip([...$global, 'fetch-only', 'from-payload', 'payload-sha256']));
+        return array_diff_key($this->options(), array_flip([...$global, 'fetch-only', 'from-payload', 'payload-sha256', 'skip-superseded']));
     }
 
     /** @param  array<string, mixed>  $line */

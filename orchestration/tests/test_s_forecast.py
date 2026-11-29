@@ -204,6 +204,8 @@ async def test_every_gate_opens_and_the_model_runs_at_the_afternoon_cut(env):
     assert fake.times(fetch(OUTAGES)) == fake.times(store(OUTAGES)) == ["11:00", "14:00"]
     outage = [request for request in fake.requests if request.args[0] == "entsoe:fetch"]
     assert [request.interruptible for request in outage] == [True, False, True, False]
+    # A gate's store skips a superseded payload: the gate re-checks readiness after it.
+    assert [request.skip_superseded for request in outage] == [False, True, False, True]
     # One check per gate at its start (several gates share 09:00).
     assert sorted(fake.times(readiness(issue, "morning"))) == ["09:00", "09:00", "09:00", "09:30", "10:05"]
     assert sorted(fake.times(readiness(issue, "afternoon"))) == ["09:20", "12:00", "13:00", "13:30", "14:00"]
@@ -778,6 +780,8 @@ async def test_refit_runs_after_the_fingrid_fetch_and_keeps_the_old_version_on_f
     result = await run_refit(env, fake, day)
     assert result.status == "activated"
     assert fake.names()[:2] == [fetch("fingrid:fetch"), store("fingrid:fetch")]
+    # Strict store: training reads Sunday's Fingrid hours right after it (PR #46 review).
+    assert fake.requests[1].skip_superseded is False
     assert [args[0] for _, args, _ in fake.calls[2:]] == ["train", "activate"]
     assert fake.calls[0][2] == "10:45"
     assert fake.names()[-1] == "activate --candidate=s-test"

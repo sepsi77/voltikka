@@ -301,6 +301,40 @@ class FetchWeatherStagedCommandTest extends TestCase
         $this->assertSame([['2026-11-01 07:00:00', '2026-11-01 00:00:00']], $runs->map(fn ($run) => [$run->fetched_at, $run->issued_at])->all());
     }
 
+    /**
+     * A scheduled store (Temporal passes --skip-superseded) of a payload that a newer one of the same
+     * options supersedes is skipped: exit 0, nothing written, no error log. A gate and its collector
+     * fetched in the same minute (2026-11-26, 2026-11-28); the newer payload's own store writes the
+     * data. The option is no data option, and the newest payload still stores with it.
+     */
+    public function test_a_scheduled_store_of_a_superseded_payload_is_skipped_quietly(): void
+    {
+        $options = ['--only' => ['solar_ghi'], '--point' => ['101004']];
+        Carbon::setTestNow(Carbon::create(2026, 11, 1, 5, 0, 0, 'UTC'));
+        $this->fakeApi(runAt: 1793469600);
+        Artisan::call('weather:fetch', $options + ['--fetch-only' => true]);
+        $older = $this->lastJsonLine()['payload']['path'];
+
+        Carbon::setTestNow(Carbon::create(2026, 11, 1, 7, 0, 0, 'UTC'));
+        $this->fakeApi(value: 9.5);
+        Artisan::call('weather:fetch', $options + ['--fetch-only' => true]);
+        $newer = $this->lastJsonLine()['payload']['path'];
+        $this->assertSame(0, Artisan::call('weather:fetch', $options + ['--from-payload' => $newer, '--skip-superseded' => true]));
+        $this->assertSame('stored', $this->lastJsonLine()['status']);
+
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Log::spy();
+        $this->assertSame(0, Artisan::call('weather:fetch', $options + ['--from-payload' => $older, '--skip-superseded' => true]));
+
+        $this->assertSame([
+            'status' => 'skipped', 'step' => 'store', 'reason' => 'superseded',
+            'payload' => ['path' => $older, 'sha256' => hash_file('sha256', $older)],
+        ], $this->lastJsonLine());
+        $this->assertSame(['2026-11-01 07:00:00'], DB::table('hourly_forecast_runs')->pluck('fetched_at')->all());
+        Log::shouldNotHaveReceived('error');
+    }
+
     /** A failed request after a parser error in the same point is still counted (fetch_incomplete). */
     public function test_a_failed_piece_after_an_invalid_piece_of_the_same_point_is_still_counted(): void
     {

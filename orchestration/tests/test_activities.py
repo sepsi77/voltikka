@@ -44,6 +44,19 @@ async def test_artisan_command_returns_last_json_line(tmp_path):
     assert result.result == {"ready": True, "args": ["check", "--view=morning"]}
 
 
+async def test_a_scheduled_store_appends_the_skip_superseded_option(tmp_path):
+    """The activity, not workflow code, adds the option, so an old worker (old PHP without it) that
+    runs a store scheduled by new workflow code ignores the unknown field and runs the old command.
+    The converter ignores unknown dataclass fields when it decodes the request."""
+    (tmp_path / "artisan").write_text(ARTISAN)
+    run = Activities(settings(tmp_path)).run_command
+    skipped = await ActivityEnvironment().run(run, CommandRequest("artisan", ["store", "--from-payload=p"],
+                                                                  skip_superseded=True))
+    assert skipped.result["args"] == ["store", "--from-payload=p", "--skip-superseded"]
+    strict = await ActivityEnvironment().run(run, CommandRequest("artisan", ["store", "--from-payload=p"]))
+    assert strict.result["args"] == ["store", "--from-payload=p"]
+
+
 async def test_failed_command_raises_with_only_the_error_key(tmp_path):
     (tmp_path / "artisan").write_text(ARTISAN)
     with pytest.raises(ApplicationError) as raised:

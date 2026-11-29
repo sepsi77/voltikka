@@ -42,6 +42,12 @@ class CommandRequest:
     # Helsinki date, and a Temporal timer does not bound how long a workflow waits for a worker, so
     # a morning activity that starts after its date has passed is refused before PHP starts.
     date: str | None = None
+    # A scheduled store (a job step or an S forecast gate, never ImportReplay or the weekly refit):
+    # the activity appends SKIP_SUPERSEDED, so a payload that a newer one of the same command and
+    # options supersedes ends as {"status": "skipped"} (exit 0) instead of failing. A field, not an
+    # arg from workflow code: during a deploy an old worker can run an activity that new workflow code
+    # scheduled; it ignores the unknown field and runs the old command, which its PHP understands.
+    skip_superseded: bool = False
 
 
 @dataclass
@@ -74,13 +80,18 @@ def last_json_object(stdout: str) -> dict[str, Any] | None:
     return None
 
 
+# StagedImport store option (laravel/app/Services/ImportPayload/AGENTS.md); see CommandRequest.
+SKIP_SUPERSEDED = "--skip-superseded"
+
+
 class Activities:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
     def _argv(self, request: CommandRequest) -> tuple[list[str], str | None]:
         if request.kind == "artisan":
-            return [self._settings.php_binary, "artisan", *request.args], self._settings.laravel_dir
+            args = [*request.args, SKIP_SUPERSEDED] if request.skip_superseded else request.args
+            return [self._settings.php_binary, "artisan", *args], self._settings.laravel_dir
         if request.kind == "model":
             assert self._settings.s_model_module is not None
             return [sys.executable, "-m", self._settings.s_model_module, *request.args], None
