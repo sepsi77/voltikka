@@ -17,11 +17,11 @@
   },
   {
     "name": "Reviews (pi-pr-review, CodeRabbit, Greptile)",
-    "status": "in_progress"
+    "status": "done"
   },
   {
     "name": "Merge and deploy",
-    "status": "todo"
+    "status": "in_progress"
   },
   {
     "name": "Verify a 12-month comparison on production",
