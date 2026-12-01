@@ -115,7 +115,7 @@ class HistoricalSnapshotRepair
                 $item->householdAudienceConflict => 'company_audience',
                 $item->canonicalData === null || ! is_array($output) => 'no_dated_interpretation',
                 // A new contract activates only when its source pricing passes the gate.
-                ! $hadPreviousSnapshot->has($contractId) && ! $this->publisher->canPublishSourcePricing($output) => 'source_pricing_gate',
+                ! $hadPreviousSnapshot->has($contractId) && ! $this->publisher->canPublishSourcePricing($output, (array) $payloads->get($sources[$contractId])->source_payload) => 'source_pricing_gate',
                 default => null,
             };
             if ($reason !== null) {

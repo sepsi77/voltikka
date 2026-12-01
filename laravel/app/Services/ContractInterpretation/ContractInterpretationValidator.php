@@ -18,6 +18,14 @@ class ContractInterpretationValidator
     /** Most source words a quote may leave out and still count as a quote of that source text. */
     private const MAX_OMITTED_QUOTE_WORDS = 2;
 
+    private const ENERGY_COMPONENT_TYPES = [
+        'energy_general',
+        'energy_day',
+        'energy_night',
+        'energy_seasonal_winter',
+        'energy_seasonal_other',
+    ];
+
     /**
      * @param  array<string, mixed>  $output
      * @param  array<string, mixed>  $input
@@ -49,6 +57,7 @@ class ContractInterpretationValidator
         $this->validateTemporalConsistency($output, $input, $errors);
         $this->validateMechanismConsistency($output, $input, $errors);
         $this->validateWarningConsistency($output, $errors);
+        $this->validateConflictingPrices($output, $input, $errors);
         if ($profile->schemaVersion === 'schema-v5') {
             $errors = array_merge($errors, (new EnergyRuleSourceProof)->validate($output, $input, $this));
         }
@@ -361,6 +370,7 @@ class ContractInterpretationValidator
             || $components->contains(fn (array $component): bool => ($component['has_discount'] ?? false) === true)
             || $this->isFlatPackageSource($input)
             || $this->detectSourceRecurringResetCadence($input) !== null
+            || SourcePriceConflicts::inComponents($components->all()) !== []
             || ($output['classification']['primary_pricing_model'] ?? null) !== $sourceModel) {
             return;
         }
@@ -399,6 +409,60 @@ class ContractInterpretationValidator
         $expectedCalculation = $sourceModel === 'Spot' ? 'estimate_required' : 'exact';
         if (($output['calculation']['status'] ?? null) !== $expectedCalculation) {
             $errors[] = "$.calculation.status must be {$expectedCalculation} for complete structured-only {$sourceModel} pricing.";
+        }
+    }
+
+    /**
+     * Conflicting or ambiguous prices are never resolved by choosing one of them (user
+     * decision 2026-12-01). Two checks, both satisfied only by `conflicting`, which keeps the
+     * source components out of relational pricing and excludes the canonical calculation:
+     * the source has same-type rows at different prices (see SourcePriceConflicts), or the
+     * output keeps different amounts of one billed per-kWh energy type in one phase.
+     *
+     * @param  array<string, mixed>  $output
+     * @param  array<string, mixed>  $input
+     * @param  list<string>  $errors
+     */
+    private function validateConflictingPrices(array $output, array $input, array &$errors): void
+    {
+        if (($output['source_consistency']['structured_pricing_status'] ?? null) === 'conflicting') {
+            return;
+        }
+
+        foreach (SourcePriceConflicts::inComponents(array_values($input['components'] ?? [])) as $conflict) {
+            $errors[] = '$.source_consistency.structured_pricing_status must be conflicting: source '
+                .SourcePriceConflicts::describe($conflict)
+                .'. Do not choose one of them or reinterpret one as another component type.';
+        }
+
+        // Compare on one VAT basis, as CanonicalComponent::withVatBasis() does: 12.55 included
+        // and 10 excluded are one price. Unknown VAT stays on the target basis.
+        $includesVat = ($input['target_group'] ?? null) !== 'Company';
+        $vatMultiplier = (float) config('price_forecasting.fixed_term.vat_multiplier');
+        foreach ($output['pricing']['phases'] ?? [] as $phaseIndex => $phase) {
+            $amounts = [];
+            foreach ($phase['components'] ?? [] as $component) {
+                $type = $component['component_type'] ?? null;
+                $amount = $component['amount'] ?? null;
+                if (! in_array($type, self::ENERGY_COMPONENT_TYPES, true)
+                    || in_array($component['price_role'] ?? null, ['typical', 'bound', 'estimated'], true)
+                    || (! is_int($amount) && ! is_float($amount))
+                    || (float) $amount == 0.0) {
+                    continue;
+                }
+                $amount = (float) $amount * match ($component['vat_status'] ?? null) {
+                    'excluded' => $includesVat ? $vatMultiplier : 1.0,
+                    'included' => $includesVat ? 1.0 : 1.0 / $vatMultiplier,
+                    default => 1.0,
+                };
+                $amounts[$type][(string) round($amount, 6)] = true;
+            }
+            foreach ($amounts as $type => $distinct) {
+                if (count($distinct) > 1) {
+                    $errors[] = "$.pricing.phases[{$phaseIndex}] has different {$type} amounts in one phase; "
+                        .'structured_pricing_status must be conflicting unless the source proves which amount applies.';
+                }
+            }
         }
     }
 

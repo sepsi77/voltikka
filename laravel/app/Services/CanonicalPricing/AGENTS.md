@@ -538,6 +538,17 @@ Domain rules layered on top (each with a regression test and a documented reason
   general `Other` rejection do not change. Tests: `php artisan test --filter='CanonicalContractPriceCalculatorTest|AsOfAnnualCostCalculatorTest'`.
 - **Duplicate-zero guard**: within a phase, a placeholder `0` never overwrites a real non-zero rate of
   the same component type.
+- **Conflicting energy rates** (`hasConflictingEnergyRates`, Current policy, 2026-12-01): a phase whose
+  effective billed components (its own plus those it inherits, the set `resolvePhaseRates()` reads)
+  hold different non-zero amounts of one per-kWh energy type is `excluded_incomplete`
+  with `conflicting_energy_rates`; the exact-period path returns `NoPricing` and `directGeneralRate()`
+  returns null. `resolvePhaseRates()` keeps the first non-zero amount, which ranked Imatran Seudun Sähkö
+  Huoleton first at 245 €/v (real 753.80 €/v) when its source listed the 4.90 €/kk fee as a second
+  General 4.9 c/kWh row beside 13.9. User decision: never choose between conflicting prices; publish
+  fewer contracts we are sure of. Zero placeholders and equal duplicates are not conflicts. Duplicate
+  monthly fees keep the max rule (fuse-size fee tables have no fuse size in canonical JSON); a
+  same-fuse fee conflict is caught at the source by `../ContractInterpretation/SourcePriceConflicts`.
+  Historical v1/v2 replay keeps the first-rate behaviour. Test: `CurrentConflictingEnergyRatesTest`.
 
 ## Integrity label
 
@@ -698,7 +709,11 @@ verified generation until replacement; see `../Caching/AGENTS.md`.
 `ContractPricingIntegrity` gained typed `promo_rate_cents` /
 `normal_rate_cents` for the dated receipt rows; that was schema v2.
 
-Current schema **v19** adds the release boundary for source-backed financial/public integration,
+Current schema **v20** (2026-12-01) excludes a phase with different non-zero amounts of one billed
+per-kWh energy type (`conflicting_energy_rates`) instead of pricing it from the first amount; see
+"Conflicting energy rates" in the comparability policy above. It regenerates calculated-cost caches only.
+
+Schema **v19** adds the release boundary for source-backed financial/public integration,
 including nullable actual-only short-term facts and separate actual/normal certainty. It safely
 regenerates calculated-cost caches; it does not rewrite statistics/history, relabel retained rows,
 or change annual-v2, beta or interpretation defaults. The combined LOCAL PHP gate passed; remaining release checks do not establish production acceptance.

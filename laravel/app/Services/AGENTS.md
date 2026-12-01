@@ -38,8 +38,9 @@ Azure, ENTSO-E, and EEX acquisition methods preserve their exception/return cont
 
 ## Shared calculated-cost cache boundary
 
-`CalculatedCostPayloadSchema::VERSION` is 19 for the completed local source-backed financial/public
-integration. This safely regenerates calculated-cost caches, not statistics/history. Defaults remain
+`CalculatedCostPayloadSchema::VERSION` is 20 since conflicting energy rates in one phase are
+excluded (2026-12-01, see `CanonicalPricing/AGENTS.md`). Version 19 was the completed local
+source-backed financial/public integration. This safely regenerates calculated-cost caches, not statistics/history. Defaults remain
 V4; final LOCAL PHP and UI gates pass. The manager accepts the synthetic video/template within
 explicit limits and default-V4 technical readiness. Final static/context/hash checks passed;
 user deployment approval remains required. V5 activation and producer accuracy remain separate. See
@@ -108,7 +109,7 @@ Important pricing guardrails:
 - `ContractPriceCalculator::calculatePeriod()` is the one feature-off exact-period pricing path. It returns a typed result with availability, actual/base totals, measured savings, Spot facts, and display rates; bill comparison must not duplicate raw component arithmetic
 - annual and exact-period pricing share component/rate resolution, Spot margin selection, discount amount rules, and inclusive `UntilDate` semantics. Normalized `c/kWh` / `EUR/month` and upstream enum-like units are valid discount units
 - do not assume `monthly_costs` represent calendar Jan-Dec once promo timing matters; canonical bins use no-overflow contract-month anniversaries. Ordinary annual fees use those same month fractions; packages remain calendar-month scoped
-- annual list/company/ranking keys have no midnight boundary. Shared list/company prices persist until a verified replacement or explicit immediate invalidation; ranking rebuilds use those retained metrics rather than recalculating at today's date. Shared calculated-cost schema v19 isolates pricing semantics, not historical rows
+- annual list/company/ranking keys have no midnight boundary. Shared list/company prices persist until a verified replacement or explicit immediate invalidation; ranking rebuilds use those retained metrics rather than recalculating at today's date. Shared calculated-cost schema v20 isolates pricing semantics, not historical rows
 - canonical annual estimates keep known prices exact and fill unknown periods with an explicit latest applicable price or disclosed normal continuation. No free gaps or extended promo savings; short terms retain real-term annualization and Hybrids retain base-only comparisons. Exclude unidentifiable/conflicting pricing, not uncertainty alone
 - one flat default monthly consumption profile serves all tariffs; explicit heating/cooling keeps its shape. Detailed API usage must reconcile to its total; see `../Http/AGENTS.md` for remainder and heating-weight validation
 - canonical VAT uses Household/Both/null inclusive and Company excluded. Normalize explicit component evidence and market prices once; unknown component VAT assumes the target. See `CanonicalPricing/AGENTS.md` for the calculation-copy boundary

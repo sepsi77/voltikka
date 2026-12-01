@@ -80,7 +80,7 @@ class RepublishGatedRelationalPricing extends Command
                 ->whereNotNull('published_interpretation_id')
                 ->select('published_interpretation_id'))
             ->when($contractFilter !== [], fn ($q) => $q->whereIn('contract_id', $contractFilter))
-            ->with('contract:id,company_name,name,pricing_model')
+            ->with(['contract:id,company_name,name,pricing_model', 'sourceSnapshot:id,source_payload'])
             ->orderBy('contract_id')
             ->get();
 
@@ -91,7 +91,10 @@ class RepublishGatedRelationalPricing extends Command
         }
 
         $reopened = $blocked->filter(
-            fn (ContractInterpretation $interpretation) => $publisher->canPublishSourcePricing($interpretation->output ?? [])
+            fn (ContractInterpretation $interpretation) => $publisher->canPublishSourcePricing(
+                $interpretation->output ?? [],
+                (array) ($interpretation->sourceSnapshot?->source_payload ?? []),
+            )
         );
 
         $this->line(sprintf(
@@ -284,7 +287,10 @@ class RepublishGatedRelationalPricing extends Command
                 ->first(fn (ContractInterpretation $candidate): bool => is_array($candidate->output)
                     && $candidate->output !== []
                     && empty($candidate->validation_errors)
-                    && $publisher->canPublishSourcePricing($candidate->output));
+                    && $publisher->canPublishSourcePricing(
+                        $candidate->output,
+                        (array) json_decode((string) ($snapshot?->source_payload ?? 'null'), true),
+                    ));
 
             $snapshotCache[$snapshotId] = [
                 'snapshot' => $snapshot,
