@@ -99,6 +99,12 @@ stale or unsafe result acceptable: report the result and cite the decision.
     scheduled mutation without an explicit approval recorded in `decisions.md`. No change runs on
     deployment by itself. Default config values keep production behavior unchanged unless the spec
     says otherwise.
+11. **Stricter rules over stored output.** When a validator or gate rule changes without a version
+    bump, every stored row it now rejects needs a path to a fresh analysis or a terminal state:
+    check the last-fingerprint path (a date-scoped fallback that is only superseded is selected
+    again at every import and never settles the import), concurrent resets (a reset is conditional
+    on the status it validated), and the window until the next import (stored output keeps pricing
+    until revalidation; the rollout must name the re-dispatch). Example: PR #51.
 
 ## Bar for a finding
 

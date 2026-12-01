@@ -171,17 +171,25 @@ class ContractInterpretationDispatcher
                 // alone would select the same row at every later import and never settle the
                 // import. Analyse it again instead (a stricter validator rule can invalidate it).
                 if ($dateScopedFallback && config('services.openrouter.api_key')) {
-                    $interpretation->update([
-                        'status' => ContractInterpretation::STATUS_PENDING,
-                        'output' => null,
-                        'validation_errors' => null,
-                        'error' => null,
-                        'started_at' => null,
-                        'completed_at' => null,
-                    ]);
-                    AnalyzeContractSourceSnapshot::dispatch($interpretation->id)->afterCommit();
+                    // Conditional on the status this dispatcher validated, so a concurrent
+                    // dispatcher or a finished job is never reset a second time.
+                    $reset = ContractInterpretation::query()
+                        ->whereKey($interpretation->id)
+                        ->where('status', $interpretation->status)
+                        ->update([
+                            'status' => ContractInterpretation::STATUS_PENDING,
+                            'output' => null,
+                            'validation_errors' => null,
+                            'error' => null,
+                            'started_at' => null,
+                            'completed_at' => null,
+                            'updated_at' => now(),
+                        ]);
+                    if ($reset === 1) {
+                        AnalyzeContractSourceSnapshot::dispatch($interpretation->id)->afterCommit();
+                    }
 
-                    return $interpretation;
+                    return $interpretation->fresh();
                 }
                 $this->supersedeInvalidReuse($interpretation);
 

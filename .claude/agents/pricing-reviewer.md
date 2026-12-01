@@ -88,6 +88,12 @@ or misleading number acceptable: report the number and cite the decision.
     hide crossing.
 12. **Retail premium.** The dataset is a spread over wholesale. Code, columns, logs and text never
     call it margin or profit. Analyses filter to the current `method_version` pair.
+13. **Guards see what the pricer sees.** A check that decides whether a phase can be priced reads the
+    same component set the pricer uses: inherited components included (`effectiveBilledComponents()`),
+    amounts on one VAT basis (`withVatBasis()`), the same role filter. Example (PR #51): a
+    conflicting-rate guard read only the phase's own rows, so a fee-only phase inherited two
+    different General rates and was still priced, and 12.55 incl. VAT beside 10 excl. VAT counted as
+    a conflict. Conflicting or ambiguous prices are excluded, never resolved by picking one.
 
 ## Bar for a finding
 
