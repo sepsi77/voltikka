@@ -345,7 +345,9 @@ class BillComparisonCanonicalPricingTest extends TestCase
         $this->assertEqualsWithDelta(26.4, $flat['rows'][$contract->id]->periodCostEur, 0.001);
         $this->assertEqualsWithDelta(6.0, $weighted['rows'][$contract->id]->periodCostEur, 0.001);
 
+        // The first missing hour is the period start, 1.5. 00:00 Helsinki, named in UTC.
         $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Hourly consumption weight for UTC hour 2026-04-30T21:00:00+00:00 must be a finite number >= 0.');
         $service->periodRowsForContracts([$contract], $this->request(weights: [$limit->getTimestamp() => 1.0]));
     }
 

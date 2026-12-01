@@ -891,7 +891,7 @@ class CanonicalContractPriceCalculator
                 return $this->unavailablePeriod($annualOutcome->comparability, PeriodPricingUnavailableReason::NoPricing, true);
             }
             if ($priceValue !== null) {
-                $spotMap[$price->startsAtUtc->utc()->getTimestamp()] = $priceValue;
+                $spotMap[$price->startsAtUtc->getTimestamp()] = $priceValue;
             }
         }
 
@@ -1546,7 +1546,7 @@ class CanonicalContractPriceCalculator
                 }
 
                 foreach ($this->segmentHourStarts($item['segment']) as $hourStart) {
-                    $required[$hourStart->getTimestamp()] = $hourStart;
+                    $required[$hourStart] = true;
                 }
             }
         }
@@ -1559,14 +1559,14 @@ class CanonicalContractPriceCalculator
         $observed = [];
         $dailyValues = [];
 
-        foreach ($required as $timestamp => $hourStart) {
+        foreach (array_keys($required) as $timestamp) {
             if (! array_key_exists($timestamp, $spotMap)) {
                 continue;
             }
 
             $value = $spotMap[$timestamp];
             $observed[] = $value;
-            $day = $hourStart->setTimezone('Europe/Helsinki')->toDateString();
+            $day = $this->helsinkiTime($timestamp)->format('Y-m-d');
             $dailyValues[$day][] = $value;
         }
 
@@ -1581,12 +1581,12 @@ class CanonicalContractPriceCalculator
         }
 
         $filled = false;
-        foreach ($required as $timestamp => $hourStart) {
+        foreach (array_keys($required) as $timestamp) {
             if (array_key_exists($timestamp, $spotMap)) {
                 continue;
             }
 
-            $day = $hourStart->setTimezone('Europe/Helsinki')->toDateString();
+            $day = $this->helsinkiTime($timestamp)->format('Y-m-d');
             $spotMap[$timestamp] = $dailyMeans[$day] ?? $periodMean;
             $filled = true;
         }
@@ -1620,9 +1620,9 @@ class CanonicalContractPriceCalculator
         ?array $hourlyKwhProfile = null,
     ): float {
         $hours = $this->segmentHourStarts($segment);
-        $hourKwh = static fn (CarbonImmutable $hourStart): float => $hourlyKwhProfile === null
+        $hourKwh = static fn (int $hourStart): float => $hourlyKwhProfile === null
             ? $hourlyKwh
-            : $hourlyKwhProfile[$hourStart->getTimestamp()];
+            : $hourlyKwhProfile[$hourStart];
         $segmentKwh = $hourlyKwhProfile === null
             ? count($hours) * $hourlyKwh
             : array_sum(array_map($hourKwh, $hours));
@@ -1642,13 +1642,13 @@ class CanonicalContractPriceCalculator
         if ($rates['uses_spot']) {
             $margin = (float) ($rates['spot_margin'] ?? 0.0);
             foreach ($hours as $hourStart) {
-                $energyCents += $hourKwh($hourStart) * max(0.0, $spotMap[$hourStart->getTimestamp()] + $margin + $offset);
+                $energyCents += $hourKwh($hourStart) * max(0.0, $spotMap[$hourStart] + $margin + $offset);
             }
         } elseif ($hourlyKwhProfile !== null && $metering === MeteringType::Time) {
             $dayKwh = 0.0;
             $nightKwh = 0.0;
             foreach ($hours as $hourStart) {
-                $localHour = $hourStart->setTimezone('Europe/Helsinki')->hour;
+                $localHour = (int) $this->helsinkiTime($hourStart)->format('G');
                 if ($localHour >= SpotPriceAverageService::DAY_START_HOUR && $localHour < SpotPriceAverageService::DAY_END_HOUR) {
                     $dayKwh += $hourKwh($hourStart);
                 } else {
@@ -1682,7 +1682,7 @@ class CanonicalContractPriceCalculator
     }
 
     /**
-     * @param  list<CarbonImmutable>  $hours
+     * @param  list<int>  $hours  UTC hour-start timestamps
      * @param  array<string, mixed>  $rates
      * @param  array<int, float>|null  $hourlyKwhProfile
      */
@@ -1694,8 +1694,8 @@ class CanonicalContractPriceCalculator
         $otherProfileKwh = 0.0;
 
         foreach ($hours as $hourStart) {
-            $month = (int) $hourStart->setTimezone('Europe/Helsinki')->format('n');
-            $kwh = $hourlyKwhProfile[$hourStart->getTimestamp()] ?? 0.0;
+            $month = (int) $this->helsinkiTime($hourStart)->format('n');
+            $kwh = $hourlyKwhProfile[$hourStart] ?? 0.0;
             if (in_array($month, [1, 2, 3, 11, 12], true)) {
                 $winterHours++;
                 $winterProfileKwh += $kwh;
@@ -1731,16 +1731,14 @@ class CanonicalContractPriceCalculator
         }
 
         $windowWeights = [];
-        $cursor = $windowStart->utc();
-        $end = $periodEnd->utc();
-        while ($cursor->lessThan($end)) {
-            $timestamp = $cursor->getTimestamp();
+        $end = $periodEnd->getTimestamp();
+        for ($timestamp = $windowStart->getTimestamp(); $timestamp < $end; $timestamp += 3600) {
             $weight = $weights[$timestamp] ?? null;
             if ((! is_int($weight) && ! is_float($weight)) || ! is_finite((float) $weight) || $weight < 0) {
-                throw new \InvalidArgumentException("Hourly consumption weight for UTC hour {$cursor->toIso8601String()} must be a finite number >= 0.");
+                $hour = CarbonImmutable::createFromTimestampUTC($timestamp)->toIso8601String();
+                throw new \InvalidArgumentException("Hourly consumption weight for UTC hour {$hour} must be a finite number >= 0.");
             }
             $windowWeights[$timestamp] = (float) $weight;
-            $cursor = $cursor->addHour();
         }
 
         $sum = array_sum($windowWeights);
@@ -1751,19 +1749,30 @@ class CanonicalContractPriceCalculator
         return array_map(static fn (float $weight): float => $request->periodKwh * $weight / $sum, $windowWeights);
     }
 
-    /** @return list<CarbonImmutable> */
+    /**
+     * UTC hour starts of a segment as integer timestamps. UTC hours are always
+     * 3,600 seconds apart, so this equals stepping a UTC Carbon value by one hour.
+     * Do not go back to one Carbon object per hour: a 12-month bill priced about
+     * 4 million of them across all contracts and timed out at 30 s (Sentry
+     * VOLTIKKA-3K, 2026-12-01).
+     *
+     * @return list<int>
+     */
     private function segmentHourStarts(WindowSegment $segment): array
     {
-        $hours = [];
-        $cursor = $segment->start->utc();
-        $end = $segment->end->utc();
+        $start = $segment->start->getTimestamp();
+        $end = $segment->end->getTimestamp();
 
-        while ($cursor->lessThan($end)) {
-            $hours[] = $cursor;
-            $cursor = $cursor->addHour();
-        }
+        return $start < $end ? range($start, $end - 1, 3600) : [];
+    }
 
-        return $hours;
+    /** Helsinki wall-clock time of one UTC hour start, without a Carbon object per hour. */
+    private function helsinkiTime(int $timestamp): \DateTimeImmutable
+    {
+        static $helsinki = null;
+        $helsinki ??= new \DateTimeZone('Europe/Helsinki');
+
+        return (new \DateTimeImmutable('@'.$timestamp))->setTimezone($helsinki);
     }
 
     private function unavailablePeriod(

@@ -640,7 +640,11 @@ remain unavailable. A partial gap is filled per UTC hour with the observed arith
 Europe/Helsinki calendar date, or with the requested period's observed required-hour mean when the
 whole Helsinki day is absent. The completed map is shared by actual and normal-price passes and the
 outcome records `missing_spot_hours_filled_with_observed_average`. This keeps nearly complete factual
-bill periods available without inventing a market level when all evidence is absent. Ordinary fees use
+bill periods available without inventing a market level when all evidence is absent. Period hours are
+integer UTC timestamps (`segmentHourStarts()`), and Helsinki hour, month and date come from one native
+`DateTimeImmutable` per lookup (`helsinkiTime()`). Keep it that way: one Carbon object per hour made a
+12-month bill cost about 4 million objects over ~250 contracts and timed out at 30 s on
+`/maksatko-liikaa` (Sentry VOLTIKKA-3K, 2026-12-01; `tasks/bill-comparison-period-speed/`). Ordinary fees use
 the existing days/30 convention. Package fee and allowance are both prorated by calendar-month
 fraction, reset separately per month, and do not create promo status. For current unchanged-energy
 supplier candidates, annual and exact-period normal fees share `unchangedEnergyNormalRates`:
