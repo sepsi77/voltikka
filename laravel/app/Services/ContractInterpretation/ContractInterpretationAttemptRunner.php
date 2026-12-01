@@ -33,6 +33,7 @@ class ContractInterpretationAttemptRunner
         $maxRepairAttempts = min(2, max(0, (int) config('contract_interpretation.max_repair_attempts')));
 
         for ($attemptNumber = 0; $attemptNumber <= $maxRepairAttempts; $attemptNumber++) {
+            $result['output'] = SourcePriceConflicts::enforceVerdict($result['output'], $input);
             $errors = $this->validator->validate($result['output'], $input, $profile);
             if ($errors === [] && $additionalValidation !== null) {
                 $errors = $additionalValidation($result['output']);
