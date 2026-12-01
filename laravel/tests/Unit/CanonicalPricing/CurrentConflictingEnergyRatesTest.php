@@ -73,6 +73,40 @@ class CurrentConflictingEnergyRatesTest extends TestCase
         $this->assertNull($calculator->directGeneralRate($data, $this->context(), $start));
     }
 
+    public function test_a_fee_only_phase_that_inherits_two_rates_is_a_conflict(): void
+    {
+        $component = fn (string $type, float $amount, string $unit): array => [
+            'component_type' => $type, 'amount' => $amount, 'unit' => $unit, 'price_role' => 'current',
+        ];
+        // Six months without a fee, then the base phase that holds both General rates. The first
+        // phase states only its fee, so it inherits the base energy rows (resolvePhaseRates).
+        $data = (new CanonicalPricingParser)->parse([
+            'phases' => [[
+                'phase_kind' => 'introductory',
+                'starts' => ['kind' => 'contract_start', 'value' => null],
+                'ends' => ['kind' => 'after_months', 'value' => 6],
+                'components' => [$component('monthly_fee', 0.0, 'eur_per_month')],
+            ], [
+                'phase_kind' => 'normal',
+                'starts' => ['kind' => 'after_months', 'value' => 6],
+                'ends' => ['kind' => 'none', 'value' => null],
+                'components' => [
+                    $component('monthly_fee', 4.9, 'eur_per_month'),
+                    $component('energy_general', 4.9, 'cents_per_kwh'),
+                    $component('energy_general', 13.9, 'cents_per_kwh'),
+                ],
+            ]],
+        ], ['status' => 'exact'], ['structured_pricing_status' => 'complete']);
+        $calculator = $this->calculator();
+        $start = CarbonImmutable::parse('2026-12-01', 'Europe/Helsinki');
+
+        $annual = $calculator->calculate($data, $this->context(), new EnergyUsage(total: 5000, basicLiving: 5000), new SpotAssumptions(null, null), $start);
+
+        $this->assertSame('excluded_incomplete', $annual->comparability->value);
+        $this->assertContains('conflicting_energy_rates', $annual->assumptions);
+        $this->assertNull($calculator->directGeneralRate($data, $this->context(), $start));
+    }
+
     public function test_a_zero_placeholder_or_an_equal_duplicate_is_not_a_conflict(): void
     {
         $calculator = $this->calculator();

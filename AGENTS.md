@@ -14,7 +14,7 @@ This file provides guidance to AI coding agents when working with code in this r
 User decision 2026-11-08: Voltikka uses a branch and pull-request workflow. CodeRabbit and Greptile are installed on `sepsi77/voltikka`.
 
 - **Every change goes through a branch and a GitHub PR to `main`.** Do not commit to `main` or push `main` directly, unless the user explicitly asks for a direct commit. An urgent production fix also uses a PR; the user can then ask to merge before the review loop is clean.
-- **One branch per task.** Name it after the task folder (`tasks/<slug>/` → branch `<slug>`). For work without a task folder, use `fix/<slug>` or `chore/<slug>`. Start from the current `origin/main` (`git fetch origin` first).
+- **One branch per task.** Name it with a short slug for the Task Buddy task (`<slug>`), and put the task key (`VOL-…`) in the commit message and PR body. For small work without a task, use `fix/<slug>` or `chore/<slug>`. Start from the current `origin/main` (`git fetch origin` first).
 - **Shared checkout.** Several agent sessions can use `/Users/seppo/code/voltikka` at the same time. Before `git switch`, read `git status --short`. Never switch branches, stash, reset, or check out files while another session's uncommitted changes are in the tree. Use a worktree instead: `git worktree add ../voltikka-<slug> -b <slug> origin/main`. A new worktree needs a copy of `laravel/.env`, `composer install` and `npm install` in `laravel/`, and `uv sync` in `orchestration/` or `forecast/` when Python changes. Laravel tests use in-memory SQLite, so tests need no database file. Copy the local SQLite database only when the app must run, and never run migrations on the database file of another checkout. Remove the worktree after the merge (`git worktree remove`).
 - **Commit with pathspecs of your own files only.** Push the branch with `git push -u origin <branch>`. A push does not deploy.
 - **Review.** For a task with a `spec.md`, run `spec-review` before the PR, and `pi-pr-review` when an independent second review is useful. Open the PR and run the review loop with the `external-pr-review` skill (see `## Code review workflow`). Every push starts a CodeRabbit review, so push once per round.
@@ -135,9 +135,11 @@ You can use agent browser skill to access a browser and do browser-based testing
 
 ## Task tracking
 
-Agents should use the task tracking system in `tasks/` when working on this code base. Read `tasks/AGENTS.md` before starting implementation work and keep the relevant task files updated as work progresses.
+Track work in **Task Buddy** (user decision 2026-12-01): Space `voltikka`, task keys `VOL-…`, through the `task-buddy` MCP tools or the `tb` CLI. Before starting, attach a session (`sessions_attach`) and read the Space context (`context_get`). Then create or pick up the task, keep its status current, and record its scope, "done" checks, decisions and findings in the task body, comments or task documents, not in local files.
 
-**A `tasks/` entry is not a reminder.** Nobody reads an old task folder. Anything that must happen at a future date belongs in the section below, and ideally in a scheduled command that surfaces itself. See `## Dated follow-ups`.
+**The local `tasks/` folder is legacy.** Do not create new task folders. Existing folders stay as historical records: many context files cite their `decisions.md` and evidence files, and those links remain valid. `tasks/AGENTS.md` describes the old format for reading them. One open gap: the `spec-review` skill still reads `tasks/<slug>/spec.md` and writes to `tasks/<slug>/reviews/`; until it is migrated, a spec review needs that legacy layout.
+
+**A task is not a reminder.** Nobody reads an old task. Anything that must happen at a future date belongs in the section below, and ideally in a scheduled command that surfaces itself. See `## Dated follow-ups`.
 
 ## Code review workflow
 
@@ -207,7 +209,7 @@ voltikka/
 ├── legacy/                  # Deprecated code (not in active use)
 │   ├── python/              # Old Python services
 │   └── voltikka/            # Old SvelteKit frontend
-└── tasks/                   # Long-running agent task state; see tasks/AGENTS.md
+└── tasks/                   # Legacy agent task folders (historical records); new work is tracked in Task Buddy
 ```
 
 ## Build and Run Commands

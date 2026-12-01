@@ -435,6 +435,10 @@ class ContractInterpretationValidator
                 .'. Do not choose one of them or reinterpret one as another component type.';
         }
 
+        // Compare on one VAT basis, as CanonicalComponent::withVatBasis() does: 12.55 included
+        // and 10 excluded are one price. Unknown VAT stays on the target basis.
+        $includesVat = ($input['target_group'] ?? null) !== 'Company';
+        $vatMultiplier = (float) config('price_forecasting.fixed_term.vat_multiplier');
         foreach ($output['pricing']['phases'] ?? [] as $phaseIndex => $phase) {
             $amounts = [];
             foreach ($phase['components'] ?? [] as $component) {
@@ -446,7 +450,12 @@ class ContractInterpretationValidator
                     || (float) $amount == 0.0) {
                     continue;
                 }
-                $amounts[$type][(string) round((float) $amount, 6)] = true;
+                $amount = (float) $amount * match ($component['vat_status'] ?? null) {
+                    'excluded' => $includesVat ? $vatMultiplier : 1.0,
+                    'included' => $includesVat ? 1.0 : 1.0 / $vatMultiplier,
+                    default => 1.0,
+                };
+                $amounts[$type][(string) round($amount, 6)] = true;
             }
             foreach ($amounts as $type => $distinct) {
                 if (count($distinct) > 1) {

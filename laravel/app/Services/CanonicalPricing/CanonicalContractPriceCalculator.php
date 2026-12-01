@@ -452,7 +452,7 @@ class CanonicalContractPriceCalculator
         $segments = $this->timelineBuilder->build($data->phases, $data->recurringSchedule, $windowStart);
         $phaseIndex = $this->resolveCurrentPhaseIndex($segments, $data, $windowStart);
         $phase = $phaseIndex !== null ? ($data->phases[$phaseIndex] ?? null) : null;
-        if ($phase === null || $phase->package !== null || $this->hasConflictingEnergyRates($phase)) {
+        if ($phase === null || $phase->package !== null || $this->hasConflictingEnergyRates($phase, $data->phases)) {
             return null;
         }
 
@@ -545,7 +545,7 @@ class CanonicalContractPriceCalculator
                 if ($phaseIndex !== null && $this->hasAmbiguousEnergyMechanisms($data->phases[$phaseIndex], $data->phases)) {
                     return $this->excluded(ContractComparability::ExcludedIncomplete, $context, $data, ['ambiguous_energy_mechanisms']);
                 }
-                if ($phaseIndex !== null && $this->hasConflictingEnergyRates($data->phases[$phaseIndex])) {
+                if ($phaseIndex !== null && $this->hasConflictingEnergyRates($data->phases[$phaseIndex], $data->phases)) {
                     return $this->excluded(ContractComparability::ExcludedIncomplete, $context, $data, ['conflicting_energy_rates']);
                 }
             }
@@ -863,7 +863,7 @@ class CanonicalContractPriceCalculator
             }
 
             if ($this->hasAmbiguousEnergyMechanisms($data->phases[$phaseIndex], $data->phases)
-                || $this->hasConflictingEnergyRates($data->phases[$phaseIndex])) {
+                || $this->hasConflictingEnergyRates($data->phases[$phaseIndex], $data->phases)) {
                 return $this->unavailablePeriod(ContractComparability::ExcludedIncomplete, PeriodPricingUnavailableReason::NoPricing);
             }
 
@@ -2503,12 +2503,16 @@ class CanonicalContractPriceCalculator
      * reading. resolvePhaseRates() keeps the first one, which ranked Imatran Seudun Sähkö
      * Huoleton first at 245 €/v when its source listed the 4.90 €/kk fee as a second General
      * rate beside 13.90 c/kWh (2026-11-28). Exclude instead of choosing (user decision
-     * 2026-12-01). A zero placeholder beside a real rate stays harmless.
+     * 2026-12-01). A zero placeholder beside a real rate stays harmless. It reads the same
+     * effective component set as resolvePhaseRates(), so a fee-only phase that inherits two
+     * base-phase rates is a conflict too.
+     *
+     * @param  list<PricingPhase>  $allPhases
      */
-    private function hasConflictingEnergyRates(PricingPhase $phase): bool
+    private function hasConflictingEnergyRates(PricingPhase $phase, array $allPhases): bool
     {
         $amounts = [];
-        foreach ($phase->billedComponents() as $component) {
+        foreach ($this->effectiveBilledComponents($phase, $allPhases) as $component) {
             if (! $component->type->isPerKwhEnergy() || $component->amount === null || (float) $component->amount == 0.0) {
                 continue;
             }
