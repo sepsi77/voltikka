@@ -269,7 +269,9 @@ Dry run by default; each date rolls back.
 - Apply per date, in one transaction: delete those snapshots and their active-method annual rows, rebuild
   the unit and legacy aggregates from the remaining snapshots (`recalculateDailyStatistics`), rebuild the
   active-method aggregates from the remaining stored rows (`AnnualCostStatisticsWriter::rebuildAggregatesFromStoredRows`),
-  and rebuild the seller-set index when `contractFieldDrift()` is empty. Only dates before today; use
+  and rebuild the seller-set index on a canonical date when `contractFieldDrift()` is empty. The index
+  writer reads only canonical snapshots, so an observed-basis date (2026-07-23..07-26) keeps its index.
+  `--to` must be before today and is checked before any date is written; use
   `contracts:calculate-price-statistics --overwrite` for today.
 - **Why not `contracts:repair-statistics-date` or a v3 rebuild:** both recalculate the whole date, and the
   historical rebuild does not reproduce every row the current writer stored. On 2026-10-02..11-30 it moved
@@ -283,7 +285,8 @@ Dry run by default; each date rolls back.
   contract's retained v1/v2 row then has no snapshot join on that date; v1/v2 serve only a dated rollback.
 - Local run on the 2026-12-01 production snapshot, 2026-07-23..11-30: 130 dates, 935 snapshots and
   2,802 v3 rows withdrawn, no other row changed. The index was skipped on 2026-07-27 and 2026-07-28
-  (contract drift), so those two dates keep their old index values.
+  (contract drift), so those two dates keep their old index values. (The first local run also wiped
+  the index on the four observed-basis dates; Greptile caught it on PR #53 and the guard above fixes it.)
 
 ## Optional import transaction fence
 

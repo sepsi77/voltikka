@@ -13,6 +13,7 @@ use App\Services\ContractStatistics\DTO\AsOfAnnualCostResult;
 use App\Services\ContractStatistics\Enums\AnnualCostCalculationBasis;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use Tests\TestCase;
@@ -232,7 +233,7 @@ class AnnualCostStatisticsWriterTest extends TestCase
         try {
             app(AnnualCostStatisticsWriter::class)->write(self::DATE, $results, AnnualCostMethodVersion::AsOfV2);
             $this->fail('The invalid foreign key did not fail.');
-        } catch (\Illuminate\Database\QueryException) {
+        } catch (QueryException) {
             $this->assertSame($existing->getRawOriginal(), $existing->fresh()->getRawOriginal());
             $this->assertSame($aggregate->getRawOriginal(), $aggregate->fresh()->getRawOriginal());
         }
@@ -277,6 +278,47 @@ class AnnualCostStatisticsWriterTest extends TestCase
             'max_value' => 500.0,
             'contract_count' => 1,
         ]);
+    }
+
+    public function test_aggregates_rebuilt_from_stored_rows_equal_the_written_aggregates(): void
+    {
+        $results = [];
+        foreach (['round-a' => 300.0, 'round-b' => 420.5, 'round-c' => 515.25] as $id => $cost) {
+            $contract = $this->contract($id);
+            foreach ([2000 => 0.4, 5000 => 1.0, 18000 => 3.6] as $consumption => $factor) {
+                $results[] = $this->annualResult(
+                    $contract->id,
+                    $consumption,
+                    $cost * $factor,
+                    calculationBasis: $id === 'round-a' ? AnnualCostCalculationBasis::ObservedRelationalComponents : AnnualCostCalculationBasis::CanonicalOutcome,
+                    estimateBasis: $id === 'round-c' ? 'canonical_disclosed_phase_timeline' : 'exact_date_components_held_flat',
+                    compatibilityKey: 'key-'.$id,
+                );
+            }
+        }
+        $unavailable = $this->contract('round-unavailable');
+        foreach ([2000, 5000, 18000] as $consumption) {
+            $results[] = $this->annualResult($unavailable->id, $consumption, null, unavailableReason: 'missing_historical_snapshot_identity');
+        }
+        $writer = app(AnnualCostStatisticsWriter::class);
+        $writer->write(self::DATE, $results);
+        $fields = ['segment_key', 'consumption_kwh', 'pricing_basis', 'calculation_basis', 'estimate_basis', 'compatibility_key', 'contract_count', 'min_value', 'p20_value', 'avg_value', 'median_value', 'p80_value', 'max_value'];
+        $read = fn (): array => ContractPriceDailyStatistic::query()
+            ->where('metric_key', 'annual_cost')->where('method_version', AnnualCostMethodVersion::AsOf->value)
+            ->orderBy('consumption_kwh')->get()
+            ->map(fn (ContractPriceDailyStatistic $row): array => [
+                ...collect($fields)->mapWithKeys(fn (string $field): array => [$field => is_numeric($row->getRawOriginal($field)) && str_contains((string) $row->getRawOriginal($field), '.')
+                    ? round((float) $row->getRawOriginal($field), 4)
+                    : $row->getRawOriginal($field)])->all(),
+                'basis_counts' => $row->basis_counts,
+            ])->all();
+        $written = $read();
+        $this->assertCount(3, $written);
+        $this->assertSame(['missing_historical_snapshot_identity' => 1], $written[1]['basis_counts']['unavailable_reasons']);
+
+        $this->assertSame(3, $writer->rebuildAggregatesFromStoredRows(self::DATE, AnnualCostMethodVersion::AsOf));
+
+        $this->assertEquals($written, $read());
     }
 
     /** @return array<string, mixed> */

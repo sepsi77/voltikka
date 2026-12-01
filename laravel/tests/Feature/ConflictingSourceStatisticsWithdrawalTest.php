@@ -13,6 +13,7 @@ use App\Services\ContractStatistics\AnnualCostStatisticsWriter;
 use App\Services\ContractStatistics\ContractPriceBasis;
 use App\Services\ContractStatistics\ContractPriceStatisticsService;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
+use App\Services\ContractStatistics\SellerSetEnergyPriceIndexService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -78,12 +79,35 @@ class ConflictingSourceStatisticsWithdrawalTest extends TestCase
             ->assertExitCode(0);
     }
 
-    public function test_today_is_refused(): void
+    public function test_a_range_reaching_today_is_refused_before_any_date_changes(): void
     {
-        $this->contractWithStatistics('conflict', [[4.9, 'CentPerKiwattHour'], [13.9, 'CentPerKiwattHour']], 4.9, 245.0, '2026-12-01');
+        $this->contractWithStatistics('conflict', [[4.9, 'CentPerKiwattHour'], [13.9, 'CentPerKiwattHour']], 4.9, 245.0);
 
-        $this->expectExceptionMessage('only dates before today');
-        $this->artisan('contracts:withdraw-conflicting-statistics', ['--from' => '2026-12-01']);
+        $this->artisan('contracts:withdraw-conflicting-statistics', ['--from' => self::DATE, '--to' => '2026-12-01', '--apply' => true])
+            ->expectsOutputToContain('--to must be before today')
+            ->assertExitCode(1);
+
+        $this->assertSame(['conflict'], ContractPriceSnapshot::query()->pluck('contract_id')->all());
+        $this->assertSame(1, ContractPriceAnnualCost::query()->count());
+    }
+
+    public function test_an_observed_basis_date_keeps_its_seller_set_index(): void
+    {
+        $this->contractWithStatistics('conflict', [[4.9, 'CentPerKiwattHour'], [13.9, 'CentPerKiwattHour']], 4.9, 245.0);
+        $this->contractWithStatistics('clean', [[13.9, 'CentPerKiwattHour'], [4.9, 'EurPerMonth']], 13.9, 753.8);
+        ContractPriceSnapshot::query()->update(['pricing_basis' => ContractPriceBasis::ObservedSellerData->value]);
+        ContractPriceDailyStatistic::query()->create([
+            'stat_date' => self::DATE, 'segment_key' => 'seller_set_overall', 'metric_key' => SellerSetEnergyPriceIndexService::METRIC_KEY,
+            'pricing_basis' => 'observed_seller_data', 'avg_value' => 12.0, 'contract_count' => 3,
+        ]);
+
+        $this->artisan('contracts:withdraw-conflicting-statistics', ['--from' => self::DATE, '--apply' => true])
+            ->expectsOutputToContain('Seller-set index not rebuilt: observed-basis date.')
+            ->assertExitCode(0);
+
+        $this->assertSame(['clean'], ContractPriceSnapshot::query()->pluck('contract_id')->all());
+        $this->assertEqualsWithDelta(12.0, ContractPriceDailyStatistic::query()
+            ->where('metric_key', SellerSetEnergyPriceIndexService::METRIC_KEY)->sole()->avg_value, 0.0001);
     }
 
     /** @param list<array{0: float, 1: string}> $components */

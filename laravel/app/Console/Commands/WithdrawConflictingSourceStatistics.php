@@ -24,6 +24,12 @@ class WithdrawConflictingSourceStatistics extends Command
 
             return self::FAILURE;
         }
+        // Refuse before any date is written, so a range ending today never partly applies.
+        if ($to->greaterThanOrEqualTo(CarbonImmutable::now('Europe/Helsinki')->startOfDay())) {
+            $this->error('--to must be before today. Use contracts:calculate-price-statistics --overwrite for today.');
+
+            return self::FAILURE;
+        }
 
         $apply = (bool) $this->option('apply');
         $totals = ['dates' => 0, 'snapshots' => 0, 'annual_rows' => 0, 'index_skipped' => 0];
@@ -49,7 +55,9 @@ class WithdrawConflictingSourceStatistics extends Command
             $this->line('  '.implode(', ', $contractIds));
             if ($result['index_rows'] === null) {
                 $totals['index_skipped']++;
-                $this->line(sprintf('  Seller-set index not rebuilt: %d contract rows differ from their snapshot.', count($result['index_drift'])));
+                $this->line($result['index_drift'] === []
+                    ? '  Seller-set index not rebuilt: observed-basis date.'
+                    : sprintf('  Seller-set index not rebuilt: %d contract rows differ from their snapshot.', count($result['index_drift'])));
             }
             foreach ($result['medians'] as $key => [$before, $after]) {
                 if ($before !== $after) {

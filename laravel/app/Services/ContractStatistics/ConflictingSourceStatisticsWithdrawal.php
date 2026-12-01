@@ -23,7 +23,7 @@ use RuntimeException;
  * also move unrelated contracts. Per date this removes the affected snapshots and active-method
  * annual rows, then rebuilds the date's unit and legacy aggregates from the remaining snapshots,
  * the active-method aggregates from the remaining stored annual rows, and the seller-set index
- * when no contract row has drifted from its snapshot. Retained rows of other annual methods are
+ * when the date is canonical and no contract row has drifted from its snapshot. Retained rows of other annual methods are
  * never changed.
  */
 class ConflictingSourceStatisticsWithdrawal
@@ -108,8 +108,12 @@ class ConflictingSourceStatisticsWithdrawal
                 ->delete();
             $daily = $this->statistics->recalculateDailyStatistics($dateString, $basis);
             $aggregates = $this->writer->rebuildAggregatesFromStoredRows($dateString, $method);
-            $drift = $this->index->contractFieldDrift($dateString);
-            $indexRows = $drift === [] ? $this->index->writeForDate($dateString) : null;
+            // The index writer reads only canonical snapshots. On an observed-basis date it would
+            // replace a separately reconstructed index with nothing, so that index stays as it is.
+            $drift = $basis === ContractPriceBasis::CanonicalCalculation ? $this->index->contractFieldDrift($dateString) : [];
+            $indexRows = $basis === ContractPriceBasis::CanonicalCalculation && $drift === []
+                ? $this->index->writeForDate($dateString)
+                : null;
             $after = $this->medians($dateString, $method);
             $dryRun ? DB::rollBack() : DB::commit();
         } catch (\Throwable $exception) {
