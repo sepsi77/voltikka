@@ -539,7 +539,8 @@ Domain rules layered on top (each with a regression test and a documented reason
 - **Duplicate-zero guard**: within a phase, a placeholder `0` never overwrites a real non-zero rate of
   the same component type.
 - **Conflicting energy rates** (`hasConflictingEnergyRates`, Current policy, 2026-12-01): a phase whose
-  billed components hold different non-zero amounts of one per-kWh energy type is `excluded_incomplete`
+  effective billed components (its own plus those it inherits, the set `resolvePhaseRates()` reads)
+  hold different non-zero amounts of one per-kWh energy type is `excluded_incomplete`
   with `conflicting_energy_rates`; the exact-period path returns `NoPricing` and `directGeneralRate()`
   returns null. `resolvePhaseRates()` keeps the first non-zero amount, which ranked Imatran Seudun Sähkö
   Huoleton first at 245 €/v (real 753.80 €/v) when its source listed the 4.90 €/kk fee as a second

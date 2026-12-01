@@ -2796,6 +2796,15 @@ class ContractInterpretationPipelineTest extends TestCase
         $errors = app(ContractInterpretationValidator::class)->validate($output, $input);
         $this->assertNotContains($sourceError, $errors);
         $this->assertNotContains($phaseError, $errors);
+
+        // One price stated on two VAT bases is not a conflict (12.55 incl. = 10 excl. at 25.5 %).
+        $output['source_consistency']['structured_pricing_status'] = 'complete';
+        $output['pricing']['phases'][0]['components'][0]['amount'] = 12.55;
+        $output['pricing']['phases'][0]['components'][1]['amount'] = 10.0;
+        $output['pricing']['phases'][0]['components'][1]['vat_status'] = 'excluded';
+        $this->assertNotContains($phaseError, app(ContractInterpretationValidator::class)->validate($output, $input));
+        $output['pricing']['phases'][0]['components'][1]['amount'] = 11.0;
+        $this->assertContains($phaseError, app(ContractInterpretationValidator::class)->validate($output, $input));
     }
 
     public function test_a_conflicting_source_never_publishes_relational_prices_and_is_reported_for_review(): void
@@ -2915,6 +2924,22 @@ class ContractInterpretationPipelineTest extends TestCase
         $fallback = ContractInterpretation::query()->whereKeyNot($stored->id)->sole();
         $this->assertSame(ContractInterpretation::STATUS_PENDING, $fallback->status);
         Queue::assertPushed(AnalyzeContractSourceSnapshot::class, 1);
+
+        // A date-scoped fallback that was published before the rule existed and now fails it is
+        // the episode's last fingerprint. It must be analysed again, not only superseded, or every
+        // later import would select it again and never settle.
+        // The finished job released its unique lock.
+        (new UniqueLock(app('cache.store')))->release(new AnalyzeContractSourceSnapshot($fallback->id));
+        $fallback->update(['output' => $output, 'status' => ContractInterpretation::STATUS_PUBLISHED, 'published_at' => now()]);
+        ElectricityContract::whereKey($snapshot->contract_id)->update(['published_interpretation_id' => $fallback->id]);
+
+        app(ContractInterpretationDispatcher::class)->dispatch($observation);
+
+        $fallback->refresh();
+        $this->assertSame(ContractInterpretation::STATUS_PENDING, $fallback->status);
+        $this->assertNull($fallback->output);
+        $this->assertSame(1, ContractInterpretation::query()->whereKeyNot($stored->id)->count());
+        Queue::assertPushed(AnalyzeContractSourceSnapshot::class, 2);
     }
 
     private function createSnapshot(): ContractSourceSnapshot

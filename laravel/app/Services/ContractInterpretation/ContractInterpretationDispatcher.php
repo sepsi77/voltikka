@@ -167,6 +167,22 @@ class ContractInterpretationDispatcher
 
             if (! $validatedForEpisode
                 && ! $this->isValidForObservation($interpretation, $snapshot, $observation)) {
+                // A date-scoped fallback is the last fingerprint for this episode: superseding it
+                // alone would select the same row at every later import and never settle the
+                // import. Analyse it again instead (a stricter validator rule can invalidate it).
+                if ($dateScopedFallback && config('services.openrouter.api_key')) {
+                    $interpretation->update([
+                        'status' => ContractInterpretation::STATUS_PENDING,
+                        'output' => null,
+                        'validation_errors' => null,
+                        'error' => null,
+                        'started_at' => null,
+                        'completed_at' => null,
+                    ]);
+                    AnalyzeContractSourceSnapshot::dispatch($interpretation->id)->afterCommit();
+
+                    return $interpretation;
+                }
                 $this->supersedeInvalidReuse($interpretation);
 
                 return $interpretation->fresh();
