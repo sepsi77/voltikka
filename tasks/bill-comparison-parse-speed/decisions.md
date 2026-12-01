@@ -11,3 +11,5 @@
 - Full suite on e9b6e703: 3,440 passed; the 2 failures are the known `SyncProductionDatabaseCommandTest` worktree cases (no local SQLite file in a worktree; 9/9 in the main checkout).
 - Full suite on the final head b4571946: 3,442 passed; only the 2 known `SyncProductionDatabaseCommandTest` worktree cases fail. Spec review 2026-12-01T17-57: ACCEPT after one verification pass (`reviews/2026-12-01T17-57/actions.md`). `pi-pr-review` skipped: four independent GPT reviewers already covered the whole small change.
 - PR #49 external review, round 1 on 45ae82ad: CodeRabbit no actionable comments; Greptile Plus, confidence 5/5, no findings. Clean in one round.
+- Merged as PR #49 (merge 582b34ba) and deployed `deploy-000043-582b34ba1fdf` to both roles on 2026-12-01 about 18:35 Helsinki (rollback tag `deploy-000042-2a7d5a910410`; PHP 8.4.28). `/up` 200; home, listing, cheapest, statistics, companies and `/maksatko-liikaa` return 200; no web errors in the first minutes.
+- Production check (D3), same read-only tinker timing as on deploy-000042: 1-month comparison 2.07–2.16 s (was 7.43–8.78 s), 12-month 3.97–4.35 s (was 6.57–7.09 s). VOL-46 done.

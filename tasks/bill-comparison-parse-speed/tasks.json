@@ -21,10 +21,10 @@
   },
   {
     "name": "Merge and deploy (needs user approval)",
-    "status": "todo"
+    "status": "done"
   },
   {
     "name": "Production timing",
-    "status": "todo"
+    "status": "done"
   }
 ]
