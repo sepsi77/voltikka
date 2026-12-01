@@ -896,6 +896,33 @@ class ContractInterpretationPipelineTest extends TestCase
         );
     }
 
+    public function test_a_conflicting_source_does_not_need_a_discount_timeline(): void
+    {
+        $fixture = json_decode(
+            file_get_contents(base_path('tests/Fixtures/surffari-active-until-date-discount.json')),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+        $validator = app(ContractInterpretationValidator::class);
+        $missingContinuation = $fixture['corrected_output'];
+        array_pop($missingContinuation['pricing']['phases']);
+        $continuationError = '$.pricing.phases must continue components[1] as spot_margin at the known normal amount 0.6 after the structured discount ends.';
+        $this->assertContains($continuationError, $validator->validate($missingContinuation, $fixture['input']));
+
+        // A second same-type row at another price makes the source conflicting. It is never
+        // priced, so the discount timeline of one row decides nothing (Vattenfall Optimi
+        // Kiinnitysturva failed three analyses on this rule on 2026-12-01).
+        $conflicting = $fixture['input'];
+        $conflicting['components'][] = [...$fixture['input']['components'][1], 'price' => 0.9, 'has_discount' => false];
+
+        $this->assertNotContains($continuationError, $validator->validate($missingContinuation, $conflicting));
+        $this->assertSame([], array_values(array_filter(
+            $validator->validate($missingContinuation, $conflicting),
+            fn (string $error): bool => str_contains($error, 'structured discount'),
+        )));
+    }
+
     public function test_validator_ignores_expired_and_inactive_structured_discount_metadata(): void
     {
         $input = [

@@ -563,6 +563,14 @@ class ContractInterpretationValidator
      */
     private function validateStructuredDiscountCoverage(array $output, array $input, array &$errors, bool $withEnergyRules = false): void
     {
+        // A source with conflicting prices is never priced (its verdict is enforced as
+        // conflicting), so how one of its rows is discounted decides nothing. Requiring the
+        // discount timeline made the 2026-12-01 Vattenfall Optimi Kiinnitysturva analysis fail
+        // three times, which kept its older priced interpretation published.
+        if (SourcePriceConflicts::inComponents(array_values($input['components'] ?? [])) !== []) {
+            return;
+        }
+
         $analysisDateValue = $input['analysis_date'] ?? null;
         $analysisDate = is_string($analysisDateValue) && $this->isDate($analysisDateValue)
             ? new DateTimeImmutable($analysisDateValue)
