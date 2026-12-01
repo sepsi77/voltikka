@@ -21,10 +21,10 @@
   },
   {
     "name": "Merge and deploy",
-    "status": "in_progress"
+    "status": "done"
   },
   {
     "name": "Verify a 12-month comparison on production",
-    "status": "todo"
+    "status": "done"
   }
 ]
