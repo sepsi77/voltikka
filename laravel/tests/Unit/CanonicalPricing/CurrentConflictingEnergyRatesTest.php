@@ -107,6 +107,31 @@ class CurrentConflictingEnergyRatesTest extends TestCase
         $this->assertNull($calculator->directGeneralRate($data, $this->context(), $start));
     }
 
+    public function test_a_conflicting_verdict_has_no_period_price_either(): void
+    {
+        // Vattenfall Optimi Kiinnitysturva: the output keeps one of two conflicting fees.
+        $data = (new CanonicalPricingParser)->parse([
+            'phases' => [[
+                'phase_kind' => 'current_structured',
+                'starts' => ['kind' => 'contract_start', 'value' => null],
+                'ends' => ['kind' => 'none', 'value' => null],
+                'components' => [
+                    ['component_type' => 'monthly_fee', 'amount' => 5.95, 'unit' => 'eur_per_month', 'price_role' => 'current'],
+                    ['component_type' => 'energy_general', 'amount' => 13.9, 'unit' => 'cents_per_kwh', 'price_role' => 'current'],
+                ],
+            ]],
+        ], ['status' => 'exact'], ['structured_pricing_status' => 'conflicting']);
+        $calculator = $this->calculator();
+        $start = CarbonImmutable::parse('2026-12-01', 'Europe/Helsinki');
+        $annual = $calculator->calculate($data, $this->context(), new EnergyUsage(total: 5000, basicLiving: 5000), new SpotAssumptions(null, null), $start);
+        $this->assertSame('excluded_incomplete', $annual->comparability->value);
+
+        $period = $calculator->calculatePeriod($data, $this->context(), new CanonicalPeriodPricingRequest($start, $start->addDays(30), 400, 5000, []), new SpotAssumptions(null, null), $annual);
+
+        $this->assertNull($period->periodTotal);
+        $this->assertSame(PeriodPricingUnavailableReason::NoPricing, $period->unavailableReason);
+    }
+
     public function test_a_zero_placeholder_or_an_equal_duplicate_is_not_a_conflict(): void
     {
         $calculator = $this->calculator();
