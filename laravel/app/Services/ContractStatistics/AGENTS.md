@@ -257,6 +257,34 @@ left out about 39 contracts, and the v3 rebuild cannot add a contract without a 
 - Only dates before today and only active method v3. A production apply needs a verified full backup and
   explicit approval.
 
+## Withdrawing rows from conflicting sources (2026-12-01)
+
+`contracts:withdraw-conflicting-statistics --from=D [--to=D2] [--apply]`
+(`ConflictingSourceStatisticsWithdrawal`) applies the rule "conflicting or ambiguous prices are never
+published" (user decision 2026-12-01, `../ContractInterpretation/SourcePriceConflicts`) to stored history.
+Dry run by default; each date rolls back.
+
+- Selection per date: a contract with a snapshot on D whose covering source observation on D has
+  same-type rows at different non-zero prices.
+- Apply per date, in one transaction: delete those snapshots and their active-method annual rows, rebuild
+  the unit and legacy aggregates from the remaining snapshots (`recalculateDailyStatistics`), rebuild the
+  active-method aggregates from the remaining stored rows (`AnnualCostStatisticsWriter::rebuildAggregatesFromStoredRows`),
+  and rebuild the seller-set index when `contractFieldDrift()` is empty. Only dates before today; use
+  `contracts:calculate-price-statistics --overwrite` for today.
+- **Why not `contracts:repair-statistics-date` or a v3 rebuild:** both recalculate the whole date, and the
+  historical rebuild does not reproduce every row the current writer stored. On 2026-10-02..11-30 it moved
+  about 18 unrelated contracts per date, by up to about 800 €. The withdrawal changes nothing but the
+  selected rows and the aggregates built from them.
+- `rebuildAggregatesFromStoredRows` shares the aggregate builder with `write()`. Stored rows are the
+  available contributors; each group keeps the existing aggregate's `unavailable_reasons`. On the
+  2026-12-01 production snapshot it reproduced all 313 v3 dates within 0.0002 € (stored annual costs
+  have four decimals, so a percentile can move in the last digit).
+- Retained rows of other annual methods (v1/v2 up to 2026-09-11) are never changed. A withdrawn
+  contract's retained v1/v2 row then has no snapshot join on that date; v1/v2 serve only a dated rollback.
+- Local run on the 2026-12-01 production snapshot, 2026-07-23..11-30: 130 dates, 935 snapshots and
+  2,802 v3 rows withdrawn, no other row changed. The index was skipped on 2026-07-27 and 2026-07-28
+  (contract drift), so those two dates keep their old index values.
+
 ## Optional import transaction fence
 
 `calculateForDate()` accepts an optional `transactionFence` callable. It runs inside the existing date transaction before any statistics read/delete/rebuild. General and historical callers default to null and retain their behavior. Full and deferred post-import callers use it to lock the same-date contract freshness row through commit. Scoped callers lock that row if it exists but never create global readiness. An absent-key locking read remains inside the existing statistics transaction; InnoDB's default REPEATABLE READ gap lock serializes a concurrent full-start insertion. No guarantee for another isolation level is inferred from SQLite tests. Deferred callers validate current UUID, claim token/lease, date, exact manifest and active IDs from fresh database rows. This prevents an expired old execution from deleting statistics written by a newer ready import. The finite outer cache lock is only an execution optimization, not the ordering proof. No new transaction wraps a cache build or publisher. See `../ContractImport/AGENTS.md`.
