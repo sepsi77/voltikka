@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Capture baseline comparison output",
+    "status": "done"
+  },
+  {
+    "name": "Replace per-hour Carbon objects with integer UTC timestamps",
+    "status": "done"
+  },
+  {
+    "name": "Equivalence check and timings",
+    "status": "done"
+  },
+  {
+    "name": "Full test suite",
+    "status": "done"
+  },
+  {
+    "name": "Reviews (pi-pr-review, CodeRabbit, Greptile)",
+    "status": "done"
+  },
+  {
+    "name": "Merge and deploy",
+    "status": "in_progress"
+  },
+  {
+    "name": "Verify a 12-month comparison on production",
+    "status": "todo"
+  }
+]
