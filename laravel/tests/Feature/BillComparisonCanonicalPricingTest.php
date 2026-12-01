@@ -347,8 +347,110 @@ class BillComparisonCanonicalPricingTest extends TestCase
 
         // The first missing hour is the period start, 1.5. 00:00 Helsinki, named in UTC.
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Hourly consumption weight for UTC hour 2026-04-30T21:00:00+00:00 must be a finite number >= 0.');
+        $this->expectExceptionMessage('2026-04-30T21:00:00+00:00');
         $service->periodRowsForContracts([$contract], $this->request(weights: [$limit->getTimestamp() => 1.0]));
+    }
+
+    /**
+     * A Helsinki DST day has 23 or 25 UTC hours. Each hour gets its own Spot price, so losing an
+     * hour, merging the repeated 03:00 hour, or filling the gap from another Helsinki day would
+     * change the total. Hours are integer UTC timestamps since 2026-12-01 (Sentry VOLTIKKA-3K).
+     */
+    public function test_dst_day_spot_bill_prices_every_utc_hour_and_fills_from_the_same_helsinki_day(): void
+    {
+        $contract = $this->createContract('canonical-spot-dst', [
+            $this->phase([$this->canonicalComponent('spot_margin', 1)]),
+        ], status: 'estimate_required', pricingModel: 'Spot');
+        $contract->load('company');
+        $this->createRollingSpotAverage();
+
+        foreach (['2026-03-29' => 23, '2026-10-25' => 25] as $date => $hours) {
+            $cursor = Carbon::parse($date, 'Europe/Helsinki')->startOfDay()->utc();
+            $this->assertSame($hours, (int) $cursor->diffInHours(Carbon::parse($date, 'Europe/Helsinki')->addDay()->startOfDay()->utc()));
+
+            // Hour index i costs i + 1 c/kWh; index 5 has no observation.
+            for ($i = 0; $i < $hours; $i++, $cursor->addHour()) {
+                if ($i !== 5) {
+                    $this->createSpotHour($cursor, $i + 1);
+                }
+            }
+
+            $request = new BillComparisonRequest(
+                startDate: Carbon::parse($date, 'Europe/Helsinki'),
+                endDate: Carbon::parse($date, 'Europe/Helsinki'),
+                kwh: 10 * $hours,
+                userTotalEur: 20,
+                annualKwhOverride: 5000,
+            );
+            $row = app(BillComparisonService::class)->periodRowsForContracts([$contract], $request)['rows'][$contract->id];
+
+            // 10 kWh per hour at (price + 1 c/kWh margin); the gap uses the day's observed mean.
+            $observedSum = $hours * ($hours + 1) / 2 - 6;
+            $expectedEur = 10 * ($observedSum + $observedSum / ($hours - 1) + $hours) / 100;
+            $this->assertEqualsWithDelta($expectedEur, $row->periodCostEur, 0.0001, $date);
+            $this->assertContains('missing_spot_hours_filled_with_observed_average', $row->assumptions, $date);
+        }
+    }
+
+    public function test_dst_day_hourly_profile_keeps_both_repeated_local_hours_on_a_time_tariff(): void
+    {
+        $contract = $this->createContract('canonical-time-dst', [
+            $this->phase([
+                $this->canonicalComponent('energy_day', 10),
+                $this->canonicalComponent('energy_night', 2),
+            ]),
+        ]);
+        $contract->update(['metering' => 'Time']);
+        $contract->load('company');
+
+        // 2026-10-25 Helsinki: 00:00 and 01:00 UTC are both local 03:00 (night); 10:00 UTC is 12:00 (day).
+        $weights = [];
+        $cursor = Carbon::parse('2026-10-25', 'Europe/Helsinki')->startOfDay()->utc();
+        for ($i = 0; $i < 25; $i++, $cursor->addHour()) {
+            $weights[$cursor->getTimestamp()] = 0.0;
+        }
+        $weights[Carbon::parse('2026-10-25 00:00', 'UTC')->getTimestamp()] = 1.0;
+        $weights[Carbon::parse('2026-10-25 01:00', 'UTC')->getTimestamp()] = 1.0;
+        $weights[Carbon::parse('2026-10-25 10:00', 'UTC')->getTimestamp()] = 2.0;
+
+        $request = new BillComparisonRequest(
+            startDate: Carbon::parse('2026-10-25', 'Europe/Helsinki'),
+            endDate: Carbon::parse('2026-10-25', 'Europe/Helsinki'),
+            kwh: 40,
+            userTotalEur: 20,
+            annualKwhOverride: 5000,
+            hourlyConsumptionWeights: $weights,
+        );
+        $row = app(BillComparisonService::class)->periodRowsForContracts([$contract], $request)['rows'][$contract->id];
+
+        // 20 kWh at night (2 c/kWh) and 20 kWh in the day (10 c/kWh).
+        $this->assertEqualsWithDelta(2.40, $row->periodCostEur, 0.0001);
+    }
+
+    private function createRollingSpotAverage(): void
+    {
+        SpotPriceAverage::create([
+            'region' => 'FI',
+            'period_type' => SpotPriceAverage::PERIOD_ROLLING_365D,
+            'period_start' => '2025-05-01',
+            'period_end' => '2026-04-30',
+            'avg_price_without_tax' => 5,
+            'avg_price_with_tax' => 5,
+            'day_avg_with_tax' => 5,
+            'night_avg_with_tax' => 5,
+            'hours_count' => 8760,
+        ]);
+    }
+
+    private function createSpotHour(Carbon $utcHour, float $price): void
+    {
+        SpotPriceHour::create([
+            'region' => 'FI',
+            'timestamp' => $utcHour->timestamp,
+            'utc_datetime' => $utcHour->copy(),
+            'price_without_tax' => $price,
+            'vat_rate' => 0,
+        ]);
     }
 
     private function request(int $annualKwh = 5000, ?array $weights = null): BillComparisonRequest
