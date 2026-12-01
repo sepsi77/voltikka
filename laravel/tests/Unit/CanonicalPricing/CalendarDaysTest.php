@@ -32,6 +32,9 @@ class CalendarDaysTest extends TestCase
             [CarbonImmutable::parse('2026-10-25', $helsinki)->addMicroseconds(5), CarbonImmutable::parse('2026-11-01', $helsinki)],
             [CarbonImmutable::parse('2026-10-25', $helsinki), CarbonImmutable::parse('2026-11-01', 'UTC')],
             [CarbonImmutable::parse('2026-11-01', $helsinki)->utc(), CarbonImmutable::parse('2026-12-01', $helsinki)->utc()],
+            // gmmktime() remaps years 0-100, so early years use Carbon.
+            [CarbonImmutable::parse('0100-02-28', 'UTC'), CarbonImmutable::parse('0100-03-01', 'UTC')],
+            [CarbonImmutable::parse('1969-12-31', $helsinki), CarbonImmutable::parse('1970-03-01', $helsinki)],
         ];
 
         foreach ($pairs as [$a, $b]) {

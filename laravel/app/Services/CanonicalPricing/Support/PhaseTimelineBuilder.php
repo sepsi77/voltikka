@@ -25,6 +25,9 @@ class PhaseTimelineBuilder
      * same start. Nearly every contract in one batch has the same start, and computing these
      * per build was most of a bill comparison's CPU (TaskBuddy VOL-46, 2026-12-01).
      *
+     * Keyed by the exact start (date, time, microseconds, timezone and UTC offset); at most
+     * WINDOW_CALENDAR_CACHE_SIZE entries, cleared when full.
+     *
      * @var array<string, array{0: list<CarbonImmutable>, 1: list<float>, 2: list<CarbonImmutable>}>
      */
     private static array $windowCalendars = [];
@@ -120,7 +123,8 @@ class PhaseTimelineBuilder
      */
     private function windowCalendar(CarbonImmutable $windowStart): array
     {
-        $key = $windowStart->rawFormat('Y-m-d H:i:s.u e');
+        // The offset separates the two instants of a repeated autumn DST wall time.
+        $key = $windowStart->rawFormat('Y-m-d H:i:s.u e P');
         if (isset(self::$windowCalendars[$key])) {
             return self::$windowCalendars[$key];
         }

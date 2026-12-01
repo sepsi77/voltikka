@@ -50,7 +50,7 @@ foreach ([null, Carbon::parse('2026-09-01', 'Europe/Helsinki')] as $start) {
         fprintf(STDERR, "annual metrics %s %d %.2fs n=%d\n", $key, $kwh, microtime(true) - $t, count($metrics));
     }
     $pricing->resetMemoization();
-    $outcomes = $pricing->outcomesForContractsAtConsumptions($all, [2000, 5000, 18000], $pricing->spotAssumptions(), $start);
+    $outcomes = $pricing->outcomesForContractsAtConsumptions($all, [2000, 5000, 10000, 18000], $pricing->spotAssumptions(), $start);
     ksort($outcomes);
     $res['annual-outcomes'][$key] = array_map(fn ($o) => base64_encode(serialize($o)), $outcomes);
 }
