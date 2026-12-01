@@ -64,6 +64,137 @@ class AnnualCostStatisticsWriter
     }
 
     /**
+     * Rebuild one date's aggregates of one AsOf method from its stored annual rows, without
+     * calculating any contract again. Used after rows are withdrawn (conflicting source prices,
+     * 2026-12-01): a full-date recalculation would also move unrelated contracts, because the
+     * historical rebuild does not reproduce every row the current writer stored at the time.
+     * Stored rows are the available contributors; each group keeps the unavailable-reason
+     * counts of its existing aggregate, because unavailable results are not stored as rows.
+     */
+    public function rebuildAggregatesFromStoredRows(CarbonInterface|string $date, AnnualCostMethodVersion $methodVersion): int
+    {
+        if (! $methodVersion->isAsOf()) {
+            throw new InvalidArgumentException('The annual cost writer requires an AsOf target method.');
+        }
+        $target = CarbonImmutable::parse(
+            $date instanceof CarbonInterface ? $date->toDateString() : $date,
+            'Europe/Helsinki',
+        )->startOfDay();
+        $dateString = $target->toDateString();
+        $now = now();
+
+        $existing = ContractPriceDailyStatistic::query()
+            ->whereDate('stat_date', $dateString)
+            ->where('metric_key', 'annual_cost')
+            ->where('method_version', $methodVersion->value)
+            ->get()
+            ->keyBy(fn (ContractPriceDailyStatistic $row): string => $row->segment_key.'|'.$row->consumption_kwh);
+        // Raw rows: the model casts the basis columns to enums.
+        $rows = DB::table('contract_price_annual_costs')
+            ->whereDate('snapshot_date', $dateString)
+            ->where('method_version', $methodVersion->value)
+            ->get(['segment_key', 'consumption_kwh', 'annual_cost', 'pricing_basis', 'calculation_basis', 'estimate_method', 'estimate_basis', 'compatibility_key']);
+
+        $aggregateRows = [];
+        foreach ($rows->groupBy(fn (object $row): string => $row->segment_key.'|'.$row->consumption_kwh) as $key => $group) {
+            $counts = ['pricing_basis' => [], 'calculation_basis' => [], 'estimate_method' => [], 'estimate_basis' => [], 'unavailable_reasons' => []];
+            foreach ($group as $row) {
+                $this->increment($counts['pricing_basis'], (string) $row->pricing_basis);
+                $this->increment($counts['calculation_basis'], (string) $row->calculation_basis);
+                $this->increment($counts['estimate_method'], $row->estimate_method ?? 'none');
+                $this->increment($counts['estimate_basis'], $row->estimate_basis ?? 'none');
+            }
+            $previous = $existing->get($key)?->basis_counts;
+            $previous = is_string($previous) ? json_decode($previous, true) : $previous;
+            $counts['unavailable_reasons'] = is_array($previous['unavailable_reasons'] ?? null) ? $previous['unavailable_reasons'] : [];
+            foreach ($counts as &$values) {
+                ksort($values);
+            }
+            unset($values);
+
+            $first = $group->first();
+            [$aggregateRows[]] = $this->aggregateRow(
+                $target,
+                $methodVersion,
+                (string) $first->segment_key,
+                (int) $first->consumption_kwh,
+                $group->map(fn (object $row): array => [
+                    'annual_cost' => (float) $row->annual_cost,
+                    'pricing_basis' => (string) $row->pricing_basis,
+                    'calculation_basis' => (string) $row->calculation_basis,
+                    'estimate_basis' => $row->estimate_basis,
+                    'compatibility_key' => (string) $row->compatibility_key,
+                ])->values()->all(),
+                $counts,
+                $now,
+            );
+        }
+
+        DB::transaction(function () use ($dateString, $methodVersion, $aggregateRows): void {
+            ContractPriceDailyStatistic::query()
+                ->whereDate('stat_date', $dateString)
+                ->where('metric_key', 'annual_cost')
+                ->where('method_version', $methodVersion->value)
+                ->delete();
+            foreach (array_chunk($aggregateRows, 500) as $chunk) {
+                ContractPriceDailyStatistic::query()->insert($chunk);
+            }
+        });
+
+        return count($aggregateRows);
+    }
+
+    /**
+     * One aggregate row from its available contributors. Shared by fresh results and stored
+     * rows so both paths produce the same values, bases and compatibility key.
+     *
+     * @param  list<array{annual_cost: float|null, pricing_basis: string, calculation_basis: string, estimate_basis: string|null, compatibility_key: string}>  $available
+     * @param  array<string, array<string, int>>  $basisCounts
+     * @return array{0: array<string, mixed>, 1: AnnualCostAggregateSummary}
+     */
+    private function aggregateRow(
+        CarbonImmutable $target,
+        AnnualCostMethodVersion $methodVersion,
+        string $segmentKey,
+        int $consumptionKwh,
+        array $available,
+        array $basisCounts,
+        mixed $now,
+    ): array {
+        $values = array_map(fn (array $item): float => (float) $item['annual_cost'], $available);
+        $statistics = $this->statistics($values);
+        $compatibilityKeys = collect($available)->pluck('compatibility_key')->unique()->sort()->values()->all();
+        $compatibilityKey = 'annual-cost-aggregate:'.hash('sha256', implode("\n", $compatibilityKeys));
+
+        return [[
+            'stat_date' => $target->toDateString(),
+            'segment_key' => $segmentKey,
+            'metric_key' => 'annual_cost',
+            'pricing_basis' => $this->homogeneousOr(array_column($available, 'pricing_basis'), 'mixed_evidence'),
+            'method_version' => $methodVersion->value,
+            'calculation_basis' => $this->homogeneousOr(array_column($available, 'calculation_basis'), 'mixed'),
+            'estimate_basis' => $this->homogeneousOr(array_map(fn (array $item): string => $item['estimate_basis'] ?? 'none', $available), 'mixed'),
+            'compatibility_key' => $compatibilityKey,
+            'basis_counts' => json_encode($basisCounts, JSON_THROW_ON_ERROR),
+            'consumption_kwh' => $consumptionKwh,
+            'min_value' => $statistics->minimum,
+            'p20_value' => $statistics->p20,
+            'avg_value' => $statistics->average,
+            'median_value' => $statistics->median,
+            'p80_value' => $statistics->p80,
+            'max_value' => $statistics->maximum,
+            'contract_count' => count($values),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], new AnnualCostAggregateSummary(
+            segmentKey: $segmentKey,
+            consumptionKwh: $consumptionKwh,
+            median: $statistics->median,
+            compatibilityKey: $compatibilityKey,
+        )];
+    }
+
+    /**
      * @param  list<AsOfAnnualCostResult>  $results
      */
     private function prepare(
@@ -151,52 +282,22 @@ class AnnualCostStatisticsWriter
                 continue;
             }
 
-            $values = $available->pluck('totalCost')->map(fn ($value): float => (float) $value)->all();
-            $statistics = $this->statistics($values);
-            $pricingBasis = $this->homogeneousOr(
-                $available->map(fn (AsOfAnnualCostResult $result): string => $result->pricingBasis->value)->all(),
-                'mixed_evidence',
-            );
-            $calculationBasis = $this->homogeneousOr(
-                $available->map(fn (AsOfAnnualCostResult $result): string => $result->calculationBasis->value)->all(),
-                'mixed',
-            );
-            $estimateBasis = $this->homogeneousOr(
-                $available->map(fn (AsOfAnnualCostResult $result): string => $result->estimateBasis ?? 'none')->all(),
-                'mixed',
-            );
-            $compatibilityKeys = $available->pluck('compatibilityKey')->unique()->sort()->values()->all();
-            $compatibilityKey = 'annual-cost-aggregate:'.hash('sha256', implode("\n", $compatibilityKeys));
             /** @var AsOfAnnualCostResult $first */
             $first = $group->first();
-            $basisCounts = $this->basisCounts($group->all(), availableContributorsOnly: true);
-
-            $aggregateRows[] = [
-                'stat_date' => $target->toDateString(),
-                'segment_key' => $first->segmentKey,
-                'metric_key' => 'annual_cost',
-                'pricing_basis' => $pricingBasis,
-                'method_version' => $methodVersion->value,
-                'calculation_basis' => $calculationBasis,
-                'estimate_basis' => $estimateBasis,
-                'compatibility_key' => $compatibilityKey,
-                'basis_counts' => json_encode($basisCounts, JSON_THROW_ON_ERROR),
-                'consumption_kwh' => $first->consumptionKwh,
-                'min_value' => $statistics->minimum,
-                'p20_value' => $statistics->p20,
-                'avg_value' => $statistics->average,
-                'median_value' => $statistics->median,
-                'p80_value' => $statistics->p80,
-                'max_value' => $statistics->maximum,
-                'contract_count' => count($values),
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
-            $aggregateSummaries[] = new AnnualCostAggregateSummary(
-                segmentKey: $first->segmentKey,
-                consumptionKwh: $first->consumptionKwh,
-                median: $statistics->median,
-                compatibilityKey: $compatibilityKey,
+            [$aggregateRows[], $aggregateSummaries[]] = $this->aggregateRow(
+                $target,
+                $methodVersion,
+                $first->segmentKey,
+                $first->consumptionKwh,
+                $available->map(fn (AsOfAnnualCostResult $result): array => [
+                    'annual_cost' => $result->totalCost,
+                    'pricing_basis' => $result->pricingBasis->value,
+                    'calculation_basis' => $result->calculationBasis->value,
+                    'estimate_basis' => $result->estimateBasis,
+                    'compatibility_key' => $result->compatibilityKey,
+                ])->all(),
+                $this->basisCounts($group->all(), availableContributorsOnly: true),
+                $now,
             );
         }
 
