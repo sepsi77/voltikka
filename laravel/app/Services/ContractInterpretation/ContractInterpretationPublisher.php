@@ -174,7 +174,12 @@ class ContractInterpretationPublisher
             $scope->setFingerprint(['contract-pricing-withheld-conflicting', (string) $context['contract_id']]);
             $scope->setTag('contract_id', (string) $context['contract_id']);
             $scope->setContext('withheld_contract_pricing', $context);
-            captureMessage('Contract pricing withheld: conflicting prices', Severity::warning());
+            // The name makes the Issue list reviewable; grouping stays by contract ID.
+            captureMessage(sprintf(
+                'Contract pricing withheld: conflicting prices (%s / %s)',
+                (string) $context['company_name'],
+                (string) $context['contract_name'],
+            ), Severity::warning());
         });
     }
 

@@ -33,12 +33,18 @@ class ContractInterpretationAttemptRunner
         $maxRepairAttempts = min(2, max(0, (int) config('contract_interpretation.max_repair_attempts')));
 
         for ($attemptNumber = 0; $attemptNumber <= $maxRepairAttempts; $attemptNumber++) {
-            $result['output'] = SourcePriceConflicts::enforceVerdict($result['output'], $input);
-            $errors = $this->validator->validate($result['output'], $input, $profile);
+            // The source, not the model, decides a conflicting verdict. `output` is the answer that
+            // is validated and published; the record keeps the model's own answer as
+            // `model_output` whenever the verdict was corrected.
+            $output = SourcePriceConflicts::enforceVerdict($result['output'], $input);
+            $errors = $this->validator->validate($output, $input, $profile);
             if ($errors === [] && $additionalValidation !== null) {
-                $errors = $additionalValidation($result['output']);
+                $errors = $additionalValidation($output);
             }
-            $attempts[] = $this->attemptRecord($attemptNumber, $result, $errors);
+            $attempts[] = [
+                ...$this->attemptRecord($attemptNumber, ['output' => $output] + $result, $errors),
+                ...($output !== $result['output'] ? ['verdict_enforced' => true, 'model_output' => $result['output']] : []),
+            ];
             if ($afterAttempt !== null) {
                 $afterAttempt(end($attempts), $attempts);
             }
@@ -46,14 +52,14 @@ class ContractInterpretationAttemptRunner
             if ($errors === [] || $attemptNumber === $maxRepairAttempts) {
                 return [
                     'validated' => $errors === [],
-                    'output' => $result['output'],
+                    'output' => $output,
                     'errors' => $errors,
                     'attempts' => $attempts,
                     'usage' => self::aggregateUsage($attempts),
                 ];
             }
 
-            $result = $this->client->repair($input, $result['output'], $errors, $historicalAddendumPath, $profile);
+            $result = $this->client->repair($input, $output, $errors, $historicalAddendumPath, $profile);
         }
 
         throw new \LogicException('The bounded interpretation attempt loop did not return.');

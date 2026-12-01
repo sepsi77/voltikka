@@ -2074,6 +2074,10 @@ class ContractInterpretationPipelineTest extends TestCase
         $interpretation->refresh();
         $this->assertSame(ContractInterpretation::STATUS_PUBLISHED, $interpretation->status);
         $this->assertCount(1, $interpretation->llm_attempts);
+        // The attempt history keeps the model's own answer and marks the correction.
+        $this->assertSame('complete', $interpretation->llm_attempts[0]['model_output']['source_consistency']['structured_pricing_status']);
+        $this->assertSame('conflicting', $interpretation->llm_attempts[0]['output']['source_consistency']['structured_pricing_status']);
+        $this->assertTrue($interpretation->llm_attempts[0]['verdict_enforced']);
         $this->assertSame('conflicting', $interpretation->output['source_consistency']['structured_pricing_status']);
         $this->assertFalse($interpretation->relational_pricing_published);
         $this->assertSame('conflicting', ElectricityContract::findOrFail($snapshot->contract_id)->canonical_source_consistency['structured_pricing_status']);
@@ -2885,7 +2889,7 @@ class ContractInterpretationPipelineTest extends TestCase
         $event = $this->sentryIssues[0];
         $this->assertSame(['contract-pricing-withheld-conflicting', 'contract-1'], $event->getFingerprint());
         $this->assertSame('warning', (string) $event->getLevel());
-        $this->assertSame('Contract pricing withheld: conflicting prices', $event->getMessage());
+        $this->assertSame('Contract pricing withheld: conflicting prices (Test Energy / Test contract)', $event->getMessage());
         $context = $event->getContexts()['withheld_contract_pricing'];
         $this->assertSame('contract-1', $context['contract_id']);
         $this->assertSame('Test Energy', $context['company_name']);
