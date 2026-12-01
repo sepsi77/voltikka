@@ -12,6 +12,11 @@ use App\Models\ContractSourceSnapshot;
 use App\Models\ElectricityContract;
 use App\Services\ContractListCacheService;
 use Illuminate\Support\Facades\DB;
+use Sentry\Severity;
+use Sentry\State\Scope;
+
+use function Sentry\captureMessage;
+use function Sentry\withScope;
 
 class ContractInterpretationPublisher
 {
@@ -19,7 +24,8 @@ class ContractInterpretationPublisher
 
     public function publish(ContractInterpretation $interpretation): bool
     {
-        $published = DB::transaction(function () use ($interpretation): bool {
+        $withheld = null;
+        $published = DB::transaction(function () use ($interpretation, &$withheld): bool {
             // Lock order is contract, pointed observation, pointed snapshot, then
             // interpretation. Every path uses the pointer as the only currentness rule.
             /** @var ElectricityContract $contract */
@@ -91,7 +97,7 @@ class ContractInterpretationPublisher
             $contract->fill($updates);
             $contract->save();
 
-            $canPublishPricing = $this->canPublishSourcePricing($output);
+            $canPublishPricing = $this->canPublishSourcePricing($output, (array) $currentSnapshot->source_payload);
             if ($canPublishPricing) {
                 $this->priceComponentWriter->write(
                     [$currentSnapshot->source_payload],
@@ -106,6 +112,27 @@ class ContractInterpretationPublisher
             if ($canPublishPricing
                 && $currentObservation->last_observed_at->toDateTimeString() === $freshestImportObservation) {
                 ActiveContract::firstOrCreate(['id' => $contract->id]);
+            }
+
+            $sourceConflicts = SourcePriceConflicts::inSourcePayload((array) $currentSnapshot->source_payload);
+            if ($sourceConflicts !== []
+                || ($output['source_consistency']['structured_pricing_status'] ?? null) === 'conflicting') {
+                $withheld = [
+                    'contract_id' => $contract->id,
+                    'company_name' => $contract->company_name,
+                    'contract_name' => $contract->name,
+                    'interpretation_id' => $lockedInterpretation->id,
+                    'source_snapshot_id' => $currentSnapshot->id,
+                    'issue_codes' => array_values(array_filter(
+                        (array) ($output['source_consistency']['issue_codes'] ?? []),
+                        'is_string',
+                    )),
+                    'structured_pricing_status' => $output['source_consistency']['structured_pricing_status'] ?? null,
+                    'source_conflicts' => array_map(
+                        fn (array $conflict): string => SourcePriceConflicts::describe($conflict),
+                        $sourceConflicts,
+                    ),
+                ];
             }
 
             $lockedInterpretation->update([
@@ -124,7 +151,31 @@ class ContractInterpretationPublisher
             app(ContractListCacheService::class)->bumpVersion();
         }
 
+        if ($published && $withheld !== null) {
+            $this->reportWithheldConflictingPricing($withheld);
+        }
+
         return $published;
+    }
+
+    /**
+     * One reviewable Sentry Issue per contract whose prices Voltikka withholds because the
+     * source or the interpretation is conflicting (user decision 2026-12-01: publish fewer
+     * contracts we are sure of, and review the ones left out). Publication of an
+     * interpretation happens once per new source version, so this is not a daily alert.
+     * The context holds only public contract identity and public price facts.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function reportWithheldConflictingPricing(array $context): void
+    {
+        withScope(function (Scope $scope) use ($context): void {
+            $scope->clear();
+            $scope->setFingerprint(['contract-pricing-withheld-conflicting', (string) $context['contract_id']]);
+            $scope->setTag('contract_id', (string) $context['contract_id']);
+            $scope->setContext('withheld_contract_pricing', $context);
+            captureMessage('Contract pricing withheld: conflicting prices', Severity::warning());
+        });
     }
 
     /**
@@ -258,9 +309,16 @@ class ContractInterpretationPublisher
      * which is the class of bug it exists to clean up.
      *
      * @param  array<string, mixed>  $output
+     * @param  array<string, mixed>  $sourcePayload  the raw upstream payload the output interprets
      */
-    public function canPublishSourcePricing(array $output): bool
+    public function canPublishSourcePricing(array $output, array $sourcePayload): bool
     {
+        // Same-type source rows at different prices have no safe reading, whatever the
+        // model concluded (Huoleton 2026-11-28: one run said complete, two said conflicting).
+        if (SourcePriceConflicts::inSourcePayload($sourcePayload) !== []) {
+            return false;
+        }
+
         $consistency = $output['source_consistency'] ?? [];
 
         // A hidden first-12-month increase is the deception the whole pipeline exists to

@@ -4,7 +4,7 @@ namespace App\Services;
 
 final class CalculatedCostPayloadSchema
 {
-    public const VERSION = 19;
+    public const VERSION = 20;
 
     public static function cacheMarker(): string
     {

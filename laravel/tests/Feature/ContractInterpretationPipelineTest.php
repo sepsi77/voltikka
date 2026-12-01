@@ -17,6 +17,7 @@ use App\Services\ContractInterpretation\ContractInterpretationProfile;
 use App\Services\ContractInterpretation\ContractInterpretationPublisher;
 use App\Services\ContractInterpretation\ContractInterpretationValidator;
 use App\Services\ContractInterpretation\OpenRouterContractInterpretationClient;
+use App\Services\ContractInterpretation\SourcePriceConflicts;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -24,10 +25,12 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use JsonException;
+use Tests\Concerns\CapturesSentryIssues;
 use Tests\TestCase;
 
 class ContractInterpretationPipelineTest extends TestCase
 {
+    use CapturesSentryIssues;
     use RefreshDatabase;
 
     public function test_pending_job_uses_stored_profile_after_current_config_changes(): void
@@ -2711,6 +2714,207 @@ class ContractInterpretationPipelineTest extends TestCase
         $this->assertFalse($published);
         $this->assertSame(ContractInterpretation::STATUS_SUPERSEDED, $interpretation->fresh()->status);
         $this->assertNull(ElectricityContract::findOrFail($snapshot->contract_id)->published_interpretation_id);
+    }
+
+    public function test_source_price_conflicts_need_the_same_type_fuse_size_and_unit_at_different_prices(): void
+    {
+        $component = fn (string $type, ?string $fuse, float $price, string $unit = 'CentPerKiwattHour'): array => [
+            'price_component_type' => $type, 'fuse_size' => $fuse, 'price' => $price, 'payment_unit' => $unit,
+        ];
+
+        // Imatran Seudun Sähkö Huoleton since 2026-11-20: the 4.90 €/kk fee as a second General row.
+        $conflicts = SourcePriceConflicts::inComponents([$component('General', 'Any', 4.9), $component('General', 'Any', 13.9)]);
+        $this->assertSame([[
+            'type' => 'General', 'fuse_size' => 'Any', 'unit' => 'CentPerKiwattHour',
+            'prices' => [4.9, 13.9], 'component_indexes' => [0, 1],
+        ]], $conflicts);
+        $this->assertSame(
+            'components[0] and components[1] are all General (fuse size Any, CentPerKiwattHour) at different prices 4.9, 13.9',
+            SourcePriceConflicts::describe($conflicts[0]),
+        );
+        // None and Any both mean "not fuse-specific".
+        $this->assertCount(1, SourcePriceConflicts::inComponents([$component('General', 'None', 11.4), $component('General', 'Any', 6.58)]));
+        $this->assertCount(1, SourcePriceConflicts::inComponents([$component('Monthly', 'Any', 5.95, 'EurPerMonth'), $component('Monthly', 'Any', 4.9, 'EurPerMonth')]));
+
+        // Fuse-size fee tables, equal duplicates, zero placeholders and other units are not conflicts.
+        $this->assertSame([], SourcePriceConflicts::inComponents([
+            $component('Monthly', 'Fuse_3x25', 4.55, 'EurPerMonth'),
+            $component('Monthly', 'Fuse_1x25', 2.62, 'EurPerMonth'),
+            $component('Monthly', 'Fuse_3x35', 4.55, 'EurPerMonth'),
+            $component('General', 'None', 19.5),
+            $component('General', 'Any', 19.5),
+            $component('General', 'Any', 0.0),
+            $component('Monthly', 'Any', 19.5, 'EurPerMonth'),
+        ]));
+    }
+
+    public function test_validator_requires_conflicting_for_conflicting_source_rows_and_phase_rates(): void
+    {
+        $output = $this->validOutput('contract-1', ['primary_pricing_model' => 'FixedPrice', 'pricing_mechanisms' => ['fixed']]);
+        $output['source_consistency']['structured_pricing_status'] = 'complete';
+        $output['pricing']['phases'] = [[
+            'label' => 'Current structured pricing',
+            'phase_kind' => 'current_structured',
+            'starts' => ['kind' => 'contract_start', 'value' => null],
+            'ends' => ['kind' => 'none', 'value' => null],
+            'package' => null,
+            'components' => array_map(fn (int $index, float $amount): array => [
+                'component_type' => 'energy_general',
+                'amount' => $amount,
+                'normal_amount' => null,
+                'unit' => 'cents_per_kwh',
+                'vat_status' => 'included',
+                'price_role' => 'current',
+                'source_kind' => 'structured',
+                'evidence' => [['source' => "components[{$index}].price", 'quote' => "components[{$index}].price={$amount}"]],
+            ], [0, 1], [4.9, 13.9]),
+            'evidence' => [],
+        ]];
+        $input = [
+            'contract_id' => 'contract-1',
+            'pricing_model' => 'FixedPrice',
+            'contract_type' => 'OpenEnded',
+            'metering' => 'General',
+            'components' => [
+                ['price_component_type' => 'General', 'fuse_size' => 'Any', 'price' => 4.9, 'payment_unit' => 'CentPerKiwattHour', 'has_discount' => false],
+                ['price_component_type' => 'General', 'fuse_size' => 'Any', 'price' => 13.9, 'payment_unit' => 'CentPerKiwattHour', 'has_discount' => false],
+            ],
+        ];
+        $sourceError = '$.source_consistency.structured_pricing_status must be conflicting: source components[0] and components[1] are all General (fuse size Any, CentPerKiwattHour) at different prices 4.9, 13.9. Do not choose one of them or reinterpret one as another component type.';
+        $phaseError = '$.pricing.phases[0] has different energy_general amounts in one phase; structured_pricing_status must be conflicting unless the source proves which amount applies.';
+
+        $errors = app(ContractInterpretationValidator::class)->validate($output, $input);
+        $this->assertContains($sourceError, $errors);
+        $this->assertContains($phaseError, $errors);
+        // A description-free source must not be pushed to `complete` by the structured-only rule.
+        $this->assertNotContains(
+            '$.source_consistency.structured_pricing_status must be complete when recognized non-discounted structured components contain all available pricing facts.',
+            $errors,
+        );
+
+        $output['source_consistency']['structured_pricing_status'] = 'conflicting';
+        $errors = app(ContractInterpretationValidator::class)->validate($output, $input);
+        $this->assertNotContains($sourceError, $errors);
+        $this->assertNotContains($phaseError, $errors);
+    }
+
+    public function test_a_conflicting_source_never_publishes_relational_prices_and_is_reported_for_review(): void
+    {
+        $this->captureSentryIssues();
+        $snapshot = $this->createSnapshot();
+        $payload = $snapshot->source_payload;
+        $payload['Details']['PricingModel'] = 'FixedPrice';
+        $payload['Details']['Pricing']['PriceComponents'] = array_map(fn (float $price): array => [
+            'Id' => '00000000-0000-0000-0000-000000000000',
+            'PriceComponentType' => 'General',
+            'FuseSize' => 'Any',
+            'HasDiscount' => false,
+            'OriginalPayment' => ['Price' => $price, 'PaymentUnit' => 'CentPerKiwattHour'],
+        ], [4.9, 13.9]);
+        $snapshot->update(['source_payload' => $payload]);
+        $output = $this->validOutput($snapshot->contract_id);
+        // The 2026-11-28 interpretation: the model called the conflicting source complete.
+        $output['source_consistency']['structured_pricing_status'] = 'complete';
+        $output['source_consistency']['issue_codes'] = [];
+        $interpretation = $this->createInterpretation($snapshot, $output);
+
+        $this->assertTrue(app(ContractInterpretationPublisher::class)->publish($interpretation));
+
+        $this->assertFalse($interpretation->fresh()->relational_pricing_published);
+        $this->assertSame(0, PriceComponent::count());
+        $this->assertDatabaseMissing('active_contracts', ['id' => $snapshot->contract_id]);
+        $this->assertCount(1, $this->sentryIssues);
+        $event = $this->sentryIssues[0];
+        $this->assertSame(['contract-pricing-withheld-conflicting', 'contract-1'], $event->getFingerprint());
+        $this->assertSame('warning', (string) $event->getLevel());
+        $this->assertSame('Contract pricing withheld: conflicting prices', $event->getMessage());
+        $context = $event->getContexts()['withheld_contract_pricing'];
+        $this->assertSame('contract-1', $context['contract_id']);
+        $this->assertSame('Test Energy', $context['company_name']);
+        $this->assertSame($interpretation->id, $context['interpretation_id']);
+        $this->assertSame('complete', $context['structured_pricing_status']);
+        $this->assertSame(
+            ['components[0] and components[1] are all General (fuse size Any, CentPerKiwattHour) at different prices 4.9, 13.9'],
+            $context['source_conflicts'],
+        );
+    }
+
+    public function test_a_model_conflicting_verdict_is_reported_without_a_source_conflict(): void
+    {
+        $this->captureSentryIssues();
+        $snapshot = $this->hybridSnapshot();
+        $output = $this->consumptionEffectOnlyOutput($snapshot->contract_id);
+        $output['source_consistency']['structured_pricing_status'] = 'conflicting';
+
+        app(ContractInterpretationPublisher::class)->publish($this->createInterpretation($snapshot, $output));
+
+        $this->assertCount(1, $this->sentryIssues);
+        $this->assertSame([], $this->sentryIssues[0]->getContexts()['withheld_contract_pricing']['source_conflicts']);
+    }
+
+    public function test_trustworthy_pricing_publishes_without_a_review_issue(): void
+    {
+        $this->captureSentryIssues();
+        $snapshot = $this->hybridSnapshot();
+
+        app(ContractInterpretationPublisher::class)->publish(
+            $this->createInterpretation($snapshot, $this->consumptionEffectOnlyOutput($snapshot->contract_id)),
+        );
+
+        $this->assertSame([], $this->sentryIssues);
+    }
+
+    public function test_a_stored_complete_verdict_on_a_conflicting_source_is_analysed_again(): void
+    {
+        Queue::fake();
+        config()->set('contract_interpretation.enabled', true);
+        config()->set('services.openrouter.api_key', 'test-key');
+        $snapshot = $this->createSnapshot();
+        $payload = $snapshot->source_payload;
+        $payload['Details']['Pricing']['PriceComponents'] = array_map(fn (float $price): array => [
+            'Id' => '00000000-0000-0000-0000-000000000000',
+            'PriceComponentType' => 'Monthly',
+            'FuseSize' => 'Any',
+            'HasDiscount' => false,
+            'OriginalPayment' => ['Price' => $price, 'PaymentUnit' => 'EurPerMonth'],
+        ], [5.95, 4.9]);
+        $snapshot->update(['source_payload' => $payload]);
+        $stored = $this->reusableInterpretation($snapshot->fresh());
+        // The old reading: keep the higher of two same-fuse monthly fees and call it complete.
+        $output = $stored->output;
+        $output['pricing']['phases'] = [[
+            'label' => 'Current pricing',
+            'phase_kind' => 'current_structured',
+            'starts' => ['kind' => 'contract_start', 'value' => null],
+            'ends' => ['kind' => 'none', 'value' => null],
+            'package' => null,
+            'components' => [[
+                'component_type' => 'monthly_fee',
+                'amount' => 5.95,
+                'normal_amount' => null,
+                'unit' => 'eur_per_month',
+                'vat_status' => 'included',
+                'price_role' => 'current',
+                'source_kind' => 'structured',
+                'evidence' => [['source' => 'components[0].price', 'quote' => 'components[0].price=5.95']],
+            ]],
+            'evidence' => [],
+        ]];
+        $stored->update(['output' => $output, 'status' => ContractInterpretation::STATUS_PUBLISHED, 'published_at' => now()]);
+        ElectricityContract::whereKey($snapshot->contract_id)->update(['published_interpretation_id' => $stored->id]);
+        $observation = $snapshot->observations()->sole();
+        $input = app(ContractInterpretationInputBuilder::class)->build($snapshot->fresh(), $observation->first_observed_at, ContractInterpretationProfile::current());
+        // The conflict rule is the only reason the stored verdict is no longer reusable.
+        $this->assertSame([
+            '$.source_consistency.structured_pricing_status must be conflicting: source components[0] and components[1] are all Monthly (fuse size Any, EurPerMonth) at different prices 5.95, 4.9. Do not choose one of them or reinterpret one as another component type.',
+        ], app(ContractInterpretationValidator::class)->validate($output, $input));
+
+        app(ContractInterpretationDispatcher::class)->dispatch($observation);
+
+        $this->assertSame(ContractInterpretation::STATUS_SUPERSEDED, $stored->fresh()->status);
+        $fallback = ContractInterpretation::query()->whereKeyNot($stored->id)->sole();
+        $this->assertSame(ContractInterpretation::STATUS_PENDING, $fallback->status);
+        Queue::assertPushed(AnalyzeContractSourceSnapshot::class, 1);
     }
 
     private function createSnapshot(): ContractSourceSnapshot
