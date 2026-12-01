@@ -1,9 +1,30 @@
 [
-  {"name": "Profile a production comparison", "status": "done"},
-  {"name": "Exact timeline speed-ups (CalendarDays, window calendar cache, elapsedMonth)", "status": "done"},
-  {"name": "Equivalence check and timings", "status": "done"},
-  {"name": "Full test suite", "status": "in_progress"},
-  {"name": "Reviews (spec review, CodeRabbit, Greptile)", "status": "todo"},
-  {"name": "Merge and deploy (needs user approval)", "status": "todo"},
-  {"name": "Production timing", "status": "todo"}
+  {
+    "name": "Profile a production comparison",
+    "status": "done"
+  },
+  {
+    "name": "Exact timeline speed-ups (CalendarDays, window calendar cache, elapsedMonth)",
+    "status": "done"
+  },
+  {
+    "name": "Equivalence check and timings",
+    "status": "done"
+  },
+  {
+    "name": "Full test suite",
+    "status": "done"
+  },
+  {
+    "name": "Reviews (spec review, CodeRabbit, Greptile)",
+    "status": "in_progress"
+  },
+  {
+    "name": "Merge and deploy (needs user approval)",
+    "status": "todo"
+  },
+  {
+    "name": "Production timing",
+    "status": "todo"
+  }
 ]
