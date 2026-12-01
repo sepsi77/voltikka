@@ -353,8 +353,9 @@ class BillComparisonCanonicalPricingTest extends TestCase
 
     /**
      * A Helsinki DST day has 23 or 25 UTC hours. Each hour gets its own Spot price, so losing an
-     * hour, merging the repeated 03:00 hour, or filling the gap from another Helsinki day would
-     * change the total. Hours are integer UTC timestamps since 2026-12-01 (Sentry VOLTIKKA-3K).
+     * hour or merging the repeated 03:00 hour changes the total. The bill also covers the next day
+     * at 100 c/kWh, so filling the gap from the period mean or another day changes it too. Hours are
+     * integer UTC timestamps since 2026-12-01 (Sentry VOLTIKKA-3K).
      */
     public function test_dst_day_spot_bill_prices_every_utc_hour_and_fills_from_the_same_helsinki_day(): void
     {
@@ -366,27 +367,33 @@ class BillComparisonCanonicalPricingTest extends TestCase
 
         foreach (['2026-03-29' => 23, '2026-10-25' => 25] as $date => $hours) {
             $cursor = Carbon::parse($date, 'Europe/Helsinki')->startOfDay()->utc();
-            $this->assertSame($hours, (int) $cursor->diffInHours(Carbon::parse($date, 'Europe/Helsinki')->addDay()->startOfDay()->utc()));
+            $nextDay = Carbon::parse($date, 'Europe/Helsinki')->addDay()->startOfDay()->utc();
+            $this->assertSame($hours, (int) $cursor->diffInHours($nextDay));
 
-            // Hour index i costs i + 1 c/kWh; index 5 has no observation.
+            // On the DST day hour index i costs i + 1 c/kWh and index 5 has no observation.
             for ($i = 0; $i < $hours; $i++, $cursor->addHour()) {
                 if ($i !== 5) {
                     $this->createSpotHour($cursor, $i + 1);
                 }
             }
+            // The next Helsinki day is a normal 24-hour day at 100 c/kWh.
+            for ($i = 0; $i < 24; $i++, $cursor->addHour()) {
+                $this->createSpotHour($cursor, 100);
+            }
 
             $request = new BillComparisonRequest(
                 startDate: Carbon::parse($date, 'Europe/Helsinki'),
-                endDate: Carbon::parse($date, 'Europe/Helsinki'),
-                kwh: 10 * $hours,
+                endDate: Carbon::parse($date, 'Europe/Helsinki')->addDay(),
+                kwh: 10 * ($hours + 24),
                 userTotalEur: 20,
                 annualKwhOverride: 5000,
             );
             $row = app(BillComparisonService::class)->periodRowsForContracts([$contract], $request)['rows'][$contract->id];
 
-            // 10 kWh per hour at (price + 1 c/kWh margin); the gap uses the day's observed mean.
+            // 10 kWh per hour at (price + 1 c/kWh margin); the gap uses the DST day's observed mean.
             $observedSum = $hours * ($hours + 1) / 2 - 6;
-            $expectedEur = 10 * ($observedSum + $observedSum / ($hours - 1) + $hours) / 100;
+            $dstDayCents = $observedSum + $observedSum / ($hours - 1) + $hours;
+            $expectedEur = 10 * ($dstDayCents + 24 * 101) / 100;
             $this->assertEqualsWithDelta($expectedEur, $row->periodCostEur, 0.0001, $date);
             $this->assertContains('missing_spot_hours_filled_with_observed_average', $row->assumptions, $date);
         }
