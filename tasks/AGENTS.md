@@ -1,4 +1,6 @@
-# Task tracking system for AI coding agents
+# Task tracking system for AI coding agents (legacy)
+
+**Legacy since 2026-12-01.** New work is tracked in Task Buddy (Space `voltikka`, keys `VOL-…`); see `## Task tracking` in the root `AGENTS.md`. Do not create new folders here. Existing folders remain historical records that context files cite. The format below describes how to read them. The `spec-review` skill still uses `tasks/<slug>/spec.md` and `tasks/<slug>/reviews/` until it is migrated.
 
 A simple task tracking system for maintaining state on long-running agentic development tasks.
 
