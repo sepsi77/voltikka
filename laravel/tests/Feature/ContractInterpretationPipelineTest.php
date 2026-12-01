@@ -2030,6 +2030,59 @@ class ContractInterpretationPipelineTest extends TestCase
         $this->assertSame(60, $interpretation->latency_ms);
     }
 
+    public function test_a_conflicting_source_verdict_is_enforced_not_left_to_the_model(): void
+    {
+        // Vattenfall Optimi Kiinnitysturva, 2026-12-01: two Monthly fees, and the model answered
+        // `complete` in the first call and both repairs, so the older priced output stayed live.
+        $snapshot = $this->createSnapshot();
+        $payload = $snapshot->source_payload;
+        $payload['Details']['Pricing']['PriceComponents'] = array_map(fn (float $price): array => [
+            'Id' => '00000000-0000-0000-0000-000000000000',
+            'PriceComponentType' => 'Monthly',
+            'FuseSize' => 'Any',
+            'HasDiscount' => false,
+            'OriginalPayment' => ['Price' => $price, 'PaymentUnit' => 'EurPerMonth'],
+        ], [5.95, 4.9]);
+        $snapshot->update(['source_payload' => $payload]);
+        $interpretation = $this->createInterpretation($snapshot);
+        $output = $this->validOutput($snapshot->contract_id);
+        $output['source_consistency']['structured_pricing_status'] = 'complete';
+        $output['pricing']['phases'] = [[
+            'label' => 'Current pricing',
+            'phase_kind' => 'current_structured',
+            'starts' => ['kind' => 'contract_start', 'value' => null],
+            'ends' => ['kind' => 'none', 'value' => null],
+            'package' => null,
+            'components' => [[
+                'component_type' => 'monthly_fee',
+                'amount' => 5.95,
+                'normal_amount' => null,
+                'unit' => 'eur_per_month',
+                'vat_status' => 'included',
+                'price_role' => 'current',
+                'source_kind' => 'structured',
+                'evidence' => [['source' => 'components[0].price', 'quote' => 'components[0].price=5.95']],
+            ]],
+            'evidence' => [],
+        ]];
+        $client = $this->mock(OpenRouterContractInterpretationClient::class);
+        $client->shouldReceive('interpret')->once()->andReturn($this->llmResult($output, 10));
+        $client->shouldReceive('repair')->never();
+
+        app()->call([new AnalyzeContractSourceSnapshot($interpretation->id), 'handle']);
+
+        $interpretation->refresh();
+        $this->assertSame(ContractInterpretation::STATUS_PUBLISHED, $interpretation->status);
+        $this->assertCount(1, $interpretation->llm_attempts);
+        // The attempt history keeps the model's own answer and marks the correction.
+        $this->assertSame('complete', $interpretation->llm_attempts[0]['model_output']['source_consistency']['structured_pricing_status']);
+        $this->assertSame('conflicting', $interpretation->llm_attempts[0]['output']['source_consistency']['structured_pricing_status']);
+        $this->assertTrue($interpretation->llm_attempts[0]['verdict_enforced']);
+        $this->assertSame('conflicting', $interpretation->output['source_consistency']['structured_pricing_status']);
+        $this->assertFalse($interpretation->relational_pricing_published);
+        $this->assertSame('conflicting', ElectricityContract::findOrFail($snapshot->contract_id)->canonical_source_consistency['structured_pricing_status']);
+    }
+
     public function test_queue_retry_preserves_and_aggregates_prior_current_attempt_history(): void
     {
         config()->set('contract_interpretation.max_repair_attempts', 1);
@@ -2836,7 +2889,7 @@ class ContractInterpretationPipelineTest extends TestCase
         $event = $this->sentryIssues[0];
         $this->assertSame(['contract-pricing-withheld-conflicting', 'contract-1'], $event->getFingerprint());
         $this->assertSame('warning', (string) $event->getLevel());
-        $this->assertSame('Contract pricing withheld: conflicting prices', $event->getMessage());
+        $this->assertSame('Contract pricing withheld: conflicting prices (Test Energy / Test contract)', $event->getMessage());
         $context = $event->getContexts()['withheld_contract_pricing'];
         $this->assertSame('contract-1', $context['contract_id']);
         $this->assertSame('Test Energy', $context['company_name']);

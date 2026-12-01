@@ -73,6 +73,26 @@ final class SourcePriceConflicts
     }
 
     /**
+     * Set the verdict the source proves, before validation. The model must not decide this:
+     * on 2026-12-01 it answered `complete` for Vattenfall Optimi Kiinnitysturva (Monthly 5.95
+     * and 4.90) in the first call and both repairs, the analysis failed, and the older priced
+     * interpretation stayed published. Only `structured_pricing_status` changes.
+     *
+     * @param  array<string, mixed>  $output
+     * @param  array<string, mixed>  $input  interpretation input with `components`
+     * @return array<string, mixed>
+     */
+    public static function enforceVerdict(array $output, array $input): array
+    {
+        if (is_array($output['source_consistency'] ?? null)
+            && self::inComponents(array_values($input['components'] ?? [])) !== []) {
+            $output['source_consistency']['structured_pricing_status'] = 'conflicting';
+        }
+
+        return $output;
+    }
+
+    /**
      * @param  array{type: string, fuse_size: string, unit: string, prices: list<float>, component_indexes: list<int>}  $conflict
      */
     public static function describe(array $conflict): string

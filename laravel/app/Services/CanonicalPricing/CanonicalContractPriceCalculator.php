@@ -816,6 +816,12 @@ class CanonicalContractPriceCalculator
             return $this->unavailablePeriod($annualOutcome->comparability, PeriodPricingUnavailableReason::NoPricing);
         }
 
+        // As in calculate(): conflicting structured pricing is never priced, also for a bill period
+        // (user decision 2026-12-01). The retained output can hold one of the conflicting fees.
+        if ($data->structuredPricingStatus === 'conflicting') {
+            return $this->unavailablePeriod(ContractComparability::ExcludedIncomplete, PeriodPricingUnavailableReason::NoPricing);
+        }
+
         $hourlyKwhProfile = $this->periodHourlyKwhProfile($request, $windowStart, $periodEnd);
 
         if ((new PromotionTermsAssessment)->isIncomplete($data, $windowStart, $periodEnd)

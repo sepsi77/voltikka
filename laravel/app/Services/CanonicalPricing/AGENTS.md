@@ -548,7 +548,9 @@ Domain rules layered on top (each with a regression test and a documented reason
   fewer contracts we are sure of. Zero placeholders and equal duplicates are not conflicts. Duplicate
   monthly fees keep the max rule (fuse-size fee tables have no fuse size in canonical JSON); a
   same-fuse fee conflict is caught at the source by `../ContractInterpretation/SourcePriceConflicts`.
-  Historical v1/v2 replay keeps the first-rate behaviour. Test: `CurrentConflictingEnergyRatesTest`.
+  Historical v1/v2 replay keeps the first-rate behaviour. A `conflicting` structured status also gives no
+  exact-period (bill comparison) price, as it already gave no annual price; the stored output can keep
+  one of the conflicting fees. Test: `CurrentConflictingEnergyRatesTest`.
 
 ## Integrity label
 
