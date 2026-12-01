@@ -2,6 +2,7 @@
 
 namespace App\Services\CanonicalPricing\DTO;
 
+use App\Services\CanonicalPricing\Support\CalendarDays;
 use Carbon\CarbonImmutable;
 
 /**
@@ -23,8 +24,11 @@ readonly class WindowSegment
         public float $annualMonthScale = 1.0,
         public ?float $billingMonthDays = null,
     ) {
-        $daysInMonth = (int) $this->start->daysInMonth;
-        $segmentDays = $this->start->diffInDays($this->end);
+        // Same values as `daysInMonth` and `diffInDays()`, without Carbon's magic getter
+        // and interval arithmetic: segments are built tens of thousands of times per
+        // bill comparison (TaskBuddy VOL-46).
+        $daysInMonth = (int) $this->start->rawFormat('t');
+        $segmentDays = CalendarDays::between($this->start, $this->end);
         $this->calendarFraction = $daysInMonth <= 0
             ? 0.0
             : max(0.0, min(1.0, $segmentDays / $daysInMonth));

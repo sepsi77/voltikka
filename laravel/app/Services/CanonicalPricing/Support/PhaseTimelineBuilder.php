@@ -18,6 +18,20 @@ use Carbon\CarbonImmutable;
  */
 class PhaseTimelineBuilder
 {
+    private const WINDOW_CALENDAR_CACHE_SIZE = 64;
+
+    /**
+     * Calendar facts that depend only on the window start, shared by every build with the
+     * same start. Nearly every contract in one batch has the same start, and computing these
+     * per build was most of a bill comparison's CPU (TaskBuddy VOL-46, 2026-12-01).
+     *
+     * Keyed by the exact start (date, time, microseconds, timezone and UTC offset); at most
+     * WINDOW_CALENDAR_CACHE_SIZE entries, cleared when full.
+     *
+     * @var array<string, array{0: list<CarbonImmutable>, 1: list<float>, 2: list<CarbonImmutable>}>
+     */
+    private static array $windowCalendars = [];
+
     /**
      * @param  list<PricingPhase>  $phases
      * @return list<WindowSegment>
@@ -25,15 +39,8 @@ class PhaseTimelineBuilder
     public function build(array $phases, RecurringScheduleData $recurring, CarbonImmutable $windowStart): array
     {
         $windowStart = $windowStart->startOfDay();
-        $anniversaries = [];
-        for ($month = 0; $month <= 12; $month++) {
-            $anniversaries[] = $windowStart->addMonthsNoOverflow($month);
-        }
+        [$anniversaries, $billingMonthDays, $monthStarts] = $this->windowCalendar($windowStart);
         $windowEnd = $anniversaries[12];
-        $billingMonthDays = [];
-        for ($month = 0; $month < 12; $month++) {
-            $billingMonthDays[] = $anniversaries[$month]->diffInDays($anniversaries[$month + 1]);
-        }
 
         // Resolve each known-pricing phase to a clamped [start, end) inside the window.
         $resolved = [];
@@ -55,7 +62,7 @@ class PhaseTimelineBuilder
             $resolved[] = ['index' => $index, 'start' => $start, 'end' => $end];
         }
 
-        $boundaries = $this->boundaryPoints($resolved, $windowStart, $windowEnd, $anniversaries);
+        $boundaries = $this->boundaryPoints($resolved, $windowStart, $windowEnd, $anniversaries, $monthStarts);
         $segments = [];
 
         for ($i = 0; $i < count($boundaries) - 1; $i++) {
@@ -68,7 +75,7 @@ class PhaseTimelineBuilder
             $segments[] = new WindowSegment(
                 start: $a,
                 end: $b,
-                monthIndex: (int) $a->month - 1,
+                monthIndex: (int) $a->rawFormat('n') - 1,
                 phaseIndex: $this->governingPhaseIndex($resolved, $a, $b),
             );
         }
@@ -96,6 +103,55 @@ class PhaseTimelineBuilder
                 $billingDays,
             );
         }, $segments);
+    }
+
+    /**
+     * `$windowStart->addMonthsNoOverflow($month)` for month 0..12, from the shared cache.
+     *
+     * @return list<CarbonImmutable>
+     */
+    public function anniversaries(CarbonImmutable $windowStart): array
+    {
+        return $this->windowCalendar($windowStart)[0];
+    }
+
+    /**
+     * The 13 no-overflow anniversaries of the window, the day count of each billing month
+     * between them, and the calendar-month starts inside the window.
+     *
+     * @return array{0: list<CarbonImmutable>, 1: list<float>, 2: list<CarbonImmutable>}
+     */
+    private function windowCalendar(CarbonImmutable $windowStart): array
+    {
+        // The offset separates the two instants of a repeated autumn DST wall time.
+        $key = $windowStart->rawFormat('Y-m-d H:i:s.u e P');
+        if (isset(self::$windowCalendars[$key])) {
+            return self::$windowCalendars[$key];
+        }
+
+        $anniversaries = [];
+        for ($month = 0; $month <= 12; $month++) {
+            $anniversaries[] = $windowStart->addMonthsNoOverflow($month);
+        }
+        $windowEnd = $anniversaries[12];
+
+        $billingMonthDays = [];
+        for ($month = 0; $month < 12; $month++) {
+            $billingMonthDays[] = CalendarDays::between($anniversaries[$month], $anniversaries[$month + 1]);
+        }
+
+        $monthStarts = [];
+        $cursor = $windowStart->addMonthNoOverflow()->startOfMonth();
+        while ($cursor->lessThan($windowEnd)) {
+            $monthStarts[] = $cursor;
+            $cursor = $cursor->addMonthNoOverflow();
+        }
+
+        if (count(self::$windowCalendars) >= self::WINDOW_CALENDAR_CACHE_SIZE) {
+            self::$windowCalendars = [];
+        }
+
+        return self::$windowCalendars[$key] = [$anniversaries, $billingMonthDays, $monthStarts];
     }
 
     /**
@@ -171,17 +227,16 @@ class PhaseTimelineBuilder
     /**
      * @param  list<array{index:int,start:CarbonImmutable,end:CarbonImmutable}>  $resolved
      * @param  list<CarbonImmutable>  $anniversaries
+     * @param  list<CarbonImmutable>  $monthStarts
      * @return list<CarbonImmutable>
      */
-    private function boundaryPoints(array $resolved, CarbonImmutable $windowStart, CarbonImmutable $windowEnd, array $anniversaries): array
+    private function boundaryPoints(array $resolved, CarbonImmutable $windowStart, CarbonImmutable $windowEnd, array $anniversaries, array $monthStarts): array
     {
         $points = [$windowStart->getTimestamp() => $windowStart, $windowEnd->getTimestamp() => $windowEnd];
 
         // Calendar-month boundaries inside the window.
-        $cursor = $windowStart->addMonthNoOverflow()->startOfMonth();
-        while ($cursor->lessThan($windowEnd)) {
-            $points[$cursor->getTimestamp()] = $cursor;
-            $cursor = $cursor->addMonthNoOverflow();
+        foreach ($monthStarts as $monthStart) {
+            $points[$monthStart->getTimestamp()] = $monthStart;
         }
 
         // Display bins and relative phase dates use the same no-overflow anniversaries.

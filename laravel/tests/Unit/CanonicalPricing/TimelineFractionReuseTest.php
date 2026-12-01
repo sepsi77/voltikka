@@ -139,7 +139,8 @@ class TimelineFractionReuseTest extends TestCase
 
     public function test_segment_duration_is_calculated_once_not_on_each_fraction_read(): void
     {
-        $start = CountingTimelineDate::parse('2024-03-30', 'Europe/Helsinki');
+        // A time of day takes CalendarDays' Carbon fallback, so the one duration is countable.
+        $start = CountingTimelineDate::parse('2024-03-30 12:00', 'Europe/Helsinki');
         $end = CarbonImmutable::parse('2024-04-01', 'Europe/Helsinki');
         CountingTimelineDate::$dayDiffCalls = 0;
         $segment = new WindowSegment($start, $end, 2, 0, 1.125, 31.0);
@@ -151,15 +152,64 @@ class TimelineFractionReuseTest extends TestCase
         $this->assertSame(1, CountingTimelineDate::$dayDiffCalls);
     }
 
-    public function test_builder_calculates_anniversaries_and_billing_durations_once(): void
+    public function test_builder_calculates_anniversaries_once_per_window_start(): void
     {
-        $start = CountingTimelineDate::parse('2024-01-31', 'Europe/Helsinki');
+        // The window calendar is cached per exact window start; this start is used by no other test.
+        $start = CountingTimelineDate::parse('2031-01-31', 'Europe/Helsinki');
+        $none = new RecurringScheduleData(false, 'none', null, null, null);
         CountingTimelineDate::$anniversaryCalls = 0;
         CountingTimelineDate::$dayDiffCalls = 0;
-        $segments = (new PhaseTimelineBuilder)->build([], new RecurringScheduleData(false, 'none', null, null, null), $start);
-        $this->assertSame(13, CountingTimelineDate::$anniversaryCalls);
-        // Twelve billing months plus one duration for each raw and normalized segment.
-        $this->assertSame(12 + 2 * count($segments), CountingTimelineDate::$dayDiffCalls);
+
+        $first = (new PhaseTimelineBuilder)->build([], $none, $start);
+        $coldCalls = CountingTimelineDate::$anniversaryCalls;
+        $this->assertGreaterThan(0, $coldCalls);
+
+        $second = (new PhaseTimelineBuilder)->build([], $none, $start);
+        $this->assertSame($coldCalls, CountingTimelineDate::$anniversaryCalls);
+        $this->assertEquals($first, $second);
+
+        // Midnight-aligned billing months and segments use CalendarDays' integer day count.
+        $this->assertSame(0, CountingTimelineDate::$dayDiffCalls);
+    }
+
+    public function test_window_calendars_keep_exact_start_identity(): void
+    {
+        $helsinki = 'Europe/Helsinki';
+        $starts = [
+            CarbonImmutable::parse('2031-03-31', $helsinki),
+            CarbonImmutable::parse('2031-03-31 12:00', $helsinki),
+            CarbonImmutable::parse('2031-03-31', $helsinki)->addMicroseconds(1),
+            CarbonImmutable::parse('2031-03-31', 'UTC'),
+            // The repeated 03:30 of the autumn DST night: same wall time, two instants.
+            CarbonImmutable::parse('2026-10-25 00:30', 'UTC')->setTimezone($helsinki),
+            CarbonImmutable::parse('2026-10-25 01:30', 'UTC')->setTimezone($helsinki),
+        ];
+        $builder = new PhaseTimelineBuilder;
+
+        // Interleave and revisit, so a key that drops any part of the start returns another start's months.
+        foreach ([...$starts, ...array_reverse($starts)] as $start) {
+            $expected = array_map(static fn (int $month) => $start->addMonthsNoOverflow($month), range(0, 12));
+            $this->assertEquals($expected, $builder->anniversaries($start), (string) $start->toIso8601ZuluString('microsecond'));
+        }
+    }
+
+    public function test_window_calendar_cache_stays_bounded(): void
+    {
+        $builder = new PhaseTimelineBuilder;
+        $first = CountingTimelineDate::parse('2033-01-01', 'Europe/Helsinki');
+        CountingTimelineDate::$anniversaryCalls = 0;
+        $builder->anniversaries($first);
+        $coldCalls = CountingTimelineDate::$anniversaryCalls;
+
+        // 64 more distinct starts cannot fit beside the first in a 64-entry cache.
+        for ($day = 1; $day <= 64; $day++) {
+            $builder->anniversaries(CarbonImmutable::parse('2033-01-01', 'Europe/Helsinki')->addDays($day));
+        }
+
+        CountingTimelineDate::$anniversaryCalls = 0;
+        $again = $builder->anniversaries($first);
+        $this->assertSame($coldCalls, CountingTimelineDate::$anniversaryCalls, 'the first start was evicted and recomputed');
+        $this->assertEquals(array_map(static fn (int $month) => $first->addMonthsNoOverflow($month), range(0, 12)), $again);
     }
 
     private function phase(int $start, int $end, bool $known = true): PricingPhase

@@ -2813,8 +2813,9 @@ class CanonicalContractPriceCalculator
 
     private function elapsedMonth(CarbonImmutable $windowStart, CarbonImmutable $point): int
     {
+        $anniversaries = $this->timelineBuilder->anniversaries($windowStart);
         for ($month = 11; $month > 0; $month--) {
-            if ($point->greaterThanOrEqualTo($windowStart->addMonthsNoOverflow($month))) {
+            if ($point->greaterThanOrEqualTo($anniversaries[$month])) {
                 return $month;
             }
         }
