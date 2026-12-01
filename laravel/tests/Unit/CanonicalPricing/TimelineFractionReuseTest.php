@@ -139,7 +139,8 @@ class TimelineFractionReuseTest extends TestCase
 
     public function test_segment_duration_is_calculated_once_not_on_each_fraction_read(): void
     {
-        $start = CountingTimelineDate::parse('2024-03-30', 'Europe/Helsinki');
+        // A time of day takes CalendarDays' Carbon fallback, so the one duration is countable.
+        $start = CountingTimelineDate::parse('2024-03-30 12:00', 'Europe/Helsinki');
         $end = CarbonImmutable::parse('2024-04-01', 'Europe/Helsinki');
         CountingTimelineDate::$dayDiffCalls = 0;
         $segment = new WindowSegment($start, $end, 2, 0, 1.125, 31.0);
@@ -151,15 +152,23 @@ class TimelineFractionReuseTest extends TestCase
         $this->assertSame(1, CountingTimelineDate::$dayDiffCalls);
     }
 
-    public function test_builder_calculates_anniversaries_and_billing_durations_once(): void
+    public function test_builder_calculates_anniversaries_once_per_window_start(): void
     {
-        $start = CountingTimelineDate::parse('2024-01-31', 'Europe/Helsinki');
+        // The window calendar is cached per exact window start; this start is used by no other test.
+        $start = CountingTimelineDate::parse('2031-01-31', 'Europe/Helsinki');
+        $none = new RecurringScheduleData(false, 'none', null, null, null);
         CountingTimelineDate::$anniversaryCalls = 0;
         CountingTimelineDate::$dayDiffCalls = 0;
-        $segments = (new PhaseTimelineBuilder)->build([], new RecurringScheduleData(false, 'none', null, null, null), $start);
+
+        $first = (new PhaseTimelineBuilder)->build([], $none, $start);
         $this->assertSame(13, CountingTimelineDate::$anniversaryCalls);
-        // Twelve billing months plus one duration for each raw and normalized segment.
-        $this->assertSame(12 + 2 * count($segments), CountingTimelineDate::$dayDiffCalls);
+
+        $second = (new PhaseTimelineBuilder)->build([], $none, $start);
+        $this->assertSame(13, CountingTimelineDate::$anniversaryCalls);
+        $this->assertEquals($first, $second);
+
+        // Midnight-aligned billing months and segments use CalendarDays' integer day count.
+        $this->assertSame(0, CountingTimelineDate::$dayDiffCalls);
     }
 
     private function phase(int $start, int $end, bool $known = true): PricingPhase
