@@ -1072,7 +1072,8 @@ class ContractDetail extends Component
             return $this->pricingViewDataCache[$consumption] = $cachedMetric->pricing();
         }
 
-        if (! app(PublicPriceCalculationPolicy::class)->allowsCalculation()) {
+        if (! app(PublicPriceCalculationPolicy::class)->allowsCalculation()
+            && ! $this->calculatesCustomConsumptionOnRead($contract, $consumption)) {
             return $this->pricingViewDataCache[$consumption] = null;
         }
 
@@ -1105,6 +1106,26 @@ class ContractDetail extends Component
         return $this->pricingViewDataCache[$consumption] = ContractPricingViewData::fromLegacyResult(
             $calculator->calculate($priceComponents, $contractData, $usage, $spotPriceDay, $spotPriceNight),
         );
+    }
+
+    /**
+     * Whether a render without action permission may price this one contract at a custom consumption.
+     *
+     * This covers the GET and later Livewire updates of the same page: bill inputs grant no
+     * permission, and a GET-only rule would drop the price as soon as the visitor typed a bill.
+     *
+     * User decision 2026-12-02: listing, company and bill-mode cards deep-link `?kulutus=N`, and a
+     * cache-only GET left the visitor's own consumption without an annual price. Pricing one
+     * contract is cheap; the expensive work the cache policy guards is the market-wide build. So a
+     * GET prices this contract alone at a non-preset consumption, while rank, alternatives and the
+     * counterfactual stay on the cached nearest preset (`rankConsumption()`). Presets stay
+     * cache-only, because a missing preset means a cold or broken generation, and inactive
+     * contracts keep their explicit-action rule.
+     */
+    protected function calculatesCustomConsumptionOnRead(ElectricityContract $contract, int $consumption): bool
+    {
+        return $contract->isActive()
+            && ! app(ContractListCacheService::class)->supportsConsumption($consumption);
     }
 
     /**
@@ -1871,9 +1892,19 @@ class ContractDetail extends Component
             'id' => 'faq-hinta',
             'question' => 'Paljonko '.$this->displayName.' maksaa '.$this->formatKwh($this->consumption).' vuosikulutuksella?',
             'answer' => 'Arviolta '.$this->formatEurosPerMonth($total / 12).' eli '.$this->formatEuro($total)
-                .' vuodessa. Luku on sähköenergian hinta, joka sisältää arvonlisäveron 25,5 % mutta ei sähkön siirtoa. '
+                .' vuodessa. '.($this->pricesExcludeVat()
+                    ? 'Luku on sähköenergian hinta ilman arvonlisäveroa, eikä siihen sisälly sähkön siirtoa. '
+                    : 'Luku on sähköenergian hinta, joka sisältää arvonlisäveron 25,5 % mutta ei sähkön siirtoa. ')
                 .$this->faqCostBasisSentence($pricing, $facts),
         ];
+    }
+
+    /**
+     * Company prices exclude VAT, the same rule as the hero's "ilman ALV:tä" line.
+     */
+    protected function pricesExcludeVat(): bool
+    {
+        return $this->contract?->target_group === 'Company';
     }
 
     protected function faqCostBasisSentence(?ContractPricingViewData $pricing, PricingCategoryFacts $facts): string
@@ -1884,8 +1915,10 @@ class ContractDetail extends Component
         if ($facts->isSpot) {
             if ($pricing?->estimateMethod()?->value === 'forward_curve_spot') {
                 return 'Arvio perustuu seuraavan 12 kuukauden tukkumarkkinan ennakkohintoihin, toteutuneiden päivä- ja '
-                    .'yöhintojen eroon sekä sopimuksen tarkkaan marginaaliin. Hinnat sisältävät arvonlisäveron 25,5 %, '
-                    .'mutta toteutunut vuosihinta voi poiketa arviosta.';
+                    .'yöhintojen eroon sekä sopimuksen tarkkaan marginaaliin. '
+                    .($this->pricesExcludeVat()
+                        ? 'Hinnat ovat ilman arvonlisäveroa, ja toteutunut vuosihinta voi poiketa arviosta.'
+                        : 'Hinnat sisältävät arvonlisäveron 25,5 %, mutta toteutunut vuosihinta voi poiketa arviosta.');
             }
 
             return 'Arvio perustuu viimeisen 12 kuukauden toteutuneeseen pörssikeskihintaan ja sopimuksen marginaaliin, '
@@ -2896,7 +2929,9 @@ class ContractDetail extends Component
         // v21: include the unavailable annual-price notice in prepared view data.
         // v22: the cached ContractCardView gained `bucket` (redesign). An older payload
         // unserializes with that typed property uninitialized and breaks the template.
-        return 'contract-detail:view-data:v22:'.md5(json_encode([
+        // v23: a GET prices a non-preset consumption (2026-12-02). A contract whose minimum
+        // clamps the default 5 000 kWh to a non-preset value cached the unavailable notice.
+        return 'contract-detail:view-data:v23:'.md5(json_encode([
             'contract_id' => $this->contractId,
             'consumption' => $this->consumption,
             'version' => $this->contractPageCacheVersionHash(),

@@ -22,7 +22,9 @@ is the most expensive bug here.
    keep their guards. No secrets in code, logs or Sentry context.
 5. **Cache identity.** A change of price semantics changes the cache key or schema version, so no
    visitor sees a payload built with the old rules. Public GET/HEAD requests never calculate missing
-   market prices.
+   market prices. One exception (user decision 2026-12-02): ContractDetail prices its own active
+   contract at a non-preset consumption on every render, GET and later Livewire updates alike; it
+   is one contract, not a market build.
 6. **UX truth.** Pages say what is known; unavailable, empty and error states are distinct and
    honest. Finnish copy is correct.
 
