@@ -167,6 +167,31 @@ class ContractListCacheService
     }
 
     /**
+     * Cached metrics, or for an explicit action on a non-preset consumption the exact custom set
+     * prepared and stored for the next GET. Listing and company cards deep-link `?kulutus=N` to a
+     * cache-only ContractDetail GET; a request-local calculation left that page without an annual
+     * price. Null when no set exists and none may be prepared (GET, out of domain, full capacity),
+     * so the caller keeps its own request-local fallback.
+     */
+    public function getOrPrepareMetrics(int $consumption): ?ContractMetricSet
+    {
+        $metrics = $this->getCachedMetrics($consumption);
+        if ($metrics !== null
+            || $this->supportsConsumption($consumption)
+            || $consumption < 1
+            || $consumption > self::MAX_COMPARISON_CONSUMPTION
+            || ! app(PublicPriceCalculationPolicy::class)->allowsCalculation()) {
+            return $metrics;
+        }
+
+        try {
+            return $this->prepareComparisonForConsumption($consumption);
+        } catch (ContractPriceCacheUnavailable) {
+            return null;
+        }
+    }
+
+    /**
      * @param  array<string, array<string, mixed>>|null  $current  Availability already read for this batch.
      */
     private function readCachedMetrics(int $consumption, bool $prepareCustom = false, ?array $current = null): ?ContractMetricSet

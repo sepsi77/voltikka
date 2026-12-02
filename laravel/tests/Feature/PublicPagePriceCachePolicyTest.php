@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\CompanyDetail;
 use App\Livewire\ContractDetail;
+use App\Livewire\SahkosopimusIndex;
 use App\Models\ActiveContract;
 use App\Models\Company;
 use App\Models\ElectricityContract;
@@ -384,6 +385,37 @@ class PublicPagePriceCachePolicyTest extends TestCase
         app(ContractListCacheService::class)->prepareComparisonForConsumption(7654);
         $this->forbidCalculation();
         $this->get('/sahkosopimus?consumption=7654')->assertOk()->assertSee($contract->name);
+        $this->get('/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654')->assertOk()
+            ->assertDontSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella');
+        $detail = new ContractDetail;
+        $detail->contractId = $contract->id;
+        $detail->consumption = 7654;
+        $this->assertEqualsWithDelta(459.24, $detail->getCalculatedCostProperty()['total_cost'], 0.000001);
+    }
+
+    public static function deepLinkSources(): array
+    {
+        return [
+            'listing legacy' => [SahkosopimusIndex::class, [], false],
+            'listing canonical' => [SahkosopimusIndex::class, [], true],
+            'company legacy' => [CompanyDetail::class, ['companySlug' => 'test-energia'], false],
+            'company canonical' => [CompanyDetail::class, ['companySlug' => 'test-energia'], true],
+        ];
+    }
+
+    #[DataProvider('deepLinkSources')]
+    public function test_custom_consumption_prepares_the_detail_deep_link(string $source, array $params, bool $canonical): void
+    {
+        // Listing and company cards with a custom consumption link ?kulutus=N. The detail GET is
+        // cache-only, so the explicit action must leave the exact custom set behind.
+        $contract = $this->seedPrices($canonical);
+        Livewire::test($source, $params)
+            ->set('directConsumption', 7654)
+            ->assertSet('consumption', 7654)
+            ->assertSee('kulutus=7654', false);
+
+        app()->forgetScopedInstances();
+        $this->forbidCalculation($canonical);
         $this->get('/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654')->assertOk()
             ->assertDontSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella');
         $detail = new ContractDetail;

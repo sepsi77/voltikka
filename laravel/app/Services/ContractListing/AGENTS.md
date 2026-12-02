@@ -11,6 +11,7 @@
 - Match the same quarterly fragments in memory for historical statistics.
 - Apply interactive energy-source filters and the normal-mode consumption range.
 - Attach shared annual metrics from `ContractPricing\ContractMetricSet` for every listing, including local cards. Direct calculation requires `PublicPriceCalculationPolicy` permission from an explicit action or a non-HTTP producer context.
+- `enrichAndSortAnnual()` reads metrics through `ContractListCacheService::getOrPrepareMetrics()`. For an explicit action on a non-preset consumption without a cached set, that prepares and stores the exact custom set (30-minute handoff TTL). Listing cards deep-link `?kulutus=N`, and the cache-only ContractDetail GET reads that set; before 2026-12-02 the listing calculated locally and the detail page showed no annual price. Full custom capacity falls back to the request-local calculation.
 - Exclude canonical outcomes that are not listable and sort annual totals.
 - Load only visible contract cards with their required relations.
 - In legacy mode, load only the latest normalized price components.

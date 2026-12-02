@@ -195,7 +195,7 @@ class CompanyDetail extends Component
         $canonicalPricing = app(CanonicalContractPricingService::class);
         $useCanonical = $canonicalPricing->enabled();
 
-        $metrics = app(ContractListCacheService::class)->getCachedMetrics($this->consumption);
+        $metrics = app(ContractListCacheService::class)->getOrPrepareMetrics($this->consumption);
         $allowCalculation = app(PublicPriceCalculationPolicy::class)->allowsCalculation();
 
         $spotPriceAvg = $allowCalculation && ! $useCanonical ? SpotPriceAverage::latestRolling365Days() : null;
