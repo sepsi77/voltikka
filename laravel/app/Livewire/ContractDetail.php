@@ -2914,7 +2914,9 @@ class ContractDetail extends Component
         // v21: include the unavailable annual-price notice in prepared view data.
         // v22: the cached ContractCardView gained `bucket` (redesign). An older payload
         // unserializes with that typed property uninitialized and breaks the template.
-        return 'contract-detail:view-data:v22:'.md5(json_encode([
+        // v23: a GET prices a non-preset consumption (2026-12-02). A contract whose minimum
+        // clamps the default 5 000 kWh to a non-preset value cached the unavailable notice.
+        return 'contract-detail:view-data:v23:'.md5(json_encode([
             'contract_id' => $this->contractId,
             'consumption' => $this->consumption,
             'version' => $this->contractPageCacheVersionHash(),
