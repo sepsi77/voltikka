@@ -15,6 +15,7 @@ use App\Services\ContractCard\PricingCategoryResolver;
 use App\Services\ContractListCacheService;
 use App\Services\ContractPriceCalculator;
 use App\Services\ContractPricing\CanonicalContractMetric;
+use App\Services\ContractPricing\ContractMetricSet;
 use App\Services\ContractPricing\ContractPricingViewData;
 use App\Services\DTO\EnergyUsage;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -203,7 +204,7 @@ class ContractListingPipeline
         int $consumption,
         bool $loadLegacyCardPrices = false,
     ): Collection {
-        $cached = $this->applyCachedMetrics($contracts, $consumption);
+        $cached = $this->applyCachedMetrics($contracts, $this->cache->getOrPrepareMetrics($consumption));
 
         if ($cached !== null) {
             if ($loadLegacyCardPrices && ! $this->canonicalPricing->enabled()) {
@@ -372,10 +373,8 @@ class ContractListingPipeline
         );
     }
 
-    private function applyCachedMetrics(Collection $contracts, int $consumption): ?Collection
+    private function applyCachedMetrics(Collection $contracts, ?ContractMetricSet $cached): ?Collection
     {
-        $cached = $this->cache->getCachedMetrics($consumption);
-
         if ($cached === null) {
             return null;
         }
