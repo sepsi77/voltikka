@@ -188,6 +188,17 @@ class PublicPagePriceCachePolicyTest extends TestCase
         $detail->consumption = 7654;
         $this->assertEqualsWithDelta(459.24, $detail->getCalculatedCostProperty()['total_cost'], 0.000001);
         $this->assertNull(Cache::get($cache->getCacheKey(7654)));
+
+        // A later Livewire update without action permission (a bill input) keeps the price.
+        $this->app->instance('request', Request::create('/livewire/update', 'POST'));
+        $this->assertFalse(app(PublicPriceCalculationPolicy::class)->allowsCalculation());
+        $update = new ContractDetail;
+        $update->contractId = $contract->id;
+        $update->consumption = 7654;
+        $this->assertEqualsWithDelta(459.24, $update->getCalculatedCostProperty()['total_cost'], 0.000001);
+        $this->assertNull(Cache::get($cache->getCacheKey(7654)));
+
+        $this->app->instance('request', Request::create('/sahkosopimus', 'GET'));
         $this->get('/sahkosopimus?consumption=7654')->assertStatus(503);
     }
 

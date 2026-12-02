@@ -1109,7 +1109,10 @@ class ContractDetail extends Component
     }
 
     /**
-     * Whether a plain read may price this one contract at a custom consumption.
+     * Whether a render without action permission may price this one contract at a custom consumption.
+     *
+     * This covers the GET and later Livewire updates of the same page: bill inputs grant no
+     * permission, and a GET-only rule would drop the price as soon as the visitor typed a bill.
      *
      * User decision 2026-12-02: listing, company and bill-mode cards deep-link `?kulutus=N`, and a
      * cache-only GET left the visitor's own consumption without an annual price. Pricing one
@@ -1889,9 +1892,19 @@ class ContractDetail extends Component
             'id' => 'faq-hinta',
             'question' => 'Paljonko '.$this->displayName.' maksaa '.$this->formatKwh($this->consumption).' vuosikulutuksella?',
             'answer' => 'Arviolta '.$this->formatEurosPerMonth($total / 12).' eli '.$this->formatEuro($total)
-                .' vuodessa. Luku on sähköenergian hinta, joka sisältää arvonlisäveron 25,5 % mutta ei sähkön siirtoa. '
+                .' vuodessa. '.($this->pricesExcludeVat()
+                    ? 'Luku on sähköenergian hinta ilman arvonlisäveroa, eikä siihen sisälly sähkön siirtoa. '
+                    : 'Luku on sähköenergian hinta, joka sisältää arvonlisäveron 25,5 % mutta ei sähkön siirtoa. ')
                 .$this->faqCostBasisSentence($pricing, $facts),
         ];
+    }
+
+    /**
+     * Company prices exclude VAT, the same rule as the hero's "ilman ALV:tä" line.
+     */
+    protected function pricesExcludeVat(): bool
+    {
+        return $this->contract?->target_group === 'Company';
     }
 
     protected function faqCostBasisSentence(?ContractPricingViewData $pricing, PricingCategoryFacts $facts): string
@@ -1902,8 +1915,10 @@ class ContractDetail extends Component
         if ($facts->isSpot) {
             if ($pricing?->estimateMethod()?->value === 'forward_curve_spot') {
                 return 'Arvio perustuu seuraavan 12 kuukauden tukkumarkkinan ennakkohintoihin, toteutuneiden päivä- ja '
-                    .'yöhintojen eroon sekä sopimuksen tarkkaan marginaaliin. Hinnat sisältävät arvonlisäveron 25,5 %, '
-                    .'mutta toteutunut vuosihinta voi poiketa arviosta.';
+                    .'yöhintojen eroon sekä sopimuksen tarkkaan marginaaliin. '
+                    .($this->pricesExcludeVat()
+                        ? 'Hinnat ovat ilman arvonlisäveroa, ja toteutunut vuosihinta voi poiketa arviosta.'
+                        : 'Hinnat sisältävät arvonlisäveron 25,5 %, mutta toteutunut vuosihinta voi poiketa arviosta.');
             }
 
             return 'Arvio perustuu viimeisen 12 kuukauden toteutuneeseen pörssikeskihintaan ja sopimuksen marginaaliin, '

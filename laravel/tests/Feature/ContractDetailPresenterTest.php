@@ -99,6 +99,21 @@ class ContractDetailPresenterTest extends TestCase
             ->assertDontSee('0,00 €/kk');
     }
 
+    public function test_cost_faq_states_the_vat_basis_of_the_target_group(): void
+    {
+        $household = $this->contract('faq-vat-household');
+        $company = $this->contract('faq-vat-company', ['target_group' => 'Company']);
+        $this->warmPrices();
+
+        $answer = fn (ElectricityContract $contract): string => collect(
+            Livewire::test(ContractDetail::class, ['contractId' => $contract->id])->instance()->faqItems
+        )->firstWhere('id', 'faq-hinta')['answer'];
+
+        $this->assertStringContainsString('sisältää arvonlisäveron 25,5 %', $answer($household));
+        $this->assertStringContainsString('ilman arvonlisäveroa', $answer($company));
+        $this->assertStringNotContainsString('25,5 %', $answer($company));
+    }
+
     public static function rankCalculationDates(): array
     {
         return [
