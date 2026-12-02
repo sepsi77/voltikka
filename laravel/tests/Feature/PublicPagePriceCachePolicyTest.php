@@ -125,17 +125,11 @@ class PublicPagePriceCachePolicyTest extends TestCase
         foreach ([2000, 5000, 10000, 18000] as $consumption) {
             $this->assertEqualsWithDelta($consumption * 0.06, $detail->price($consumption), 0.000001);
         }
-        $this->assertNull($detail->price(7654));
         if ($canonical) {
             $this->assertNotNull($detail->getPricingIntegrityProperty());
             $this->assertNotNull($detail->getPricingComparabilityProperty());
         }
         $this->get('/sahkosopimus/sopimus/'.$contract->id)->assertOk();
-        $this->get('/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654')->assertOk()
-            ->assertSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella')
-            ->assertSeeHtml('wire:model.live.blur="directConsumption"')
-            ->assertDontSeeHtml('data-analytics-placement="sticky"')
-            ->assertDontSee('0,00 €/kk');
         $this->get('/sahkosopimus/sahkoyhtiot/test-energia')->assertOk();
         $this->get('/sahkosopimus/sahkoyhtiot/test-energia?consumption=7654')->assertOk()
             ->assertSee('Vuosihinnat eivät ole vielä saatavilla tällä kulutuksella');
@@ -169,6 +163,31 @@ class PublicPagePriceCachePolicyTest extends TestCase
         $this->assertSame([$contract->id], $local['local_companies']->pluck('id')->all());
         $this->expectException(ContractPriceCacheUnavailable::class);
         app(ContractListingPipeline::class)->enrichAndSortAnnual(new Collection([$contract]), 7654, true);
+    }
+
+    #[DataProvider('pricingModes')]
+    public function test_get_detail_prices_its_own_custom_consumption_without_a_market_build(bool $canonical): void
+    {
+        // User decision 2026-12-02: a plain detail GET prices this one contract at a custom
+        // ?kulutus=N. The market-wide set stays unbuilt and the listing GET stays cache-only.
+        $contract = $this->seedPrices($canonical);
+        $cache = app(ContractListCacheService::class);
+
+        foreach (['GET', 'HEAD'] as $method) {
+            $this->call($method, '/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654')->assertOk();
+        }
+        $this->get('/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654')
+            ->assertDontSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella')
+            ->assertSeeHtml('data-analytics-placement="sticky"');
+        $this->assertNull(Cache::get($cache->getCacheKey(7654)));
+
+        $this->app->instance('request', Request::create('/public', 'GET'));
+        $detail = new ContractDetail;
+        $detail->contractId = $contract->id;
+        $detail->consumption = 7654;
+        $this->assertEqualsWithDelta(459.24, $detail->getCalculatedCostProperty()['total_cost'], 0.000001);
+        $this->assertNull(Cache::get($cache->getCacheKey(7654)));
+        $this->get('/sahkosopimus?consumption=7654')->assertStatus(503);
     }
 
     #[DataProvider('pricingModes')]
@@ -210,7 +229,6 @@ class PublicPagePriceCachePolicyTest extends TestCase
                 '/sahkosopimus/sopimus/'.$contract->id.'?kulutus=5000',
                 '/sahkosopimus/sopimus/'.$contract->id.'?kulutus=10000',
                 '/sahkosopimus/sopimus/'.$contract->id.'?kulutus=18000',
-                '/sahkosopimus/sopimus/'.$contract->id.'?kulutus=7654',
                 '/sahkosopimus/sopimus/'.$missing->id,
                 '/sahkosopimus/sopimus/'.$historical->id,
                 '/sahkosopimus/sahkoyhtiot/test-energia',

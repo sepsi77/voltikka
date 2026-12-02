@@ -1072,7 +1072,8 @@ class ContractDetail extends Component
             return $this->pricingViewDataCache[$consumption] = $cachedMetric->pricing();
         }
 
-        if (! app(PublicPriceCalculationPolicy::class)->allowsCalculation()) {
+        if (! app(PublicPriceCalculationPolicy::class)->allowsCalculation()
+            && ! $this->calculatesCustomConsumptionOnRead($contract, $consumption)) {
             return $this->pricingViewDataCache[$consumption] = null;
         }
 
@@ -1105,6 +1106,23 @@ class ContractDetail extends Component
         return $this->pricingViewDataCache[$consumption] = ContractPricingViewData::fromLegacyResult(
             $calculator->calculate($priceComponents, $contractData, $usage, $spotPriceDay, $spotPriceNight),
         );
+    }
+
+    /**
+     * Whether a plain read may price this one contract at a custom consumption.
+     *
+     * User decision 2026-12-02: listing, company and bill-mode cards deep-link `?kulutus=N`, and a
+     * cache-only GET left the visitor's own consumption without an annual price. Pricing one
+     * contract is cheap; the expensive work the cache policy guards is the market-wide build. So a
+     * GET prices this contract alone at a non-preset consumption, while rank, alternatives and the
+     * counterfactual stay on the cached nearest preset (`rankConsumption()`). Presets stay
+     * cache-only, because a missing preset means a cold or broken generation, and inactive
+     * contracts keep their explicit-action rule.
+     */
+    protected function calculatesCustomConsumptionOnRead(ElectricityContract $contract, int $consumption): bool
+    {
+        return $contract->isActive()
+            && ! app(ContractListCacheService::class)->supportsConsumption($consumption);
     }
 
     /**

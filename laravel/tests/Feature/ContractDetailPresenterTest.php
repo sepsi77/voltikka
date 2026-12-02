@@ -90,9 +90,12 @@ class ContractDetailPresenterTest extends TestCase
             ->assertOk()
             ->assertSee('Sijoitus laskettu 25.7.2026.')
             ->assertDontSee('Sijoitus laskettu 26.7.2026.');
+        // A custom consumption prices this contract on GET; the rank keeps the retained
+        // nearest-preset date (user decision 2026-12-02).
         $this->get('/sahkosopimus/sopimus/'.$contract->id.'?kulutus=11000')
             ->assertOk()
-            ->assertSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella')
+            ->assertDontSee('Vuosihinta ei ole vielä saatavilla tällä kulutuksella')
+            ->assertSee('Sijoitus laskettu 25.7.2026.')
             ->assertDontSee('0,00 €/kk');
     }
 
