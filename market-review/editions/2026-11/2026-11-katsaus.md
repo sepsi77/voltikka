@@ -5,7 +5,9 @@
 sopimukset 1.12.2026. ⟦TARKISTA⟧ = tarkista ennen julkaisua.*
 
 ⟦TARKISTA⟧ ennen julkaisua: (1) jos julkaisu on 7.12. tai myöhemmin: palasiko Olkiluoto 3 verkkoon
-7.12. (talven syy 3, Tapahtumat; TVO:n viimeisin ilmoitus 28.11. sanoo 7.12.); (2) joulukuun alun
+7.12. (talven syy 3, Tapahtumat; TVO:n viimeisin ilmoitus 28.11. sanoo 7.12.). Tarkistus: Fingridin
+aineisto 188 (ydinvoima, 3 min) on ilman OL3:a noin 2 600 MW ja OL3:n kanssa noin 4 200 MW;
+ENTSO-E A73 näyttää yksikön tuotannon noin viiden päivän viiveellä; (2) joulukuun alun
 keskihinta (1.–5.12. 5,4 c/kWh) päivitetään julkaisupäivään; (3) julkaisupäivä sivulle, CSV:hen ja
 configiin. Tarkistettu 5.12.: nimetyt sopimukset (Herrfors Spot+, Korpela Kesto Kiinteä 24 kk,
 Cheap 36 kk, Fortum Kesto) ovat myynnissä samoin ehdoin kuin 1.12., eikä halvempaa
