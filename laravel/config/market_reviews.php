@@ -18,6 +18,18 @@ return [
     'show_drafts' => (bool) env('MARKET_REVIEW_SHOW_DRAFTS', env('APP_ENV') === 'local'),
 
     'editions' => [
+        '2026-11' => [
+            'label' => 'Marraskuu 2026',
+            'title' => 'Marraskuu kallistui, kalleimmat kuukaudet ovat edessä',
+            'lead' => 'Pörssisähkö maksoi marraskuussa keskimäärin 10,33 c/kWh, yli kaksi kertaa lokakuun verran. Kalleimmat kuukaudet ovat vielä edessä: tammi- ja helmikuun futuurit ovat 15,8 ja 16,3 c/kWh. Katso, mitä se tarkoittaa sinun sähkölaskullesi.',
+            'description' => 'Pörssisähkö maksoi marraskuussa 10,33 c/kWh, ja tammi–helmikuu on vielä edessä. Katso, paljonko sähkö maksaa talvella ja kannattaako pörssisähkö vai kiinteä hinta.',
+            // One line for the home page row ("Uusin sähkömarkkinakatsaus").
+            'teaser' => 'Miksi sähkö kallistui marraskuussa, ja kannattaako nyt pörssisähkö vai kiinteä hinta.',
+            'published_on' => '2026-12-08',
+            'next_on' => '2027-01-08',
+            // Draft until Seppo approves the text; published_on and next_on are placeholders.
+            'draft' => true,
+        ],
         '2026-10' => [
             'label' => 'Lokakuu 2026',
             'title' => 'Halpa lokakuu, kallis talvi',

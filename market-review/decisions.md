@@ -535,3 +535,27 @@ Replaces the shape decision above where they conflict ("Review shape", same date
   "Maksatko sähköstäsi liikaa?" row: video thumbnail with the length, kicker "Uusin
   sähkömarkkinakatsaus · <kuukausi>", the review title, the edition's `teaser` line, "Lue
   katsaus →" and "Katso video". It follows the latest published review automatically.
+
+## 2026-12-05 – November 2026 edition (draft)
+
+- Inputs: production sync 2026-12-05; edition date 1.12. (contracts on sale with exact terms of
+  1.12., 258 of 276), futures trade date 30.11., past month November (254 of 284 with exact day-1
+  terms). Datahub November is preliminary and ends 30.11. 01:00 local; the missing 22 hours repeat
+  the hour 24 h earlier. ERA5 ends 28.11.
+- Electricity tax 2027: Elenia's 2027 price list uses class I 2.325 c/kWh VAT 0 for
+  1.1.–30.4.2027, so the "2027 unchanged" assumption stands.
+- Monthly change rule applied in the tools: contract and index changes run 31.10.–30.11. The old
+  `compute.py` started on the first day with data (1.11.) and gave the index +3.8 % instead of
+  +1.7 %.
+- Index families need a composition check before the text explains them. November: the
+  open-ended family +8.0 % = Fortum Kesto republished 7.11. at +5 c/kWh (14.99 → 19.99) plus
+  three cheaper contracts leaving the family (Imatra Huoleton, Vattenfall Kesto reclassified to
+  market reset 24.11., Äänekoski 11.9 c); the market-reset family −3.0 % is composition (Helen
+  Markkinahintasähkö ended 31.10.). The text names Fortum's change and calls the rest composition.
+- Result change from October: for houses the cheapest 24 kk fixed (Korpela Kesto Kiinteä 24 kk,
+  national, no promotion) is now cheaper than the cheapest spot in year 1 (BE02 about 1,440 vs
+  1,540 € incl. tax), but over 24 months spot stays about 70 € cheaper (BE02) and 75 € (BE03).
+  The advice is unchanged; the text gives the year-1 and year-2 figures.
+- Olkiluoto 3 returned from maintenance 17.11. (October said 11.11.); a valve fault limited it
+  from 25.11. and took it off the grid 28.11. until 7.12. (ENTSO-E A80, latest revision 28.11.).
+  The review states the October forecast miss in one sentence.

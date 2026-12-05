@@ -113,8 +113,11 @@ def main():
                 "fixed_eur": round(sum(b["fixed_eur"] for b in bill.values())),
             }
 
-        # Coming winter (Nov-Mar) vs the rest of the 12 months, per analog and the mean.
-        winter = lambda m: m[5:] in ("11", "12", "01", "02", "03")
+        # Coming winter (Nov-Mar months before the first April of the window) vs the rest of the
+        # 12 months, per analog and the mean. A window that starts in December ends in November of
+        # the next winter, which belongs to the rest.
+        first_april = next(m for m in months if m[5:] == "04")
+        winter = lambda m: m < first_april and m[5:] in ("11", "12", "01", "02", "03")
         seasons = {}
         for part, test in (("winter", winter), ("rest", lambda m: not winter(m))):
             vals = {b: {k: sum(v[k] for m, v in bill.items() if test(m)) for k in ("spot_eur", "fixed_eur", "kwh")} for b, bill in per_analog.items()}
@@ -195,30 +198,41 @@ def main():
         return row
     trade = arg("--trade-date", "2026-10-30")
     after = (datetime.strptime(trade, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
-    # Quarterly: the current Q4 price was set from the Q4 quarter (= day-weighted month average)
-    # on the last trade date before 1.10.
-    q4 = [(settle("FNBM", m, "2026-10-01"), d) for m, d in (("202610", 31), ("202611", 30), ("202612", 31))]
-    q4_ref = sum(r[1] * d for r, d in q4) / 92
-    q1_now = settle("FNBQ", "202701", after)
-    q_delta = (q1_now[1] - q4_ref) / 10 * vat
+    # Quarterly: the current quarter's price was set from that quarter (= day-weighted month
+    # average) on the last trade date before the quarter started. Monthly: the current month's
+    # price was set from its month future before the month started. Both from the month of --date.
+    dy, dm = int(day[:4]), int(day[5:7])
+    qs = (dm - 1) // 3 * 3 + 1
+    q_months = [(dy, qs + i) for i in range(3)]
+    days_in = lambda y, m: (datetime(y + (m == 12), m % 12 + 1, 1) - datetime(y, m, 1)).days
+    q_start = f"{dy}-{qs:02d}-01"
+    q_cur = [(settle("FNBM", f"{y}{m:02d}", q_start), days_in(y, m)) for y, m in q_months]
+    q_ref = sum(r[1] * d for r, d in q_cur) / sum(d for _, d in q_cur)
+    ny, nq = (dy + 1, 1) if qs == 10 else (dy, qs + 3)
+    q_next = settle("FNBQ", f"{ny}{nq:02d}", after)
+    q_delta = (q_next[1] - q_ref) / 10 * vat
     q_now, q_n = stat(db, day, "quarterly", "energy_price")
-    nov_ref = settle("FNBM", "202611", "2026-11-01")
+    m_ref = settle("FNBM", f"{dy}{dm:02d}", f"{dy}-{dm:02d}-01")
     m_delta = {}
-    for mat in ("202612", "202701", "202702", "202703"):
-        r = settle("FNBM", mat, after)
-        m_delta[f"{mat[:4]}-{mat[4:]}"] = round((r[1] - nov_ref[1]) / 10 * vat, 2)
-    resets = {"beta": 1.0, "trade_date": q1_now[0],
-              "quarterly": {"median_now_c_kwh": round(q_now, 2), "offers": q_n, "q4_reference_eur_mwh": round(q4_ref, 2),
-                            "q1_future_eur_mwh": q1_now[1], "change_c_kwh": round(q_delta, 2), "q1_estimate_c_kwh": round(q_now + q_delta, 2)},
-              "monthly_change_from_november_c_kwh": m_delta, "groups": {}}
+    for y, m in [(ny, nq + i) for i in range(3)]:
+        r = settle("FNBM", f"{y}{m:02d}", after)
+        if r:
+            m_delta[f"{y}-{m:02d}"] = round((r[1] - m_ref[1]) / 10 * vat, 2)
+    resets = {"beta": 1.0, "trade_date": q_next[0],
+              "quarterly": {"median_now_c_kwh": round(q_now, 2), "offers": q_n, "current_quarter_reference_eur_mwh": round(q_ref, 2),
+                            "next_quarter": f"{ny}-{nq:02d}", "next_quarter_future_eur_mwh": q_next[1], "change_c_kwh": round(q_delta, 2),
+                            "next_quarter_estimate_c_kwh": round(q_now + q_delta, 2)},
+              "monthly_reference": {"month": f"{dy}-{dm:02d}", "trade_date": m_ref[0], "eur_mwh": m_ref[1]},
+              "monthly_change_from_current_month_c_kwh": m_delta, "groups": {}}
+    # Extra cost in the next quarter (the months after the coming reset), per home type.
+    next_q = [f"{ny}-{nq + i:02d}" for i in range(3)]
     for g in ("BE01", "BE03", "BE02"):
-        q1 = [m for m in months if m[5:] in ("01", "02", "03")]
-        kwh = {m: out["groups"][g]["monthly"][m]["kwh_mean"] if m in out["groups"][g]["monthly"] else None for m in q1}
+        kwh = {m: out["groups"][g]["monthly"][m]["kwh_mean"] if m in out["groups"][g]["monthly"] else None for m in next_q}
         kwh = {m: v if v is not None else round(st.mean(sum(w for ts, w in a["groups"][g].items() if month_key(ts) == m) for a in analogs.values())) for m, v in kwh.items()}
         resets["groups"][g] = {
-            "q1_kwh": sum(kwh.values()),
-            "quarterly_q1_extra_eur": round(sum(kwh.values()) * q_delta / 100),
-            "monthly_q1_extra_eur": round(sum(kwh[m] * m_delta[m] for m in q1) / 100),
+            "next_quarter_kwh": sum(kwh.values()),
+            "quarterly_extra_eur": round(sum(kwh.values()) * q_delta / 100),
+            "monthly_extra_eur": round(sum(kwh[m] * m_delta[m] for m in next_q if m in m_delta) / 100),
         }
     out["reset_estimate"] = resets
 

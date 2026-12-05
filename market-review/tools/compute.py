@@ -113,18 +113,24 @@ def stat(db, day, segment, metric):
 
 
 def contract_metrics(db, first_day, last_day):
-    # A day can lack statistics (2026-10-01 has none), so use the first/last day of the month with data.
-    first_day, last_day = db.execute(
-        "select min(stat_date), max(stat_date) from contract_price_daily_statistics "
-        "where pricing_basis='canonical_calculation' and stat_date between ? and ?", (first_day, last_day)).fetchone()
+    # A monthly change runs from the last day of the previous month to the last day of the month
+    # (decisions.md 2026-11-06), so it includes the resets on day 1. A day can lack statistics
+    # (2026-10-01 has none), so use the latest day with data on or before each end.
+    latest = lambda day: db.execute(
+        "select max(stat_date) from contract_price_daily_statistics "
+        "where pricing_basis='canonical_calculation' and stat_date <= ?", (day,)).fetchone()[0]
+    first_day = latest((date.fromisoformat(first_day) - timedelta(days=1)).isoformat())
+    last_day = latest(last_day)
     out = {"start_date": first_day, "end_date": last_day}
     for seg in ["fixed_term_6", "fixed_term_12", "fixed_term_24", "open_ended", "quarterly", "market_reset", "spot"]:
         for metric in ["energy_price", "monthly_fee"] + (["spot_margin"] if seg == "spot" else []):
             a, b = stat(db, first_day, seg, metric), stat(db, last_day, seg, metric)
             out[f"{seg}.{metric}"] = {"start": a, "end": b, "change": change(b["value"], a["value"]) if a and b else None}
-    a = stat(db, first_day, "seller_set_overall", "seller_set_energy_price_index_v1")
-    b = stat(db, last_day, "seller_set_overall", "seller_set_energy_price_index_v1")
-    out["seller_set_index"] = {"start": a, "end": b, "change": change(b["value"], a["value"])}
+    for seg in ["seller_set_overall", "seller_set_fixed_term", "seller_set_open_ended", "seller_set_market_reset"]:
+        a = stat(db, first_day, seg, "seller_set_energy_price_index_v1")
+        b = stat(db, last_day, seg, "seller_set_energy_price_index_v1")
+        key = "seller_set_index" if seg == "seller_set_overall" else f"seller_set_index.{seg[11:]}"
+        out[key] = {"start": a, "end": b, "change": change(b["value"], a["value"]) if a and b else None}
     series = {}
     for seg in ["fixed_term_6", "fixed_term_12", "fixed_term_24"]:
         rows = db.execute(

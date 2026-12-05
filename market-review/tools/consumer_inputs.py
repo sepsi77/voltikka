@@ -76,9 +76,16 @@ def main():
     for g in GROUPS:
         w = {int(h.timestamp()): cons[g].get(utc_text(h)) for h in hours}
         missing = [k for k, v in w.items() if v is None]
+        # Preliminary Datahub can end before the month does (November 2026: last hour 30.11.
+        # 01:00 local). The engine needs every hour, so a missing hour takes the value of the same
+        # hour 24 h earlier; the count is kept in "filled_hours".
+        filled = 0
+        for k in sorted(missing):
+            if w.get(k - 86400) is not None:
+                w[k], filled = w[k - 86400], filled + 1
         result["past"][g] = {
             "month": f"{py}-{pm:02d}", "start": f"{py}-{pm:02d}-01", "end": (datetime(py + (pm == 12), pm % 12 + 1, 1) - timedelta(days=1)).strftime("%Y-%m-%d"),
-            "kwh": round(sum(v for v in w.values() if v is not None), 3), "missing_hours": len(missing),
+            "kwh": round(sum(v for v in w.values() if v is not None), 3), "missing_hours": len(missing), "filled_hours": filled,
             "weights": {str(k): v for k, v in w.items() if v is not None},
         }
 

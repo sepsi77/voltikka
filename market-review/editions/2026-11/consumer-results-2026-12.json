@@ -1,0 +1,826 @@
+{
+ "tax_c_kwh_incl_vat": 2.918,
+ "groups": {
+  "BE01": {
+   "label": "kerrostaloasunto",
+   "past": {
+    "n": 215,
+    "kwh": 191.6,
+    "tax_eur": 5.59,
+    "overall": [
+     {
+      "contract_id": "j8cne8-kokkolan-energia-oy-tyyni",
+      "company": "Kokkolan Energia Oy",
+      "name": "Tyyni",
+      "bucket": "market_reset",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "FixedPrice",
+      "normal": 23.41,
+      "actual": 23.41
+     },
+     {
+      "contract_id": "xlclt2-sahkotytot-oy-porssisahko-tarjous-ilmainen-perusmaksu-ensimmaiset-3kk",
+      "company": "Sähkötytöt Oy",
+      "name": "Pörssisähkö (Tarjous: ilmainen perusmaksu ensimmäiset 3kk!)",
+      "bucket": "spot",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "Spot",
+      "normal": 23.64,
+      "actual": 21.69
+     },
+     {
+      "contract_id": "ilytue-nordic-green-energy-porssisahko",
+      "company": "Nordic Green Energy",
+      "name": "Pörssisähkö",
+      "bucket": "spot",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "Spot",
+      "normal": 23.8,
+      "actual": 23.8
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 53,
+      "best": {
+       "contract_id": "xlclt2-sahkotytot-oy-porssisahko-tarjous-ilmainen-perusmaksu-ensimmaiset-3kk",
+       "company": "Sähkötytöt Oy",
+       "name": "Pörssisähkö (Tarjous: ilmainen perusmaksu ensimmäiset 3kk!)",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 23.64,
+       "actual": 21.69
+      },
+      "median": 26.61,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 87,
+      "best": {
+       "contract_id": "hpqxsx-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kesto Kiinteä 24 kk",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "FixedPrice",
+       "normal": 24.33,
+       "actual": 24.33
+      },
+      "median": 27.53,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 30,
+      "best": {
+       "contract_id": "yzrni3-aanekosken-energia-oy-yleissahko",
+       "company": "Äänekosken Energia Oy",
+       "name": "Yleissähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 25.74,
+       "actual": 25.74
+      },
+      "median": 32.68,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 13,
+      "best": {
+       "contract_id": "j8cne8-kokkolan-energia-oy-tyyni",
+       "company": "Kokkolan Energia Oy",
+       "name": "Tyyni",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 23.41,
+       "actual": 23.41
+      },
+      "median": 28.85,
+      "in_overall": true
+     },
+     "consumption_effect": {
+      "n": 32,
+      "best": {
+       "contract_id": "bewn6x-koillis-satakunnan-sahko-oy-joustowirta-24-kk",
+       "company": "Koillis-Satakunnan Sähkö Oy",
+       "name": "JoustoWirta 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 23.02,
+       "actual": 23.02
+      },
+      "median": 26.45,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": [
+     "Hehku Energia Oy – Hehku Flex Pörssisähkö - Tarjous! Perusmaksu 0€ ensimmäiset 12KK!",
+     "Aalto energia Oyj – Luotsi pörssisähkö (Tarjous! Perusmaksu 0€ ensimmäiset 12KK!)",
+     "Parikkalan Valo Oy – Kesto Valo kanta-asiakas (yritys)"
+    ]
+   },
+   "forward": {
+    "n": 198,
+    "kwh": 2148.866666666667,
+    "tax_eur": 62.7,
+    "overall": [
+     {
+      "contract_id": "v5lqzx-herrfors-oy-ab-spot",
+      "company": "Herrfors Oy Ab",
+      "name": "Spot+",
+      "bucket": "spot",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "Spot",
+      "normal": 253.31,
+      "actual": 253.31
+     },
+     {
+      "contract_id": "s86fyc-kokkolan-energia-oy-surffari",
+      "company": "Kokkolan Energia Oy",
+      "name": "Surffari",
+      "bucket": "spot",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "Spot",
+      "normal": 254.46,
+      "actual": 254.46
+     },
+     {
+      "contract_id": "qylep7-herrfors-oy-ab-spot-sahko-100-uusiutuva-sahko",
+      "company": "Herrfors Oy Ab",
+      "name": "Spot-sähkö 100% uusiutuva sähkö",
+      "bucket": "spot",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "Spot",
+      "normal": 258.41,
+      "actual": 258.41
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 54,
+      "best": {
+       "contract_id": "v5lqzx-herrfors-oy-ab-spot",
+       "company": "Herrfors Oy Ab",
+       "name": "Spot+",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 253.31,
+       "actual": 253.31
+      },
+      "median": 280.88,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 73,
+      "best": {
+       "contract_id": "lzub3a-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kesto Kiinteä 24 kk",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "FixedPrice",
+       "normal": 266.42,
+       "actual": 266.42
+      },
+      "median": 313.91,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 23,
+      "best": {
+       "contract_id": "lazesb-keuruun-sahko-oy-kausisahko",
+       "company": "Keuruun Sähkö Oy",
+       "name": "Kausisähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 303.17,
+       "actual": 303.17
+      },
+      "median": 414.55,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 17,
+      "best": {
+       "contract_id": "rdwlmp-korpelan-energia-oy-korpela-kvartaali",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kvartaali",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Hybrid",
+       "normal": 301.87,
+       "actual": 301.87
+      },
+      "median": 355.34,
+      "in_overall": false
+     },
+     "consumption_effect": {
+      "n": 31,
+      "best": {
+       "contract_id": "xrl1w5-korpelan-energia-oy-korpela-kesto-24-kk",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kesto 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 259.97,
+       "actual": 259.97
+      },
+      "median": 292.2,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": [
+     "Aalto energia Oyj – Luotsi pörssisähkö (Tarjous! Perusmaksu 0€ ensimmäiset 12KK!)",
+     "Vihreä Älyenergia Oy – Opiskelijan Verraton - Pörssisähkö",
+     "Vihreä Älyenergia Oy – Vire Tuuli – Opiskelija"
+    ],
+    "kwh_by_scenario": {
+     "forward_analog_3": 2220.6,
+     "forward_analog_2": 2091.3,
+     "forward_analog_1": 2134.7
+    },
+    "certainty": {
+     "forward_analog_3": {
+      "median_spot": 296.0,
+      "median_fixed_term": 322.0,
+      "fixed_minus_spot": 27.0
+     },
+     "forward_analog_2": {
+      "median_spot": 270.0,
+      "median_fixed_term": 307.0,
+      "fixed_minus_spot": 37.0
+     },
+     "forward_analog_1": {
+      "median_spot": 277.0,
+      "median_fixed_term": 312.0,
+      "fixed_minus_spot": 35.0
+     }
+    }
+   }
+  },
+  "BE03": {
+   "label": "pientalo, ei sähkölämmitystä",
+   "past": {
+    "n": 208,
+    "kwh": 647.8,
+    "tax_eur": 18.9,
+    "overall": [
+     {
+      "contract_id": "dju08j-aalto-energia-oyj-huoleton",
+      "company": "Aalto energia Oyj",
+      "name": "Huoleton",
+      "bucket": "market_reset",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "FixedPrice",
+      "normal": 67.43,
+      "actual": 61.48
+     },
+     {
+      "contract_id": "zzcnce-cheap-energy-finland-oy-cheap-maaraaikainen-36-kk-0-kuukausimaksu-ensimmaiset-3-kk",
+      "company": "Cheap Energy Finland Oy",
+      "name": "Cheap Määräaikainen 36 kk - 0€ KUUKAUSIMAKSU ENSIMMÄISET 3 KK!",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Over24",
+      "pricing_model": "FixedPrice",
+      "normal": 71.31,
+      "actual": 66.66
+     },
+     {
+      "contract_id": "hpqxsx-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+      "company": "Korpelan Energia Oy",
+      "name": "Korpela Kesto Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 71.55,
+      "actual": 71.55
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 51,
+      "best": {
+       "contract_id": "xlclt2-sahkotytot-oy-porssisahko-tarjous-ilmainen-perusmaksu-ensimmaiset-3kk",
+       "company": "Sähkötytöt Oy",
+       "name": "Pörssisähkö (Tarjous: ilmainen perusmaksu ensimmäiset 3kk!)",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 74.02,
+       "actual": 72.07
+      },
+      "median": 77.72,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 87,
+      "best": {
+       "contract_id": "zzcnce-cheap-energy-finland-oy-cheap-maaraaikainen-36-kk-0-kuukausimaksu-ensimmaiset-3-kk",
+       "company": "Cheap Energy Finland Oy",
+       "name": "Cheap Määräaikainen 36 kk - 0€ KUUKAUSIMAKSU ENSIMMÄISET 3 KK!",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Over24",
+       "pricing_model": "FixedPrice",
+       "normal": 71.31,
+       "actual": 66.66
+      },
+      "median": 82.28,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 27,
+      "best": {
+       "contract_id": "gywy8t-aanekosken-energia-oy-aikasahko",
+       "company": "Äänekosken Energia Oy",
+       "name": "Aikasähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 77.78,
+       "actual": 77.78
+      },
+      "median": 101.04,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 15,
+      "best": {
+       "contract_id": "dju08j-aalto-energia-oyj-huoleton",
+       "company": "Aalto energia Oyj",
+       "name": "Huoleton",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 67.43,
+       "actual": 61.48
+      },
+      "median": 86.7,
+      "in_overall": true
+     },
+     "consumption_effect": {
+      "n": 28,
+      "best": {
+       "contract_id": "bewn6x-koillis-satakunnan-sahko-oy-joustowirta-24-kk",
+       "company": "Koillis-Satakunnan Sähkö Oy",
+       "name": "JoustoWirta 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 67.1,
+       "actual": 67.1
+      },
+      "median": 76.09,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": []
+   },
+   "forward": {
+    "n": 191,
+    "kwh": 6726.666666666667,
+    "tax_eur": 196.28,
+    "overall": [
+     {
+      "contract_id": "lzub3a-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+      "company": "Korpelan Energia Oy",
+      "name": "Korpela Kesto Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 717.33,
+      "actual": 717.33
+     },
+     {
+      "contract_id": "hsd0wy-oomi-oy-oomi-kiintea-24-kk",
+      "company": "Oomi Oy",
+      "name": "Oomi Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 737.05,
+      "actual": 683.16
+     },
+     {
+      "contract_id": "g01ieq-cheap-energy-finland-oy-cheap-maaraaikainen-36-kk-0-kuukausimaksu-ensimmaiset-3-kk",
+      "company": "Cheap Energy Finland Oy",
+      "name": "Cheap Määräaikainen 36 kk - 0€ KUUKAUSIMAKSU ENSIMMÄISET 3 KK!",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Over24",
+      "pricing_model": "FixedPrice",
+      "normal": 742.02,
+      "actual": 728.07
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 52,
+      "best": {
+       "contract_id": "v5lqzx-herrfors-oy-ab-spot",
+       "company": "Herrfors Oy Ab",
+       "name": "Spot+",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 757.01,
+       "actual": 757.01
+      },
+      "median": 796.47,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 73,
+      "best": {
+       "contract_id": "lzub3a-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kesto Kiinteä 24 kk",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "FixedPrice",
+       "normal": 717.33,
+       "actual": 717.33
+      },
+      "median": 853.72,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 20,
+      "best": {
+       "contract_id": "lazesb-keuruun-sahko-oy-kausisahko",
+       "company": "Keuruun Sähkö Oy",
+       "name": "Kausisähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 844.78,
+       "actual": 844.78
+      },
+      "median": 1117.66,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 19,
+      "best": {
+       "contract_id": "rdwlmp-korpelan-energia-oy-korpela-kvartaali",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kvartaali",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Hybrid",
+       "normal": 828.31,
+       "actual": 828.31
+      },
+      "median": 1006.14,
+      "in_overall": false
+     },
+     "consumption_effect": {
+      "n": 27,
+      "best": {
+       "contract_id": "em5ech-oomi-oy-oomi-jousto-24-kk",
+       "company": "Oomi Oy",
+       "name": "Oomi Jousto 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 683.24,
+       "actual": 611.45
+      },
+      "median": 777.41,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": [],
+    "kwh_by_scenario": {
+     "forward_analog_3": 6787.2,
+     "forward_analog_2": 6533.6,
+     "forward_analog_1": 6859.2
+    },
+    "certainty": {
+     "forward_analog_3": {
+      "median_spot": 824.0,
+      "median_fixed_term": 861.0,
+      "fixed_minus_spot": 37.0
+     },
+     "forward_analog_2": {
+      "median_spot": 755.0,
+      "median_fixed_term": 831.0,
+      "fixed_minus_spot": 76.0
+     },
+     "forward_analog_1": {
+      "median_spot": 810.0,
+      "median_fixed_term": 870.0,
+      "fixed_minus_spot": 59.0
+     }
+    }
+   }
+  },
+  "BE02": {
+   "label": "sähkölämmitteinen pientalo",
+   "past": {
+    "n": 204,
+    "kwh": 1056.2,
+    "tax_eur": 30.82,
+    "overall": [
+     {
+      "contract_id": "dju08j-aalto-energia-oyj-huoleton",
+      "company": "Aalto energia Oyj",
+      "name": "Huoleton",
+      "bucket": "market_reset",
+      "contract_type": "OpenEnded",
+      "fixed_time_range": "",
+      "pricing_model": "FixedPrice",
+      "normal": 106.18,
+      "actual": 100.23
+     },
+     {
+      "contract_id": "zzcnce-cheap-energy-finland-oy-cheap-maaraaikainen-36-kk-0-kuukausimaksu-ensimmaiset-3-kk",
+      "company": "Cheap Energy Finland Oy",
+      "name": "Cheap Määräaikainen 36 kk - 0€ KUUKAUSIMAKSU ENSIMMÄISET 3 KK!",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Over24",
+      "pricing_model": "FixedPrice",
+      "normal": 113.33,
+      "actual": 108.68
+     },
+     {
+      "contract_id": "hpqxsx-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+      "company": "Korpelan Energia Oy",
+      "name": "Korpela Kesto Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 113.81,
+      "actual": 113.81
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 51,
+      "best": {
+       "contract_id": "v5lqzx-herrfors-oy-ab-spot",
+       "company": "Herrfors Oy Ab",
+       "name": "Spot+",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 115.32,
+       "actual": 115.32
+      },
+      "median": 120.11,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 84,
+      "best": {
+       "contract_id": "zzcnce-cheap-energy-finland-oy-cheap-maaraaikainen-36-kk-0-kuukausimaksu-ensimmaiset-3-kk",
+       "company": "Cheap Energy Finland Oy",
+       "name": "Cheap Määräaikainen 36 kk - 0€ KUUKAUSIMAKSU ENSIMMÄISET 3 KK!",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Over24",
+       "pricing_model": "FixedPrice",
+       "normal": 113.33,
+       "actual": 108.68
+      },
+      "median": 130.91,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 26,
+      "best": {
+       "contract_id": "gywy8t-aanekosken-energia-oy-aikasahko",
+       "company": "Äänekosken Energia Oy",
+       "name": "Aikasähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 123.37,
+       "actual": 123.37
+      },
+      "median": 163.62,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 15,
+      "best": {
+       "contract_id": "dju08j-aalto-energia-oyj-huoleton",
+       "company": "Aalto energia Oyj",
+       "name": "Huoleton",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 106.18,
+       "actual": 100.23
+      },
+      "median": 138.48,
+      "in_overall": true
+     },
+     "consumption_effect": {
+      "n": 28,
+      "best": {
+       "contract_id": "bewn6x-koillis-satakunnan-sahko-oy-joustowirta-24-kk",
+       "company": "Koillis-Satakunnan Sähkö Oy",
+       "name": "JoustoWirta 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 106.55,
+       "actual": 106.55
+      },
+      "median": 120.91,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": []
+   },
+   "forward": {
+    "n": 187,
+    "kwh": 10829.366666666667,
+    "tax_eur": 316.0,
+    "overall": [
+     {
+      "contract_id": "lzub3a-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+      "company": "Korpelan Energia Oy",
+      "name": "Korpela Kesto Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 1121.44,
+      "actual": 1121.44
+     },
+     {
+      "contract_id": "hsd0wy-oomi-oy-oomi-kiintea-24-kk",
+      "company": "Oomi Oy",
+      "name": "Oomi Kiinteä 24 kk",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 1142.81,
+      "actual": 1088.92
+     },
+     {
+      "contract_id": "qlqkv4-vaasan-sahko-myynti-oy-kiintea-24-kk-yleissahko",
+      "company": "Vaasan Sähkö Myynti Oy",
+      "name": "Kiinteä 24 kk (yleissähkö)",
+      "bucket": "fixed_term",
+      "contract_type": "FixedTerm",
+      "fixed_time_range": "Fixed24",
+      "pricing_model": "FixedPrice",
+      "normal": 1153.64,
+      "actual": 1081.85
+     }
+    ],
+    "categories": {
+     "spot": {
+      "n": 52,
+      "best": {
+       "contract_id": "v5lqzx-herrfors-oy-ab-spot",
+       "company": "Herrfors Oy Ab",
+       "name": "Spot+",
+       "bucket": "spot",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Spot",
+       "normal": 1222.18,
+       "actual": 1222.18
+      },
+      "median": 1273.49,
+      "in_overall": true
+     },
+     "fixed_term": {
+      "n": 70,
+      "best": {
+       "contract_id": "lzub3a-korpelan-energia-oy-korpela-kesto-kiintea-24-kk",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kesto Kiinteä 24 kk",
+       "bucket": "fixed_term",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "FixedPrice",
+       "normal": 1121.44,
+       "actual": 1121.44
+      },
+      "median": 1343.67,
+      "in_overall": true
+     },
+     "fixed_open_ended": {
+      "n": 19,
+      "best": {
+       "contract_id": "lazesb-keuruun-sahko-oy-kausisahko",
+       "company": "Keuruun Sähkö Oy",
+       "name": "Kausisähkö",
+       "bucket": "fixed_open_ended",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "FixedPrice",
+       "normal": 1338.12,
+       "actual": 1338.12
+      },
+      "median": 1774.28,
+      "in_overall": true
+     },
+     "market_reset": {
+      "n": 19,
+      "best": {
+       "contract_id": "rdwlmp-korpelan-energia-oy-korpela-kvartaali",
+       "company": "Korpelan Energia Oy",
+       "name": "Korpela Kvartaali",
+       "bucket": "market_reset",
+       "contract_type": "OpenEnded",
+       "fixed_time_range": "",
+       "pricing_model": "Hybrid",
+       "normal": 1300.13,
+       "actual": 1300.13
+      },
+      "median": 1601.04,
+      "in_overall": false
+     },
+     "consumption_effect": {
+      "n": 27,
+      "best": {
+       "contract_id": "em5ech-oomi-oy-oomi-jousto-24-kk",
+       "company": "Oomi Oy",
+       "name": "Oomi Jousto 24 kk",
+       "bucket": "consumption_effect",
+       "contract_type": "FixedTerm",
+       "fixed_time_range": "Fixed24",
+       "pricing_model": "Hybrid",
+       "normal": 1056.17,
+       "actual": 984.39
+      },
+      "median": 1207.79,
+      "in_overall": false
+     }
+    },
+    "flagged_skipped": [],
+    "kwh_by_scenario": {
+     "forward_analog_3": 10921.0,
+     "forward_analog_2": 10469.0,
+     "forward_analog_1": 11098.1
+    },
+    "certainty": {
+     "forward_analog_3": {
+      "median_spot": 1323.0,
+      "median_fixed_term": 1355.0,
+      "fixed_minus_spot": 31.0
+     },
+     "forward_analog_2": {
+      "median_spot": 1191.0,
+      "median_fixed_term": 1301.0,
+      "fixed_minus_spot": 111.0
+     },
+     "forward_analog_1": {
+      "median_spot": 1306.0,
+      "median_fixed_term": 1375.0,
+      "fixed_minus_spot": 69.0
+     }
+    }
+   }
+  }
+ }
+}
