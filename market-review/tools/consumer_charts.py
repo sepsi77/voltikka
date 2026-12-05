@@ -20,6 +20,40 @@ MONTHS = {"01": "tammi", "02": "helmi", "03": "maalis", "04": "huhti", "05": "to
           "07": "heinä", "08": "elo", "09": "syys", "10": "loka", "11": "marras", "12": "joulu"}
 
 
+WINTER_MONTHS = ("11", "12", "01", "02", "03")
+
+
+def season_months(o, g):
+    """The months each season of consumer_outlook.py adds up. Outlooks from before December 2026
+    do not store them; rebuild them with the outlook's rule (the coming winter is the first
+    unbroken Nov-Mar run of the window, the rest is every other month), but only from a full
+    12-month window: a window cut with --months is shorter than the totals' period. Returns
+    (None, None) when the period cannot be recovered."""
+    seasons = o["groups"][g]["seasons"]
+    if "months" in seasons["winter"]:
+        return seasons["winter"]["months"], seasons["rest"]["months"]
+    months = o["months"]
+    if len(months) != 12:
+        return None, None
+    start = next(i for i, m in enumerate(months) if m[5:] in WINTER_MONTHS)
+    end = start
+    while end + 1 < len(months) and months[end + 1][5:] in WINTER_MONTHS:
+        end += 1
+    winter = months[start:end + 1]
+    return winter, [m for m in months if m not in winter]
+
+
+def period_label(months):
+    """"joulu–maalis" for consecutive months, "muut kuukaudet" for a split period."""
+    if not months:
+        return None
+    index = [int(m[:4]) * 12 + int(m[5:]) for m in months]
+    if index != list(range(index[0], index[0] + len(index))):
+        return "muut kuukaudet"
+    first, last = MONTHS[months[0][5:]], MONTHS[months[-1][5:]]
+    return first if first == last else f"{first}–{last}"
+
+
 def bill_outlook(o):
     months = o["months"]
     top = max(v["spot_eur_max"] for g, _ in GROUPS for v in o["groups"][g]["monthly"].values())
@@ -52,11 +86,17 @@ def bill_outlook(o):
             out.append(f"<line x1='{mx:.1f}' x2='{mx:.1f}' y1='{y(v['spot_eur_min']):.1f}' y2='{y(v['spot_eur_max']):.1f}' stroke='{INK}' stroke-width='1.5'/>")
             out.append(f"<text x='{cx:.1f}' y='{y(0) + 14:.1f}' text-anchor='middle' fill='{MUTED}'>{MONTHS[m[5:]]}</text>")
         sw, sr = o["groups"][g]["seasons"]["winter"], o["groups"][g]["seasons"]["rest"]
-        out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>marras–maalis: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} € · huhti–loka: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €</text>")
+        winter, rest = (period_label(ms) for ms in season_months(o, g))
+        if winter:  # no summary when the totals' period is unknown
+            summary = f"{winter}: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} €"
+            if rest:
+                summary += f" · {rest}: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €"
+            out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>{summary}</text>")
     return svg(w, h, "".join(out), "Monthly bill outlook by home type")
 
 
 if __name__ == "__main__":
     data = json.load(open(sys.argv[1]))
-    open(sys.argv[2], "w").write(bill_outlook(data))
+    chart = bill_outlook(data)  # build first, so a failure leaves the old chart file intact
+    open(sys.argv[2], "w").write(chart)
     print(sys.argv[2])

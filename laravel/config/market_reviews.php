@@ -28,6 +28,16 @@ return [
             'published_on' => '2026-12-05',
             'next_on' => '2027-01-07',
             'draft' => false,
+            'video' => [
+                'youtube_id' => 'nU0ykQsjI0M',
+                'uploaded_on' => '2026-12-05',
+                'title' => 'Sähkön hinta talvella: pörssisähkö vai kiinteä? Sähkömarkkinakatsaus marraskuu 2026',
+                'duration' => 'PT5M33S',
+                'duration_label' => '5:33',
+                'poster' => '/images/market-reviews/2026-11/video.webp',
+                'poster_960' => '/images/market-reviews/2026-11/video-960.webp',
+                'caption' => 'Marraskuu ja tuleva talvi viidessä minuutissa: miksi talvesta tulee kallis ja mikä sopimus nyt kannattaa. Video toistuu YouTubesta, kun painat sitä.',
+            ],
         ],
         '2026-10' => [
             'label' => 'Lokakuu 2026',

@@ -128,6 +128,7 @@ def main():
         for part, test in (("winter", winter), ("rest", lambda m: not winter(m))):
             vals = {b: {k: sum(v[k] for m, v in bill.items() if test(m)) for k in ("spot_eur", "fixed_eur", "kwh")} for b, bill in per_analog.items()}
             seasons[part] = {
+                "months": [m for m in months if test(m)],
                 "spot_eur_mean": round(st.mean(v["spot_eur"] for v in vals.values())),
                 "fixed_eur_mean": round(st.mean(v["fixed_eur"] for v in vals.values())),
                 "kwh_mean": round(st.mean(v["kwh"] for v in vals.values())),
