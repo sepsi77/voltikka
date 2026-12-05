@@ -365,7 +365,94 @@ class PressJournalistAdminTest extends TestCase
         $this->actingAs($this->admin());
         $this->get('/admin')->assertOk()->assertDontSee('Toimittajat');
         $this->get(PressJournalistResource::getUrl('index'))->assertForbidden();
+        $this->get(PressJournalistResource::getUrl('view', ['record' => 1]))->assertForbidden();
         $this->get(route('filament.admin.press-journalists.export'))->assertNotFound();
+    }
+
+    public function test_csv_cells_that_start_like_a_formula_are_quoted(): void
+    {
+        $outlet = $this->outlet('hs', 'Helsingin Sanomat');
+        $journalist = $this->journalist('@Anna', $outlet, ['title' => '-Toimittaja', 'topic_score_365d' => 2.5]);
+        $this->article($outlet, $journalist, ['title' => '=HYPERLINK("https://example.com","x")', 'angles' => json_encode(['+spot'])]);
+        $this->contact($journalist, 'phone', '+358 40 123 4567', 'found_on_page');
+
+        $rows = $this->csvRows($this->actingAs($this->admin())->get(route('filament.admin.press-journalists.export'))->assertOk());
+        $row = array_combine(PressJournalistCsvExport::COLUMNS, $rows[1]);
+
+        $this->assertSame((string) $journalist, $row['journalist_id']);
+        $this->assertSame("'@Anna", $row['full_name']);
+        $this->assertSame("'-Toimittaja", $row['title']);
+        $this->assertSame('1', $row['relevant_articles']);
+        $this->assertSame('2.5', $row['topic_score_365d']);
+        $this->assertSame("'+spot", $row['angles']);
+        $this->assertSame("'+358 40 123 4567", $row['best_contact']);
+        $this->assertSame('\'=HYPERLINK("https://example.com","x")', $row['article_1_title']);
+        $this->assertSame('Helsingin Sanomat', $row['outlet']);
+    }
+
+    public function test_csv_search_matches_every_word_like_the_table_search(): void
+    {
+        $outlet = $this->outlet('hs', 'Helsingin Sanomat');
+        $wanted = $this->journalist('Anna Maria Virtanen', $outlet);
+        $other = $this->journalist('Anna Korhonen', $outlet);
+        $this->article($outlet, $wanted);
+        $this->article($outlet, $other);
+        $this->actingAs($this->admin());
+        $records = PressJournalistResource::getEloquentQuery()->get()->keyBy('id');
+
+        $component = Livewire::test(ListPressJournalists::class)
+            ->searchTable('anna virtanen')
+            ->assertCanSeeTableRecords([$records[$wanted]])
+            ->assertCanNotSeeTableRecords([$records[$other]]);
+
+        $parameters = $component->instance()->exportParameters();
+        $this->assertSame('anna virtanen', $parameters['search']);
+        $csv = $this->csvRows($this->get(route('filament.admin.press-journalists.export', $parameters))->assertOk());
+        $this->assertSame(['Anna Maria Virtanen'], array_column(array_slice($csv, 1), 1));
+    }
+
+    public function test_a_future_dated_article_does_not_count_as_recent(): void
+    {
+        $outlet = $this->outlet('hs', 'Helsingin Sanomat');
+        $journalist = $this->journalist('Anna Toimittaja', $outlet);
+        $this->article($outlet, $journalist, ['title' => 'Oikea', 'published_at' => $this->daysAgo(10)]);
+        $this->article($outlet, $journalist, ['title' => 'Tulevaisuudesta', 'published_at' => $this->daysAgo(-5)]);
+
+        $record = PressJournalistResource::getEloquentQuery()->findOrFail($journalist);
+        $this->assertSame(1, (int) $record->relevant_articles);
+        $this->assertSame($this->daysAgo(10), $record->last_relevant_at);
+        $this->assertSame(['Oikea'], array_map(fn ($story) => $story->title, $record->relevantStories()));
+        $this->assertSame(0, Journalist::query()->activeWithinDays(3)->count());
+        $this->assertSame(1, Journalist::query()->activeWithinDays(30)->count());
+        $this->assertSame(0, Journalist::query()->relevantArticlesAtLeast(2)->count());
+
+        $rows = $this->csvRows($this->actingAs($this->admin())->get(route('filament.admin.press-journalists.export'))->assertOk());
+        $row = array_combine(PressJournalistCsvExport::COLUMNS, $rows[1]);
+        $this->assertSame('Oikea', $row['article_1_title']);
+        $this->assertSame('', $row['article_2_title']);
+    }
+
+    public function test_angle_filter_reads_the_newest_copy_of_a_syndicated_story(): void
+    {
+        $hs = $this->outlet('hs', 'Helsingin Sanomat', 'national');
+        $ess = $this->outlet('ess', 'Etelä-Suomen Sanomat', 'regional');
+        $syndicated = $this->journalist('Anna Syndikoitu', $hs);
+        $plain = $this->journalist('Ville Tavallinen', $hs);
+        $original = $this->article($hs, $syndicated, ['angles' => json_encode(['spot_market']), 'published_at' => $this->daysAgo(10)]);
+        $this->article($ess, $syndicated, [
+            'angles' => json_encode(['winter']), 'published_at' => $this->daysAgo(5), 'syndication_of' => $original,
+        ]);
+        $this->article($hs, $plain, ['angles' => json_encode(['spot_market']), 'published_at' => $this->daysAgo(20)]);
+
+        $ids = fn (string $angle): array => Journalist::query()->withAngle($angle)->orderBy('id')->pluck('id')
+            ->map(fn ($id) => (int) $id)->all();
+
+        $this->assertSame([$plain], $ids('spot_market'));
+        $this->assertSame([$syndicated], $ids('winter'));
+
+        $this->actingAs($this->admin());
+        $csv = $this->csvRows($this->get(route('filament.admin.press-journalists.export', ['angle' => 'spot_market']))->assertOk());
+        $this->assertSame(['Ville Tavallinen'], array_column(array_slice($csv, 1), 1));
     }
 
     public function test_a_file_database_is_opened_read_only_and_backed_up_only_when_present(): void

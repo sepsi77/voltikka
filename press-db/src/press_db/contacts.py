@@ -99,6 +99,8 @@ def run(conn, settings, ledger) -> None:
             "SELECT DISTINCT aa.journalist_id, aa.author_url, j.primary_outlet_id FROM article_authors aa "
             "JOIN journalists j ON j.id = aa.journalist_id WHERE aa.author_url IS NOT NULL").fetchall()
         found: dict[str, set[tuple[int, str]]] = {}
+        read_ok: set[int] = set()
+        read_failed: set[int] = set()
         for journalist_id, author_url, outlet_id in rows:
             outlet = outlets.get(outlet_id)
             host = urlsplit(author_url).netloc.lower()
@@ -108,11 +110,17 @@ def run(conn, settings, ledger) -> None:
             try:
                 html = net.get_text(author_url)
             except Exception:   # a missing author page is not an error worth stopping for
+                read_failed.add(journalist_id)
                 continue
+            read_ok.add(journalist_id)
             for handle in set(m.group(1) for m in SOCIAL.finditer(html)):
                 if handle.rsplit("/", 1)[-1].lower() not in NOT_HANDLES:
                     found.setdefault(handle.lower(), set()).add((journalist_id, author_url))
-        conn.execute("DELETE FROM contacts WHERE type = 'social' AND status = 'linked_from_outlet'")
+        # Rebuild social rows only for journalists whose every author page was read this run; a
+        # failed fetch keeps the handles found earlier.
+        rebuilt = sorted(read_ok - read_failed)
+        conn.executemany("DELETE FROM contacts WHERE journalist_id = ? AND type = 'social' "
+                         "AND status = 'linked_from_outlet'", [(jid,) for jid in rebuilt])
         names = {j["id"]: j["full_name"] for j in journalists}
         for handle, owners in found.items():
             if len({j for j, _ in owners}) == 1:

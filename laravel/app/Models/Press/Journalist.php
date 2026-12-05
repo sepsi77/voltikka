@@ -26,14 +26,37 @@ class Journalist extends PressModel
         'possible_move' => 'Mahdollisesti vaihtanut välinettä',
     ];
 
-    /** Distinct stories: a syndicated copy (`syndication_of`) counts as its original. */
+    /**
+     * Distinct stories: a syndicated copy (`syndication_of`) counts as its original. Bindings:
+     * window start, now. Every "relevant within N days" predicate stops at the current UTC instant,
+     * so a misdated future article never counts as recent.
+     */
     private const RELEVANT_STORIES_SQL = 'SELECT COUNT(DISTINCT COALESCE(a.syndication_of, a.id))
         FROM article_authors aa JOIN articles a ON a.id = aa.article_id
-        WHERE aa.journalist_id = journalists.id AND a.is_relevant = 1 AND a.published_at >= ?';
+        WHERE aa.journalist_id = journalists.id AND a.is_relevant = 1
+          AND a.published_at >= ? AND a.published_at <= ?';
 
+    /** Newest relevant article of any age, but not in the future. Binding: now. */
     private const LAST_RELEVANT_SQL = 'SELECT MAX(a.published_at)
         FROM article_authors aa JOIN articles a ON a.id = aa.article_id
-        WHERE aa.journalist_id = journalists.id AND a.is_relevant = 1';
+        WHERE aa.journalist_id = journalists.id AND a.is_relevant = 1 AND a.published_at <= ?';
+
+    /**
+     * A relevant window article of the journalist that represents its story: no newer copy of the
+     * same COALESCE(syndication_of, id) exists (ties: lower id), as export.py keeps the newest copy.
+     * Bindings: window start, now, window start, now.
+     */
+    private const STORY_REPRESENTATIVE_SQL = 'SELECT 1
+        FROM article_authors aa JOIN articles a ON a.id = aa.article_id
+        WHERE aa.journalist_id = journalists.id AND a.is_relevant = 1
+          AND a.published_at >= ? AND a.published_at <= ?
+          AND NOT EXISTS (
+              SELECT 1 FROM article_authors aa2 JOIN articles b ON b.id = aa2.article_id
+              WHERE aa2.journalist_id = journalists.id AND b.is_relevant = 1
+                AND b.published_at >= ? AND b.published_at <= ?
+                AND COALESCE(b.syndication_of, b.id) = COALESCE(a.syndication_of, a.id)
+                AND (b.published_at > a.published_at OR (b.published_at = a.published_at AND b.id < a.id))
+          )';
 
     private const SUPPRESSED_EMAIL_SQL = "c.type = 'email' AND lower(c.value) IN (SELECT lower(email) FROM suppression_list)";
 
@@ -78,13 +101,20 @@ class Journalist extends PressModel
     {
         return $this->articles()
             ->where('articles.is_relevant', 1)
-            ->orderByDesc('articles.published_at');
+            ->orderByDesc('articles.published_at')
+            ->orderBy('articles.id');
     }
 
     /** The export window start, in press-db's own UTC text format. */
     public static function relevantSince(): string
     {
         return now()->utc()->subDays(self::RELEVANT_WINDOW_DAYS)->format('Y-m-d\TH:i:s\Z');
+    }
+
+    /** The current UTC instant in the same format: the upper bound of every recency window. */
+    public static function relevantUntil(): string
+    {
+        return now()->utc()->format('Y-m-d\TH:i:s\Z');
     }
 
     /** Leave out everyone the export leaves out: a suppressed email address or an erased name. */
@@ -104,33 +134,36 @@ class Journalist extends PressModel
     {
         return $query
             ->select('journalists.*')
-            ->selectRaw('('.self::RELEVANT_STORIES_SQL.') AS relevant_articles', [self::relevantSince()])
-            ->selectRaw('('.self::LAST_RELEVANT_SQL.') AS last_relevant_at')
+            ->selectRaw('('.self::RELEVANT_STORIES_SQL.') AS relevant_articles', [self::relevantSince(), self::relevantUntil()])
+            ->selectRaw('('.self::LAST_RELEVANT_SQL.') AS last_relevant_at', [self::relevantUntil()])
             ->selectRaw('('.self::BEST_CONTACT_SQL.') AS best_contact_id');
     }
 
     public function scopeRelevantArticlesAtLeast(Builder $query, int $minimum): Builder
     {
-        return $query->whereRaw('('.self::RELEVANT_STORIES_SQL.') >= ?', [self::relevantSince(), $minimum]);
+        return $query->whereRaw('('.self::RELEVANT_STORIES_SQL.') >= ?', [self::relevantSince(), self::relevantUntil(), $minimum]);
     }
 
     public function scopeActiveWithinDays(Builder $query, int $days): Builder
     {
         $cutoff = now()->utc()->subDays($days)->format('Y-m-d\TH:i:s\Z');
 
-        return $query->whereRaw('('.self::LAST_RELEVANT_SQL.') >= ?', [$cutoff]);
+        return $query->whereRaw('('.self::LAST_RELEVANT_SQL.') >= ?', [self::relevantUntil(), $cutoff]);
     }
 
-    /** A relevant article in the export window carries this angle (articles.angles is a JSON list). */
+    /**
+     * One of the journalist's stories in the export window carries this angle, read from the story's
+     * representative (newest copy), as export.py does (articles.angles is a JSON list).
+     */
     public function scopeWithAngle(Builder $query, string $angle): Builder
     {
-        return $query->whereExists(fn ($sub) => $sub->selectRaw('1')
-            ->from('article_authors as aa')
-            ->join('articles as a', 'a.id', '=', 'aa.article_id')
-            ->whereColumn('aa.journalist_id', 'journalists.id')
-            ->where('a.is_relevant', 1)
-            ->where('a.published_at', '>=', self::relevantSince())
-            ->whereRaw('EXISTS (SELECT 1 FROM json_each(a.angles) WHERE json_each.value = ?)', [$angle]));
+        $since = self::relevantSince();
+        $until = self::relevantUntil();
+
+        return $query->whereRaw(
+            'EXISTS ('.self::STORY_REPRESENTATIVE_SQL.' AND EXISTS (SELECT 1 FROM json_each(a.angles) WHERE json_each.value = ?))',
+            [$since, $until, $since, $until, $angle],
+        );
     }
 
     public function scopeWithEmailContact(Builder $query): Builder
@@ -154,8 +187,8 @@ class Journalist extends PressModel
     }
 
     /**
-     * The export's relevant stories for this journalist: the 365-day window, newest first, one row
-     * per story (the newest copy of a syndicated story).
+     * The export's relevant stories for this journalist: the 365-day window up to now, newest first,
+     * one row per story (the newest copy of a syndicated story; ties: lower id).
      *
      * @return list<Article>
      */
@@ -163,7 +196,12 @@ class Journalist extends PressModel
     {
         $stories = [];
 
-        foreach ($this->relevantArticles()->where('articles.published_at', '>=', self::relevantSince())->get() as $article) {
+        $articles = $this->relevantArticles()
+            ->where('articles.published_at', '>=', self::relevantSince())
+            ->where('articles.published_at', '<=', self::relevantUntil())
+            ->get();
+
+        foreach ($articles as $article) {
             $stories[$article->syndication_of ?? $article->id] ??= $article;
         }
 

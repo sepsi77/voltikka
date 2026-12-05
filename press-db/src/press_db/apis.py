@@ -101,7 +101,6 @@ class LLM:
         )
 
     def json(self, system: str, user: str, max_tokens: int = 1200) -> dict:
-        self.ledger.check(0.01)
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -114,6 +113,7 @@ class LLM:
         }
         last = None
         for attempt in range(3):
+            self.ledger.check(0.01)   # before every paid attempt, JSON-repair retries included
             try:
                 r = self.client.post(self.URL, json=payload)
             except httpx.HTTPError as exc:

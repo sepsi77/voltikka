@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import codecs
 import gzip
+import ipaddress
 import re
+import socket
 import threading
 import time
 import urllib.robotparser
@@ -36,6 +38,36 @@ class RobotsDisallowed(FetchError):
     pass
 
 
+class UnsafeDestination(FetchError):
+    """The URL (or a redirect hop) points to a loopback, private or otherwise non-public address."""
+
+
+def _refuse_internal(request: httpx.Request) -> None:
+    """httpx request hook, run before every request including each redirect hop.
+
+    The worker shares a Docker network with MySQL, Redis and other services, so a publisher URL or
+    redirect must never reach a non-public address. (A DNS answer that changes between this check
+    and the connection is not covered.)
+    """
+    host = request.url.host
+    try:
+        infos = socket.getaddrinfo(host, request.url.port or 443, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError) as exc:
+        raise FetchError(f"cannot resolve {host}: {exc}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast
+                or ip.is_unspecified):
+            raise UnsafeDestination(f"{host} resolves to non-public address {ip}")
+
+
+def _moved(requested: str, final: str) -> bool:
+    a, b = urlsplit(requested), urlsplit(final)
+    return (a.scheme, a.netloc.lower(), a.path) != (b.scheme, b.netloc.lower(), b.path)
+
+
 class Net:
     def __init__(self, settings, ledger: Ledger | None = None):
         self.settings = settings
@@ -53,6 +85,7 @@ class Net:
             headers={"User-Agent": self.user_agent, "Accept-Language": "fi,sv;q=0.8,en;q=0.5"},
             timeout=TIMEOUT,
             follow_redirects=True,
+            event_hooks={"request": [_refuse_internal]},
         )
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
         self._robots_lock = threading.Lock()
@@ -89,12 +122,16 @@ class Net:
                             parser.disallow_all = True
                         else:
                             parser.parse(text.splitlines())
+                    elif r.status_code >= 500:
+                        parser.disallow_all = True   # server error: treat as complete disallow (RFC 9309)
                     elif r.status_code >= 400:
-                        parser.allow_all = True
+                        parser.allow_all = True      # 4xx: no robots.txt (RFC 9309)
                     else:
                         parser.parse(r.text.splitlines())
-                except httpx.HTTPError:
-                    parser.allow_all = True   # unreachable robots.txt: same as none (RFC 9309)
+                except (httpx.HTTPError, FetchError):
+                    # Unreachable robots.txt (or an unsafe redirect): complete disallow for this run
+                    # (RFC 9309).
+                    parser.disallow_all = True
                 self._robots[origin] = parser
             parser = self._robots[origin]
         return parser.can_fetch(self.user_agent, url)
@@ -119,6 +156,8 @@ class Net:
             raise RobotsDisallowed(url)
         self._wait_host(urlsplit(url).netloc)
         r = self.client.get(url)
+        if _moved(url, str(r.url)) and not self.allowed(str(r.url)):
+            raise RobotsDisallowed(str(r.url))   # a redirect must not bypass robots.txt
         if r.status_code >= 400:
             raise FetchError(f"HTTP {r.status_code} for {url}")
         content = r.content
@@ -136,7 +175,7 @@ class Net:
                 continue
             try:
                 page = getattr(self, f"_fetch_{method}")(url)
-            except BudgetExceeded:
+            except (BudgetExceeded, UnsafeDestination):
                 raise
             except _Unavailable as exc:
                 self._disabled.add(method)
@@ -146,6 +185,8 @@ class Net:
                 errors.append(f"{method}: {exc}")
                 continue
             if page is not None:
+                if _moved(url, page.url) and not self.allowed(page.url):
+                    raise RobotsDisallowed(page.url)   # a redirect must not bypass robots.txt
                 return page
         raise FetchError("; ".join(errors) or "no fetch method available")
 
@@ -194,7 +235,7 @@ class Net:
             self.ledger.check(500_000 * per_byte)
         self._wait_host(urlsplit(url).netloc)
         with httpx.Client(proxy=proxy, headers=self.client.headers, timeout=TIMEOUT,
-                          follow_redirects=True) as c:
+                          follow_redirects=True, event_hooks={"request": [_refuse_internal]}) as c:
             r = c.get(url)
         if self.ledger:
             self.ledger.record("decodo", "proxy", r.status_code < 400, len(r.content) * per_byte)

@@ -118,16 +118,19 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
                     conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
                                  "WHERE id = ?", (f"{type(exc).__name__}: {exc}"[:300], row["id"]))
                     ledger.count("errors")
+                    ledger.outcome("article", False)
                     ledger.error(f"article {row['id']}: {type(exc).__name__}: {exc}")
                     continue
                 try:
                     apply(conn, outlets, row, outcome, ledger, sections)
+                    ledger.outcome("article", not outcome.retry)
                 except Exception as exc:   # one bad row must not stop the run or leave a transaction open
                     if conn.in_transaction:
                         conn.execute("ROLLBACK")
                     conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
                                  "WHERE id = ?", (f"store: {type(exc).__name__}: {exc}"[:300], row["id"]))
                     ledger.count("errors")
+                    ledger.outcome("article", False)
                     ledger.error(f"article {row['id']} store: {type(exc).__name__}: {exc}")
             ledger.flush()
             if stopped:
@@ -161,9 +164,14 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
                 conn.execute("UPDATE OR IGNORE article_urls SET article_id = ? WHERE article_id = ?", (target, article_id))
                 conn.execute("UPDATE discoveries SET article_id = ? WHERE article_id = ?", (target, article_id))
                 conn.execute("DELETE FROM articles WHERE id = ?", (article_id,))
-                conn.execute("COMMIT")
                 ledger.count("merged_duplicate_url")
-                return
+                survivor = conn.execute("SELECT status, canonical_url FROM articles WHERE id = ?", (target,)).fetchone()
+                if survivor["status"] not in ("new", "failed"):
+                    conn.execute("COMMIT")
+                    return
+                # The surviving article has no enrichment yet: store this one on it.
+                article_id, canonical = target, survivor["canonical_url"]
+                continue
             if not owner:
                 conn.execute("INSERT INTO article_urls (url, article_id) VALUES (?, ?)", (key, article_id))
         if o.ext.canonical:

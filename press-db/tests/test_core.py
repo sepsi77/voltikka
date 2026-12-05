@@ -22,7 +22,9 @@ AGENCIES = ["STT", "Lännen Media", "Helsingin Sanomat", "Kaleva"]
 
 
 @pytest.fixture
-def settings(tmp_path):
+def settings(tmp_path, monkeypatch):
+    # config honours PRESS_DB_DATABASE (production); tests must never reach a real database.
+    monkeypatch.setenv("PRESS_DB_DATABASE", str(tmp_path / "test.db"))
     cfg = tmp_path / "settings.yaml"
     cfg.write_text(
         f"extends: {ROOT / 'config' / 'settings.yaml'}\n"
@@ -211,11 +213,17 @@ def test_delete_anonymises_and_suppresses(conn):
     assert people.link_authors(conn, aid2, yle, None, ["Liisa Virtanen"], {}, None) == []
 
 
+def _days_ago(days: float) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def test_export_three_articles_and_suppression(conn, tmp_path):
     jids = set()
     for n in range(3):
         aid, yle = _article(conn, f"https://yle.fi/a/{n}", "yle", title=f"Sähkö {n}",
-                            published=f"2026-11-0{n + 1}T08:00:00Z")
+                            published=_days_ago(10 - n))
         jids |= set(people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {}, None))
     [jid] = jids
     conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
@@ -359,3 +367,345 @@ def test_sync_folds_a_host_outlet_into_a_new_seed(conn, settings):
     seed = conn.execute("SELECT id FROM outlets WHERE key = 'examplenews'").fetchone()[0]
     assert conn.execute("SELECT outlet_id FROM articles WHERE canonical_url = 'https://example-news.fi/a/1'").fetchone()[0] == seed
     assert conn.execute("SELECT COUNT(*) FROM outlets WHERE key = 'example-news.fi'").fetchone()[0] == 0
+
+
+# -- review fixes (PR #60) ----------------------------------------------------------------------
+def _net(settings, handler):
+    import httpx
+
+    from press_db.net import Net, _refuse_internal
+
+    net = Net(settings)
+    net.host_intervals, net.interval = {}, 0
+    net.order = ["direct"]
+    net.client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True,
+                              event_hooks={"request": [_refuse_internal]})
+    return net
+
+
+@pytest.fixture
+def fake_dns(monkeypatch):
+    """Resolve test hosts without the network: *.internal to private addresses, others public."""
+    import socket
+
+    table = {"db.internal": "172.18.0.5", "v6.internal": "::1", "mapped.internal": "::ffff:127.0.0.1",
+             "meta.internal": "169.254.169.254"}
+
+    def getaddrinfo(host, port, *a, **k):
+        ip = table.get(host, "93.184.216.34")
+        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+        return [(family, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.mark.parametrize("answer, allowed", [
+    (lambda request: __import__("httpx").Response(503), False),    # server error: disallow all
+    (lambda request: __import__("httpx").Response(404), True),     # no robots.txt: allow all
+])
+def test_robots_status_codes(settings, fake_dns, answer, allowed):
+    net = _net(settings, answer)
+    assert net.allowed("https://news.example/a/1") is allowed
+
+
+def test_robots_unreachable_disallows(settings, fake_dns):
+    import httpx
+
+    def handler(request):
+        raise httpx.ConnectError("down")
+
+    assert not _net(settings, handler).allowed("https://news.example/a/1")
+
+
+@pytest.mark.parametrize("host", ["db.internal", "v6.internal", "mapped.internal", "meta.internal"])
+def test_redirect_to_internal_address_is_refused(settings, fake_dns, host):
+    import httpx
+
+    from press_db.net import UnsafeDestination
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.host == "news.example":
+            return httpx.Response(302, headers={"location": f"http://{host}/admin"})
+        return httpx.Response(200, text="secret")
+
+    net = _net(settings, handler)
+    with pytest.raises(UnsafeDestination):
+        net.get_text("https://news.example/feed.xml")
+    with pytest.raises(UnsafeDestination):
+        net.fetch_page("https://news.example/a/1")
+
+
+def test_redirect_cannot_bypass_robots(settings, fake_dns):
+    import httpx
+
+    from press_db.net import RobotsDisallowed
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /private/\n")
+        if request.url.path.startswith("/public"):
+            return httpx.Response(301, headers={"location": "/private" + request.url.path[len("/public"):]})
+        return httpx.Response(200, text="<html></html>")
+
+    net = _net(settings, handler)
+    with pytest.raises(RobotsDisallowed):
+        net.get_text("https://news.example/public/feed.xml")
+    with pytest.raises(RobotsDisallowed):
+        net.fetch_page("https://news.example/public/a/1")
+    assert net.get_text("https://news.example/other.xml") == "<html></html>"
+
+
+def test_extends_resolves_paths_against_the_declaring_file(tmp_path, monkeypatch):
+    import shutil
+
+    monkeypatch.delenv("PRESS_DB_DATABASE", raising=False)
+    base, over = tmp_path / "base", tmp_path / "over"
+    (base / "topics").mkdir(parents=True)
+    over.mkdir()
+    shutil.copy(ROOT / "config" / "topics" / "electricity_prices.yaml", base / "topics" / "t.yaml")
+    shutil.copy(ROOT / "config" / "outlets.yaml", base / "outlets.yaml")
+    shutil.copy(ROOT / "config" / "outlets.yaml", over / "mine.yaml")
+    (base / "settings.yaml").write_text((ROOT / "config" / "settings.yaml").read_text()
+                                        .replace("database: ../data/press.db", "database: data/base.db")
+                                        .replace("topic: topics/electricity_prices.yaml", "topic: topics/t.yaml"))
+    (over / "settings.yaml").write_text("extends: ../base/settings.yaml\noutlets: mine.yaml\n")
+    s = load_settings(over / "settings.yaml")
+    assert s.database == (base / "data" / "base.db").resolve()        # declared in the base file
+    assert s.raw["outlets"] == str((over / "mine.yaml").resolve())     # declared in the override
+    assert s.topic.key == "electricity_prices"
+
+
+def test_fold_respects_path_prefixes_and_moves_journalists(conn, settings):
+    conn.execute("INSERT INTO outlets (key, name, domains, type, core) VALUES ('yle.fi', 'yle.fi', '[\"yle.fi\"]', 'other', 0)")
+    old = conn.execute("SELECT id FROM outlets WHERE key = 'yle.fi'").fetchone()[0]
+    a1, _ = _article(conn, "https://yle.fi/a/74-1", "yle")
+    a2, _ = _article(conn, "https://yle.fi/a/7-2", "yle")
+    a3, _ = _article(conn, "https://yle.fi/a/7-3", "yle")
+    conn.execute("UPDATE articles SET outlet_id = ? WHERE id IN (?, ?, ?)", (old, a1, a2, a3))
+    [maija] = people.link_authors(conn, a1, old, None, ["Maija Toimittaja"], {}, None)
+    [anna] = people.link_authors(conn, a2, old, None, ["Anna Svensson"], {}, None)
+    people.link_authors(conn, a3, old, None, ["Anna Svensson"], {}, None)
+    people.link_authors(conn, a1, old, None, ["Anna Svensson"], {}, None)
+    sync(conn, settings)
+    ids = {k: conn.execute("SELECT id FROM outlets WHERE key = ?", (k,)).fetchone()[0] for k in ("yle", "svenska-yle")}
+    outlet_of = lambda aid: conn.execute("SELECT outlet_id FROM articles WHERE id = ?", (aid,)).fetchone()[0]
+    assert (outlet_of(a1), outlet_of(a2), outlet_of(a3)) == (ids["yle"], ids["svenska-yle"], ids["svenska-yle"])
+    primary = lambda jid: conn.execute("SELECT primary_outlet_id FROM journalists WHERE id = ?", (jid,)).fetchone()[0]
+    assert primary(maija) == ids["yle"]
+    assert primary(anna) == ids["svenska-yle"]   # two of her three articles are Svenska Yle
+    assert conn.execute("SELECT COUNT(*) FROM outlets WHERE key = 'yle.fi'").fetchone()[0] == 0
+
+
+def test_promote_retries_failed_links_for_a_weekly_run(conn, settings):
+    from press_db.discover import promote
+    from press_db.ledger import Ledger
+
+    for n, age in ((1, 5), (2, 12)):
+        conn.execute(
+            "INSERT INTO discoveries (topic, source, detail, raw_url, title, published_at, found_at, screen, resolve_error) "
+            "VALUES ('electricity_prices', 'query', 'q', ?, ?, '2026-11-01T00:00:00Z', ?, 'strong', 'HTTP 429')",
+            (f"https://google.com/goto?url={n}", f"Otsikko {n}", _days_ago(age)))
+
+    class FakeNet:
+        def resolve_google(self, url):
+            return f"https://yle.fi/a/74-{url[-1]}"
+
+    promote(conn, settings, Ledger(conn, "discover", None), FakeNet(), Outlets(conn))
+    linked = {r[0]: r[1] for r in conn.execute("SELECT raw_url, article_id FROM discoveries")}
+    assert linked["https://google.com/goto?url=1"] is not None     # 5 days old: retried
+    assert linked["https://google.com/goto?url=2"] is None         # 12 days old: given up
+
+
+def test_promote_keeps_identical_wire_copies_of_two_outlets_apart(conn, settings):
+    from press_db.discover import promote, record
+    from press_db.ledger import Ledger
+
+    for n, outlet in ((1, "Kaleva"), (2, "Ilkka-Pohjalainen"), (3, "Kaleva")):
+        record(conn, "electricity_prices", "query", f"q{n}", f"https://google.com/goto?url={n}",
+               "Sähkön hinta nousee", "STT:n juttu", "2026-11-01T08:00:00Z", outlet)
+    conn.execute("UPDATE discoveries SET screen = 'strong'")
+    resolved = []
+
+    class FakeNet:
+        def resolve_google(self, url):
+            resolved.append(url)
+            return {"1": "https://kaleva.fi/a/1", "2": "https://ilkkapohjalainen.fi/a/2"}[url[-1]]
+
+    promote(conn, settings, Ledger(conn, "discover", None), FakeNet(), Outlets(conn))
+    ids = {r[0]: r[1] for r in conn.execute("SELECT raw_url, article_id FROM discoveries")}
+    assert ids["https://google.com/goto?url=1"] != ids["https://google.com/goto?url=2"]   # two outlets
+    assert ids["https://google.com/goto?url=3"] == ids["https://google.com/goto?url=1"]   # same outlet
+    assert "https://google.com/goto?url=3" not in resolved
+
+
+def test_job_with_no_success_fails_and_main_exits_non_zero(conn, settings, monkeypatch):
+    from press_db import cli
+
+    def all_failed(conn, settings, ledger):
+        ledger.outcome("article", False)
+        ledger.outcome("article", False)
+
+    def partly(conn, settings, ledger):
+        ledger.outcome("article", False)
+        ledger.outcome("article", True)
+
+    monkeypatch.setattr(cli.scoring, "run", partly)
+    assert cli.job_freshness(conn, settings) == "ok"
+    assert cli.main(["--settings", str(settings.path), "freshness"]) == 0
+    monkeypatch.setattr(cli.scoring, "run", all_failed)
+    assert cli.job_freshness(conn, settings) == "failed"
+    assert conn.execute("SELECT status FROM runs ORDER BY id DESC LIMIT 1").fetchone()[0] == "failed"
+    assert cli.main(["--settings", str(settings.path), "freshness"]) == 1
+
+
+def test_run_all_runs_every_job_then_fails(settings, monkeypatch):
+    from press_db import cli
+
+    ran = []
+
+    def boom(conn, settings):
+        ran.append("discover")
+        raise RuntimeError("discover broke")
+
+    monkeypatch.setattr(cli, "job_discover", boom)
+    monkeypatch.setattr(cli, "job_enrich", lambda conn, s, limit=None: ran.append("enrich") or "budget_stopped")
+    monkeypatch.setattr(cli, "job_contacts", lambda conn, s: ran.append("contacts") or "ok")
+    monkeypatch.setattr(cli, "job_freshness", lambda conn, s: ran.append("freshness") or "ok")
+    with pytest.raises(RuntimeError):
+        cli.main(["--settings", str(settings.path), "run-all"])
+    assert ran == ["discover", "enrich", "contacts", "freshness"]
+    monkeypatch.setattr(cli, "job_discover", lambda conn, s: "ok")
+    assert cli.main(["--settings", str(settings.path), "run-all"]) == 1   # enrich was budget_stopped
+
+
+def test_fold_into_unenriched_article_keeps_the_enrichment(conn):
+    from press_db.extract import Extracted
+    from press_db.pipeline import Outcome, apply
+
+    class L:
+        def count(self, *a): pass
+
+    survivor, yle = _article(conn, "https://yle.fi/a/74-1", "yle")
+    dup, _ = _article(conn, "https://yle.fi/a/74-1-copy", "yle")
+    conn.execute("UPDATE articles SET status = 'new' WHERE id IN (?, ?)", (survivor, dup))
+    conn.execute("INSERT INTO article_urls (url, article_id) VALUES ('https://yle.fi/a/74-1', ?)", (survivor,))
+    conn.execute("INSERT INTO article_urls (url, article_id) VALUES ('https://yle.fi/a/74-1-copy', ?)", (dup,))
+    row = dict(conn.execute("SELECT * FROM articles WHERE id = ?", (dup,)).fetchone())
+    ext = Extracted(title="Pörssisähkö", people=["Maija Toimittaja"], author_source="jsonld",
+                    byline_raw="Maija Toimittaja")
+    enriched = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+                "competitors_mentioned": [], "mentions_voltikka": False, "byline_people": [], "byline_agencies": []}
+    o = Outcome(dup, fetch_method="direct", final_url="https://yle.fi/a/74-1", ext=ext, title="Pörssisähkö",
+                published_at="2026-11-01T08:00:00Z", llm_scope="body", enriched=enriched)
+    apply(conn, Outlets(conn), row, o, L(), {})
+    assert conn.execute("SELECT COUNT(*) FROM articles WHERE id = ?", (dup,)).fetchone()[0] == 0
+    a = conn.execute("SELECT status, canonical_url, summary_fi FROM articles WHERE id = ?", (survivor,)).fetchone()
+    assert tuple(a) == ("enriched", "https://yle.fi/a/74-1", "x")
+    assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE article_id = ?", (survivor,)).fetchone()[0] == 1
+    assert conn.execute("SELECT article_id FROM article_urls WHERE url = 'https://yle.fi/a/74-1-copy'").fetchone()[0] == survivor
+
+
+def test_export_guards(conn, tmp_path):
+    import csv
+
+    # A syndicated copy (lower id) with the same date as the newest story's original: the lower id
+    # represents the story, as on the Laravel admin page.
+    same = _days_ago(8)
+    copy, yle = _article(conn, "https://yle.fi/a/copy", "yle", title="-2 % kopio", published=same)
+    aids = []
+    for n in range(3):
+        aid, yle = _article(conn, f"https://yle.fi/a/{n}", "yle", title=f"-{n} % sähkö",
+                            published=same if n == 2 else _days_ago(10 - n))
+        aids.append(aid)
+        [jid] = people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {}, None)
+    conn.execute("UPDATE articles SET syndication_of = ? WHERE id = ?", (aids[2], copy))
+    people.link_authors(conn, copy, yle, None, ["Maija Toimittaja"], {}, None)
+    conn.execute("UPDATE journalists SET title = '=HYPERLINK(\"x\")' WHERE id = ?", (jid,))
+    out = tmp_path / "x.csv"
+    assert journalists_csv(conn, str(out)) == 1
+    [row] = list(csv.DictReader(out.open()))
+    assert row["title"] == "'=HYPERLINK(\"x\")" and row["relevant_articles"] == "3"
+    assert row["article_1_title"] == "'-2 % kopio" and row["article_1_url"] == "https://yle.fi/a/copy"
+    # A future-dated article does not count towards the window.
+    future, yle = _article(conn, "https://yle.fi/a/future", "yle", published=_days_ago(-30))
+    people.link_authors(conn, future, yle, None, ["Liisa Virtanen"], {}, None)
+    for n in range(2):
+        aid, _ = _article(conn, f"https://yle.fi/a/l{n}", "yle", published=_days_ago(20 + n))
+        people.link_authors(conn, aid, yle, None, ["Liisa Virtanen"], {}, None)
+    assert journalists_csv(conn, str(out)) == 1
+    # No stories and an activity filter must not crash.
+    people.link_authors(conn, _article(conn, "https://yle.fi/a/old", "yle", published=_days_ago(400))[0],
+                        yle, None, ["Pekka Vanha"], {}, None)
+    assert journalists_csv(conn, str(out), min_articles=0, active_within_days=90) == 2
+    # A suppressed name is never exported, even when its row exists again.
+    conn.execute("INSERT INTO suppressed_names (name_hash, reason, added_at) VALUES (?, 'x', ?)",
+                 (people.name_hash("Maija Toimittaja"), now()))
+    assert journalists_csv(conn, str(out)) == 0
+
+
+def test_merge_refuses_same_or_missing_ids(conn):
+    aid, yle = _article(conn, "https://yle.fi/a/1", "yle")
+    [jid] = people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {}, None)
+    with pytest.raises(ValueError):
+        people.merge(conn, jid, jid)
+    with pytest.raises(KeyError):
+        people.merge(conn, jid, jid + 999)
+    assert conn.execute("SELECT COUNT(*) FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE journalist_id = ?", (jid,)).fetchone()[0] == 1
+
+
+def test_delete_redacts_names_with_extra_whitespace(conn):
+    aid, yle = _article(conn, "https://yle.fi/a/9", "yle")
+    conn.execute("UPDATE articles SET byline_raw = 'Liisa  Virtanen ja Matti Meikäläinen' WHERE id = ?", (aid,))
+    [jid] = people.link_authors(conn, aid, yle, None, ["Liisa Virtanen"], {}, "LIISA\nVIRTANEN")
+    people.delete(conn, jid, "objection")
+    assert conn.execute("SELECT byline_raw FROM articles WHERE id = ?", (aid,)).fetchone()[0] == \
+        "[poistettu] ja Matti Meikäläinen"
+
+
+def test_failed_author_page_keeps_social_contacts(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.ledger import Ledger
+
+    aid, yle = _article(conn, "https://yle.fi/a/74-5", "yle")
+    [kept] = people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {"Maija Toimittaja": "https://yle.fi/p/1"}, None)
+    [rebuilt] = people.link_authors(conn, aid, yle, None, ["Anna Svensson"], {"Anna Svensson": "https://yle.fi/p/2"}, None)
+    for jid, handle in ((kept, "https://x.com/MaijaToimittaja"), (rebuilt, "https://x.com/AnnaSvensson")):
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (?, 'social', ?, 'linked_from_outlet', 'https://yle.fi/p', ?)", (jid, handle, now()))
+
+    class FakeNet:
+        def __init__(self, *a):
+            pass
+
+        def get_text(self, url):
+            if url == "https://yle.fi/p/2":
+                return "<html>no handles any more</html>"
+            raise RuntimeError("HTTP 503")
+
+    monkeypatch.setattr(contacts, "Net", FakeNet)
+    contacts.run(conn, settings, Ledger(conn, "contacts", None))
+    social = {r[0] for r in conn.execute("SELECT journalist_id FROM contacts WHERE type = 'social'")}
+    assert social == {kept}   # the failed fetch keeps Maija's handle; Anna's page was re-read
+
+
+def test_llm_checks_the_budget_before_every_attempt(conn, settings):
+    import httpx
+
+    from press_db.apis import LLM
+    from press_db.ledger import BudgetExceeded, Ledger
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "not json"}}], "usage": {"cost": 0.015}})
+
+    settings.env["OPENROUTER_API_KEY"] = "test"
+    llm = LLM(settings, Ledger(conn, "fetch_and_enrich", 0.02))
+    llm.client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(BudgetExceeded):
+        llm.json("system", "user")
+    assert len(calls) == 1   # the JSON-repair retry is not sent over the cap

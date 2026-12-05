@@ -19,6 +19,8 @@ from .outlets import Outlets
 from .text import screen
 from .urls import normalize_url, slug_text
 
+RESOLVE_RETRY_DAYS = 9   # production runs weekly; 9 days gives a failed link one more run
+
 SCREEN_SYSTEM = (
     "You screen news headlines for a media-monitoring database. Topic:\n{topic}\n\n"
     "For each numbered item (headline, optional snippet or URL words) decide whether the article is "
@@ -30,12 +32,12 @@ SCREEN_SYSTEM = (
 
 # -- recording ------------------------------------------------------------------------------
 def record(conn, topic: str, source: str, detail: str, url: str, title: str | None,
-           snippet: str | None, published_at: str | None) -> bool:
+           snippet: str | None, published_at: str | None, outlet_hint: str | None = None) -> bool:
     cur = conn.execute(
-        "INSERT OR IGNORE INTO discoveries (topic, source, detail, raw_url, title, snippet, published_at, found_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO discoveries (topic, source, detail, raw_url, title, snippet, published_at, found_at, "
+        "outlet_hint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (topic, source, detail, url, (title or "").strip() or None, (snippet or "").strip()[:600] or None,
-         published_at, now()),
+         published_at, now(), (outlet_hint or "").strip().lower() or None),
     )
     return cur.rowcount == 1
 
@@ -72,6 +74,7 @@ def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], d
         for n, fut in enumerate(futures, 1):
             label, query, site, items, exc = fut.result()   # BudgetExceeded propagates and stops the job
             ledger.count("google_site_calls" if site else "google_calls")
+            ledger.outcome("google_search", exc is None)
             if exc is not None:
                 ledger.count("google_errors")
                 ledger.error(f"{query} [{label}]: {exc}")
@@ -80,7 +83,7 @@ def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], d
             for item in items:
                 ts = _date(item.get("timestamp"))
                 if record(conn, topic.key, "query", f"{query} [{label}]", item["url"], item.get("title"),
-                          item.get("snippet"), ts):
+                          item.get("snippet"), ts, item.get("source") or item.get("domain")):
                     ledger.count("google_items_new")
             if label != "daily":
                 conn.execute("INSERT OR REPLACE INTO search_log (detail, items, done_at) VALUES (?, ?, ?)",
@@ -202,8 +205,10 @@ def _ingest(conn, settings, ledger, net: Net, url: str, source: str, since: date
         return
     except (FetchError, Exception) as exc:   # one broken feed must not stop discovery
         ledger.count("feed_errors")
+        ledger.outcome("feed", False)
         ledger.error(f"{source} {url}: {exc}")
         return
+    ledger.outcome("feed", True)
     try:
         children = sitemap_children(xml_text)
         if children and depth < 2:
@@ -270,16 +275,23 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
     and date, so only one of those links is resolved and the rest reuse its article.
     """
     topic = settings.topic
+    # A failed resolution is retried while the discovery is younger than RESOLVE_RETRY_DAYS, which
+    # spans the next weekly run.
     rows = conn.execute(
         "SELECT * FROM discoveries WHERE topic = ? AND article_id IS NULL AND screen IN ('strong', 'llm_yes') "
-        "AND (resolve_error IS NULL OR found_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 days'))",
-        (topic.key,)).fetchall()
+        "AND (resolve_error IS NULL OR found_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
+        (topic.key, f"-{RESOLVE_RETRY_DAYS} days")).fetchall()
 
+    # The publisher Google names is part of the key, so two outlets' identical wire copies (same
+    # title, snippet and date) stay separate. Rows from before 004 have no hint; they only match
+    # each other, so a new result for an old article is resolved once more (and then merged by URL).
     def key(r):
-        return (r["title"] or "", r["snippet"] or "", (r["published_at"] or "")[:10]) if r["source"] == "query" else None
+        if r["source"] != "query":
+            return None
+        return (r["title"] or "", r["snippet"] or "", (r["published_at"] or "")[:10], r["outlet_hint"] or "")
 
     known = {key(r): r["article_id"] for r in conn.execute(
-        "SELECT title, snippet, published_at, source, article_id FROM discoveries "
+        "SELECT title, snippet, published_at, source, outlet_hint, article_id FROM discoveries "
         "WHERE topic = ? AND source = 'query' AND article_id IS NOT NULL", (topic.key,))}
     pending, later, queued = [], [], set()
     for row in rows:
@@ -307,6 +319,7 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
             if exc is not None:
                 conn.execute("UPDATE discoveries SET resolve_error = ? WHERE id = ?", (str(exc)[:300], row["id"]))
                 ledger.count("resolve_errors")
+                ledger.outcome("google_link", False)
                 continue
             article_id = upsert_article(conn, topic.key, url, outlets, row)
             conn.execute("UPDATE discoveries SET article_id = ?, resolve_error = NULL WHERE id = ?",
@@ -314,6 +327,7 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
             if key(row):
                 known[key(row)] = article_id
             ledger.count("articles_linked")
+            ledger.outcome("google_link", True)
             if n % 200 == 0:
                 ledger.flush()
                 print(f"  promote: {n}/{len(pending)} resolved", flush=True)

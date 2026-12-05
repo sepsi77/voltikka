@@ -9,7 +9,7 @@ personal data that must not enter the site database, its local production snapsh
 ## Production (since 2026-12-05)
 
 - Runs in the Temporal worker role (`orchestration/`): Schedule `press-db-weekly` (group
-  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `contacts`, `freshness` as
+  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `freshness`, `contacts` as
   `python -m press_db.cli` steps (command kind `press-db`). The image installs the package as a
   path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`.
 - The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
@@ -18,6 +18,14 @@ personal data that must not enter the site database, its local production snapsh
   (`laravel/app/Filament/AGENTS.md`). Laravel never migrates it; `connect()` here does.
 - Backup: spatie/laravel-backup dumps it with the nightly database backup when the file exists
   (`laravel/config/backup.php`); the server's restic backup covers only MySQL, not the volume.
+- **Not a staged import** (agent decision 2026-12-05, Greptile PR #60): the repo rule "fetch to a
+  payload file, then store" protects Laravel imports whose one store transaction can fail after a
+  paid fetch. press-db stores every search result, discovery and article as soon as it arrives,
+  skips finished month windows (`search_log`) and re-runs idempotently, so a failure loses at
+  most the item in flight; a payload file would also have to hold full article text, which is
+  not stored on purpose.
+- **Exit status:** a job whose work all failed ends `failed`, and `budget_stopped` also exits
+  non-zero, so the Temporal step reports one Sentry Issue.
 - Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`
   (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`); `OPENROUTER_API_KEY` is the
   site's. No Decodo in production: the fetcher skips it without credentials.
@@ -47,6 +55,22 @@ personal data that must not enter the site database, its local production snapsh
   never worked around. Any further loosening is the user's legal decision. A robots.txt behind a
   bot challenge (401/403, Cloudflare on verkkouutiset.fi) is read through Firecrawl and obeyed;
   only when that fails too is the site treated as closed.
+- **robots.txt errors:** a 5xx answer, a network error or an unsafe redirect while reading it means
+  complete disallow for that origin for the run (RFC 9309); other 4xx means no robots.txt. A
+  redirect is checked against robots.txt at its final URL.
+- **No internal addresses:** every request and redirect hop goes through `net._refuse_internal`,
+  which refuses loopback, private, link-local, reserved and multicast destinations. The worker
+  shares a Docker network with MySQL and Redis; do not remove the hook.
+- **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
+  `feed`, `google_link`, `article`); a kind with work and no success makes the job `failed`. The
+  CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
+- **Google-link retries:** a failed resolution is retried for 9 days, so a weekly run gets one
+  more try. The promote dedupe key includes the publisher Google names (`outlet_hint`, migration
+  004), so identical wire copies of two outlets stay separate.
+- **Exports agree:** press-db's CSV and the Filament page use the same 365-day window capped at
+  now, the newest copy of a syndicated story (lower article id on a date tie), suppressed
+  emails and name hashes, and a leading `'` on text cells that start with = + - @.
+- **Config `extends`:** relative paths resolve against the file that declares them.
 - **No full article text is stored**; it lives in memory for one article.
 - **Every LLM-returned name, title, organisation and competitor must appear in the text the model
   saw** (`enrich.clean`). Competitor mentions come from alias matching only.

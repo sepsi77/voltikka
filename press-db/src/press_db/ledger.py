@@ -25,6 +25,11 @@ class Ledger:
         self._pending: list[tuple] = []
         self.counts: dict[str, int] = {}
         self.errors: list[str] = []
+        # kind -> [succeeded, failed] for job items: Google searches (DataForSEO), feeds, Google
+        # links, articles (fetch + LLM). A kind with work and no success fails the job. Raw API call
+        # flags are not used: DataForSEO "no results" (40102) and a Firecrawl fallback that fails on
+        # one hard site record ok=0 without being a job failure.
+        self.outcomes: dict[str, list[int]] = {}
         month_start = datetime.now(UTC).strftime("%Y-%m-01T00:00:00Z")
         self.spent_before = conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) FROM api_calls WHERE job = ? AND created_at >= ?",
@@ -51,6 +56,15 @@ class Ledger:
         with self._lock:
             self.spent_run += cost
             self._pending.append((self.run_id, self.job, service, endpoint, int(ok), cost, now()))
+
+    def outcome(self, kind: str, ok: bool) -> None:
+        with self._lock:
+            self.outcomes.setdefault(kind, [0, 0])[0 if ok else 1] += 1
+
+    def all_failed(self) -> list[str]:
+        """Kinds of work this run did without a single success."""
+        with self._lock:
+            return sorted(k for k, (ok, failed) in self.outcomes.items() if failed and not ok)
 
     def count(self, key: str, n: int = 1) -> None:
         with self._lock:

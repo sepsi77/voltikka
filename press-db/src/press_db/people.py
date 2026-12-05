@@ -61,6 +61,11 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
 
 def merge(conn, keep_id: int, drop_id: int) -> None:
     """Manual merge after review: move articles and contacts of drop_id to keep_id."""
+    if keep_id == drop_id:
+        raise ValueError(f"cannot merge journalist {keep_id} into itself")
+    for jid in (keep_id, drop_id):
+        if not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone():
+            raise KeyError(f"journalist {jid} not found")
     conn.execute("BEGIN")
     conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
@@ -114,4 +119,6 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
 def _redact(byline: str | None, name: str) -> str | None:
     if not byline:
         return byline
-    return re.sub(re.escape(name), "[poistettu]", byline, flags=re.I)
+    # Any run of whitespace between the name's words matches ("Liisa  Virtanen").
+    pattern = r"\s+".join(re.escape(part) for part in name.split())
+    return re.sub(pattern, "[poistettu]", byline, flags=re.I)

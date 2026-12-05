@@ -85,10 +85,40 @@ final class PressJournalistCsvExport
             $query->activeWithinDays($days);
         }
         if (($search = $text('search')) !== null) {
-            $query->where('journalists.full_name', 'like', '%'.$search.'%');
+            self::applySearch($query, $search);
         }
 
         return $query;
+    }
+
+    /**
+     * The table's name search (Filament's split search terms): every whitespace-separated word
+     * (a quoted phrase stays one word) must match full_name, with LIKE wildcards escaped.
+     */
+    private static function applySearch(Builder $query, string $search): void
+    {
+        $words = array_filter(
+            str_getcsv(preg_replace('/(\s|\x{3164}|\x{1160})+/u', ' ', $search), separator: ' ', escape: '\\'),
+            fn ($word): bool => filled($word),
+        );
+
+        foreach ($words as $word) {
+            $pattern = '%'.str_replace(['!', '[', '%', '_'], ['!!', '![', '!%', '!_'], $word).'%';
+            $query->whereRaw("journalists.full_name like ? escape '!'", [$pattern]);
+        }
+    }
+
+    /**
+     * A text cell that a spreadsheet would read as a formula gets a leading single quote.
+     * Publisher-controlled text (titles, names, angles, contact values) reaches these cells.
+     */
+    private static function safeText(mixed $value): mixed
+    {
+        if (! is_string($value) || $value === '') {
+            return $value;
+        }
+
+        return in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$value : $value;
     }
 
     /** @return list<mixed> */
@@ -107,6 +137,7 @@ final class PressJournalistCsvExport
         uksort($angles, fn (string $a, string $b): int => [$angles[$b], $order[$a]] <=> [$angles[$a], $order[$b]]);
 
         $contact = $journalist->bestContact;
+        // Numeric cells (id, count, score) stay as they are; every text cell goes through safeText().
         $row = [
             $journalist->id,
             $journalist->full_name,
@@ -127,6 +158,13 @@ final class PressJournalistCsvExport
 
         foreach (array_slice($stories, 0, 3) as $story) {
             array_push($row, $story->title, $story->canonical_url, substr((string) $story->published_at, 0, 10));
+        }
+
+        $numeric = [0, 7, 8];
+        foreach ($row as $index => $value) {
+            if (! in_array($index, $numeric, true)) {
+                $row[$index] = self::safeText($value);
+            }
         }
 
         return array_pad($row, count(self::COLUMNS), '');

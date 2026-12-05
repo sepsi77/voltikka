@@ -63,8 +63,9 @@ uv run press-db --settings config/test/settings.yaml run-all
 
 - **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`). Schedule
   `press-db-weekly` (group `press-db`, `orchestration/src/voltikka_orchestration/schedules.py`)
-  runs `discover`, `enrich`, `contacts` and `freshness` every Monday at 13:00 Helsinki. A failed
-  step sends one Sentry Issue; the later steps still run.
+  runs `discover`, `enrich`, `freshness` and `contacts` every Monday at 13:00 Helsinki (freshness
+  before contacts, so pattern emails follow a changed primary outlet). A failed step sends one
+  Sentry Issue; the later steps still run.
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
   includes it.
@@ -77,10 +78,15 @@ uv run press-db --settings config/test/settings.yaml run-all
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli delete-journalist 123 --reason "erasure request"'
   ```
 
-  A write (delete, suppress, merge) is a production data change. A deletion also stays in backups for up to
-  30 days (GCS soft delete).
-- **First load (2026-12-05):** the local database with the 12-month backfill was copied to the
-  volume, so production did not repeat the research.
+  A write (delete, suppress, merge) is a production data change. A deletion does not reach
+  existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
+  ones for 8 weeks, monthly ones for 4 months and yearly ones for 2 years
+  (`laravel/config/backup.php`), and GCS keeps a deleted archive for 30 more days (soft delete).
+  After restoring a backup, run `delete-journalist` again for every erasure made after it; the
+  suppression list in the restored file is as old as the backup.
+- **First load (2026-12-05):** the local database with the 12-month backfill is copied to the
+  volume once with `scripts/push-to-production.sh --apply` (without `--apply` it only shows the
+  plan), so production does not repeat the research. It refuses to overwrite an existing database.
 
 ### Measured cost (2026-12-05)
 

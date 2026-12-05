@@ -18,6 +18,11 @@
 !docker-worker-entrypoint.sh
 !orchestration
 !forecast
+# The journalist database (VOL-51): only its package and config, never its local data/,
+# exports/ or .env (personal data and keys).
+!press-db/pyproject.toml
+!press-db/src
+!press-db/config
 **/.venv
 **/__pycache__
 **/.pytest_cache

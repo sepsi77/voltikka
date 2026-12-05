@@ -28,29 +28,45 @@ def sync(conn, settings) -> None:
                 o.get("email_pattern_source"), o.get("notes"), jdump(o),
             ),
         )
-        _fold_host_outlets(conn, o)
+    _fold_host_outlets(conn, settings.outlets)
 
 
-def _fold_host_outlets(conn, seed: dict) -> None:
+def _fold_host_outlets(conn, seeds: list[dict]) -> None:
     """A host seen through Google before it became a seed outlet has its own non-core row, keyed by
-    the host. Move its articles and journalists to the seed and drop it, so one domain maps to one
-    outlet. A journalist that already exists at the seed is merged into that row."""
+    the host. After every seed is upserted, each article of such a row is re-mapped by the full
+    outlet index (path prefixes respected: yle.fi/a/7- is Svenska Yle), its journalists move to the
+    outlet most of their articles now map to, and the row is dropped. A journalist that already
+    exists at the target outlet is merged into that row."""
     from .people import merge
 
-    seed_id = conn.execute("SELECT id FROM outlets WHERE key = ?", (seed["key"],)).fetchone()[0]
-    for domain in seed.get("domains", []):
-        row = conn.execute("SELECT id FROM outlets WHERE key = ? AND core = 0", (domain,)).fetchone()
-        if not row:
-            continue
-        old = row[0]
-        conn.execute("UPDATE articles SET outlet_id = ? WHERE outlet_id = ?", (seed_id, old))
+    fallback: dict[str, int] = {}   # domain -> first seed (config order) that lists it
+    for seed in seeds:
+        seed_id = conn.execute("SELECT id FROM outlets WHERE key = ?", (seed["key"],)).fetchone()[0]
+        for domain in seed.get("domains", []):
+            fallback.setdefault(domain, seed_id)
+    folded = {r[0]: r[1] for r in conn.execute(
+        f"SELECT id, key FROM outlets WHERE core = 0 AND key IN ({','.join('?' * len(fallback))})",
+        list(fallback)).fetchall()} if fallback else {}
+    if not folded:
+        return
+    index = OutletIndex([r for r in Outlets(conn).rows.values() if r["id"] not in folded])
+    for old, domain in folded.items():
+        targets = set()
+        for aid, url in conn.execute("SELECT id, canonical_url FROM articles WHERE outlet_id = ?", (old,)).fetchall():
+            target = index.find(url) or fallback[domain]
+            conn.execute("UPDATE articles SET outlet_id = ? WHERE id = ?", (target, aid))
+            targets.add(target)
         for jid, key in conn.execute("SELECT id, name_key FROM journalists WHERE primary_outlet_id = ?", (old,)).fetchall():
+            counts = conn.execute(
+                "SELECT a.outlet_id, COUNT(*) AS n FROM article_authors aa JOIN articles a ON a.id = aa.article_id "
+                "WHERE aa.journalist_id = ? GROUP BY a.outlet_id ORDER BY n DESC, a.outlet_id", (jid,)).fetchall()
+            target = next((r[0] for r in counts if r[0] in targets), fallback[domain])
             twin = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
-                                (key, seed_id)).fetchone()
+                                (key, target)).fetchone()
             if twin:
                 merge(conn, twin[0], jid)
             else:
-                conn.execute("UPDATE journalists SET primary_outlet_id = ? WHERE id = ?", (seed_id, jid))
+                conn.execute("UPDATE journalists SET primary_outlet_id = ? WHERE id = ?", (target, jid))
         conn.execute("DELETE FROM outlets WHERE id = ?", (old,))
 
 

@@ -19,6 +19,11 @@ def _job(conn, settings, name: str, fn) -> str:
     status = "ok"
     try:
         fn(ledger)
+        failed = ledger.all_failed()
+        if failed:
+            # One bad item never stops a job, but a job whose every call or item failed is a failure.
+            status = "failed"
+            ledger.error("nothing succeeded: " + ", ".join(failed))
     except BudgetExceeded as exc:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
@@ -126,29 +131,36 @@ def main(argv=None) -> int:
     settings = load_settings(args.settings)
     conn = connect(settings.database)
     sync(conn, settings)
+    statuses: list[str] = []
 
     if args.cmd == "init":
         print(f"database ready: {settings.database}")
     elif args.cmd == "discover":
-        job_discover(conn, settings)
+        statuses.append(job_discover(conn, settings))
     elif args.cmd == "backfill":
-        job_backfill(conn, settings, args.months or int(settings.get("backfill.months", 12)),
-                     google=not args.no_google, archives=not args.no_archives)
+        statuses.append(job_backfill(conn, settings, args.months or int(settings.get("backfill.months", 12)),
+                                     google=not args.no_google, archives=not args.no_archives))
     elif args.cmd == "enrich":
-        job_enrich(conn, settings, args.limit, args.retry_no_author)
+        statuses.append(job_enrich(conn, settings, args.limit, args.retry_no_author))
     elif args.cmd == "reclassify":
         print(pipeline.reclassify(conn, settings))
     elif args.cmd == "contacts":
-        job_contacts(conn, settings)
+        statuses.append(job_contacts(conn, settings))
     elif args.cmd == "freshness":
-        job_freshness(conn, settings)
+        statuses.append(job_freshness(conn, settings))
     elif args.cmd == "run-all":
+        jobs = [lambda: job_discover(conn, settings), lambda: job_enrich(conn, settings, args.limit),
+                lambda: job_contacts(conn, settings), lambda: job_freshness(conn, settings)]
         if args.backfill:
-            job_backfill(conn, settings, int(settings.get("backfill.months", 12)))
-        job_discover(conn, settings)
-        job_enrich(conn, settings, args.limit)
-        job_contacts(conn, settings)
-        job_freshness(conn, settings)
+            jobs.insert(0, lambda: job_backfill(conn, settings, int(settings.get("backfill.months", 12))))
+        first_exc = None
+        for job in jobs:   # every job runs; an unexpected exception is raised after the last one
+            try:
+                statuses.append(job())
+            except Exception as exc:
+                first_exc = first_exc or exc
+        if first_exc:
+            raise first_exc
     elif args.cmd == "export":
         n = export.journalists_csv(conn, args.out, min_articles=args.min_articles, window_days=args.window_days,
                                    angle=args.angle, outlet_type=args.outlet_type,
@@ -189,7 +201,8 @@ def main(argv=None) -> int:
         print(f"{sched['discover_and_enrich']} {cmd} discover && {cmd} enrich >> data/cron.log 2>&1")
         print(f"{sched['contacts']} {cmd} contacts >> data/cron.log 2>&1")
         print(f"{sched['freshness']} {cmd} freshness >> data/cron.log 2>&1")
-    return 0
+    # A job that ended failed or budget_stopped exits non-zero (one Sentry Issue in production).
+    return 1 if any(s != "ok" for s in statuses) else 0
 
 
 if __name__ == "__main__":

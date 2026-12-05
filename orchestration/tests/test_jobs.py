@@ -973,7 +973,7 @@ EXPECTED_SCHEDULES = {
     "spot-check-freshness": ("spot", [["spot:check-freshness"]], [(list(range(24)), 10, None, None)]),
     "spot-fetch-neighbours": ("spot", [["spot:fetch-neighbours"]], [(list(range(24)), 25, None, None)]),
     "spot-fetch-forecast": ("spot", [["spot:fetch-forecast"]], [([0, 6, 12, 18], 0, None, None)]),
-    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["contacts"], ["freshness"]], [([13], 0, 1, None)]),
+    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["freshness"], ["contacts"]], [([13], 0, 1, None)]),
 }
 
 

@@ -116,8 +116,9 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
     "press-db-weekly": ("press-db", [at([13], 0, weekday=1)], job(
         Step(["discover"], 120, kind="press-db"),
         Step(["enrich"], 180, always=True, kind="press-db"),
-        Step(["contacts"], 60, always=True, kind="press-db"),
         Step(["freshness"], 10, always=True, kind="press-db"),
+        # After freshness: pattern emails follow the primary outlet that freshness may have changed.
+        Step(["contacts"], 60, always=True, kind="press-db"),
     )),
 }
 

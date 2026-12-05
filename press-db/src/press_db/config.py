@@ -65,13 +65,24 @@ def _load_yaml(path: Path) -> dict:
         return yaml.safe_load(fh) or {}
 
 
+_PATH_KEYS = ("extends", "database", "topic", "outlets")
+
+
+def _absolute_paths(raw: dict, directory: Path) -> dict:
+    for key in _PATH_KEYS:
+        if raw.get(key):
+            raw[key] = str((directory / raw[key]).resolve())
+    return raw
+
+
 def load_settings(path: str | Path | None = None) -> Settings:
     path = Path(path or os.environ.get("PRESS_DB_SETTINGS") or DEFAULT_SETTINGS).resolve()
-    raw = _load_yaml(path)
-    # A test or local config can extend another settings file.
+    raw = _absolute_paths(_load_yaml(path), path.parent)
+    # A test or local config can extend another settings file. Each file's relative paths resolve
+    # against its own directory.
     if raw.get("extends"):
-        base_path = (path.parent / raw.pop("extends")).resolve()
-        raw = _merge(_load_yaml(base_path), raw)
+        base_path = Path(raw.pop("extends")).resolve()
+        raw = _merge(_absolute_paths(_load_yaml(base_path), base_path.parent), raw)
     base = path.parent
 
     topic_raw = _load_yaml((base / raw["topic"]).resolve())
