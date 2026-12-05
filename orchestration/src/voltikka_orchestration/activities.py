@@ -31,6 +31,7 @@ HEARTBEAT_SECONDS = 10
 class CommandRequest:
     # "artisan": php artisan <args> in the Laravel directory.
     # "model": python -m <S_MODEL_MODULE> <args> (stub result when no module is configured).
+    # "press-db": python -m press_db.cli <args> (journalist database, VOL-51).
     kind: str
     args: list[str]
     # True: on worker shutdown (deploy) kill the child at once; the new worker repeats the attempt.
@@ -95,6 +96,10 @@ class Activities:
         if request.kind == "model":
             assert self._settings.s_model_module is not None
             return [sys.executable, "-m", self._settings.s_model_module, *request.args], None
+        if request.kind == "press-db":
+            # The journalist database (../press-db): settings and database path come from the image
+            # environment (PRESS_DB_SETTINGS, PRESS_DB_DATABASE).
+            return [sys.executable, "-m", "press_db.cli", *request.args], None
         raise ApplicationError(f"Unknown command kind {request.kind}", non_retryable=True)
 
     @activity.defn(name="run_command")

@@ -62,6 +62,10 @@ servers:
         FORECAST_STORE_DIR: /app/storage/app/forecast-models
       secret:
         - TEMPORAL_API_KEY
+        # press-db (VOL-51) runs in this role only. OPENROUTER_API_KEY comes from the shared env.
+        - DATAFORSEO_LOGIN
+        - DATAFORSEO_PASSWORD
+        - FIRECRAWL_API_KEY
 
 ssh:
   user: deploy

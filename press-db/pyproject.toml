@@ -1,0 +1,28 @@
+[project]
+name = "press-db"
+version = "0.1.0"
+description = "Journalist database for Voltikka PR: finds Finnish electricity-price news and who wrote it (VOL-51)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "lxml>=5",
+    "pyyaml>=6",
+    "python-dotenv>=1",
+]
+
+[project.scripts]
+press-db = "press_db.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/press_db"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

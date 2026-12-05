@@ -54,6 +54,11 @@ scheduler would run its `contracts:complete-import`).
   reports during replay. `LoggingIntegration(event_level=None)`: a log line is never an Issue, so
   `report_issue` sends exactly one event. Not covered: a nondeterminism error raised by the SDK
   outside workflow code (it fails the workflow, visible only in the Temporal UI).
+- Command kind `press-db` (`Step.kind`, `activities._argv`): `python -m press_db.cli <args>`, the
+  journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its only job is
+  `press-db-weekly` in group `press-db`, which has no `console.php` counterpart (never ran in the
+  web scheduler), so `test_console_groups.py` compares artisan steps only and the group is not in
+  `TEMPORAL_SCHEDULE_GROUPS`. Apply it with `--apply --group press-db`.
 - `schedules.py`: creates or updates the Temporal Schedules; prints the plan without `--apply`.
   `JOBS` is the table of every phase 2 job (Helsinki times, steps, group); `--group
   collectors|maintenance|spot|morning|s-forecast` or `--only <id>` selects schedules for the

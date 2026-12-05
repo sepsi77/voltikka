@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Exports\ContractOrderClickCsvExport;
 use App\Filament\Exports\PageFeedbackCsvExport;
+use App\Filament\Exports\PressJournalistCsvExport;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -63,6 +64,9 @@ class AdminPanelProvider extends PanelProvider
                     ->name('contract-order-clicks.export');
                 Route::get('/page-feedback/export', PageFeedbackCsvExport::class)
                     ->name('page-feedback.export');
+                // Not under /press-journalists/: the resource's view route /{record} would match it.
+                Route::get('/press-journalists-export', PressJournalistCsvExport::class)
+                    ->name('press-journalists.export');
             });
     }
 }

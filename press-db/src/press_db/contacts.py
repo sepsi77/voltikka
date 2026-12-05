@@ -1,0 +1,177 @@
+"""Weekly contact enrichment for journalists with at least one relevant article.
+
+Professional contact data only: work email, published work phone, title, desk, the outlet's author
+page and a social handle that page links to. Every row keeps source_url and collected_at.
+No LinkedIn and no page that needs a login.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import urlsplit
+
+from bs4 import BeautifulSoup
+
+from .apis import LLM
+from .bylines import first_last
+from .db import now
+from .ledger import BudgetExceeded
+from .net import Net
+from .outlets import Outlets
+from .text import ascii_name, fold, name_key
+
+SOCIAL = re.compile(r"https?://(?:www\.)?(bsky\.app/profile/[^/?#\s\"']+|(?:x|twitter)\.com/[A-Za-z0-9_]{1,15})(?=[/?#\"'\s]|$)")
+NOT_HANDLES = {"intent", "share", "home", "search", "hashtag", "i", "login", "signup", "privacy", "tos"}
+STAFF_SYSTEM = (
+    "You read a Finnish or Swedish newsroom contact page. List every named journalist or editor with "
+    "the work contact details the page itself shows. Return JSON: {\"people\": [{\"name\": str, "
+    "\"title\": str|null, \"desk\": str|null, \"email\": str|null, \"phone\": str|null}]}. Copy names, "
+    "emails and phone numbers exactly as written. Never invent or complete an address."
+)
+
+
+def run(conn, settings, ledger) -> None:
+    outlets = Outlets(conn)
+    net = Net(settings, ledger)
+    journalists = [dict(r) for r in conn.execute(
+        "SELECT DISTINCT j.* FROM journalists j JOIN article_authors aa ON aa.journalist_id = j.id "
+        "JOIN articles a ON a.id = aa.article_id WHERE a.is_relevant = 1")]
+    by_outlet: dict[int, list[dict]] = {}
+    for j in journalists:
+        by_outlet.setdefault(j["primary_outlet_id"], []).append(j)
+
+    # 1. Outlet email pattern. A generated address that no longer matches the journalist's current
+    # outlet pattern (or whose outlet has none) is stale and removed.
+    for outlet_id, people in by_outlet.items():
+        outlet = outlets.get(outlet_id)
+        pattern = outlet["email_pattern"]
+        for j in people:
+            email = pattern_email(pattern, j["full_name"]) if pattern else None
+            conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' "
+                         "AND status = 'pattern_generated' AND value != ?", (j["id"], email or ""))
+            if email:
+                _add(conn, j["id"], "email", email, "pattern_generated",
+                     outlet["email_pattern_source"] or f"outlet email pattern: {pattern}")
+                ledger.count("emails_pattern")
+
+    # 2. Staff and masthead pages
+    llm = None
+    for outlet_id, people in by_outlet.items():
+        outlet = outlets.get(outlet_id)
+        pages = outlet["config"].get("staff_pages") or []
+        if not pages:
+            continue
+        index = {name_key(j["full_name"]): j for j in people}
+        for page_url in pages:
+            try:
+                html = net.get_text(page_url)
+            except BudgetExceeded:
+                raise
+            except Exception as exc:   # a broken staff page must not stop the job
+                ledger.error(f"staff page {page_url}: {exc}")
+                continue
+            text = BeautifulSoup(html, "lxml").get_text("\n", strip=True)
+            llm = llm or LLM(settings, ledger)
+            result = llm.json(STAFF_SYSTEM, text[:30000], max_tokens=6000)
+            ledger.count("staff_pages_read")
+            folded_page = fold(text)
+            for p in result.get("people") or []:
+                j = index.get(name_key(p.get("name") or ""))
+                if not j:
+                    continue
+                email = (p.get("email") or "").strip().lower()
+                if email and email in text.lower():
+                    _add(conn, j["id"], "email", email, "found_on_page", page_url)
+                    _promote_generated(conn, j["id"], email)
+                    ledger.count("emails_found_on_page")
+                phone = (p.get("phone") or "").strip()
+                if phone and fold(phone) and fold(phone) in folded_page:
+                    _add(conn, j["id"], "phone", phone, "found_on_page", page_url)
+                title, desk = p.get("title"), p.get("desk")
+                if (title and fold(title) in folded_page) or (desk and fold(desk) in folded_page):
+                    conn.execute("UPDATE journalists SET title = COALESCE(?, title), desk = COALESCE(?, desk) "
+                                 "WHERE id = ?", (title if title and fold(title) in folded_page else None,
+                                                  desk if desk and fold(desk) in folded_page else None, j["id"]))
+            ledger.flush()
+
+    # 3. Author pages linked from articles, and the personal social handles they link to.
+    # Share buttons and the outlet's own accounts appear on every author page, so a handle is kept
+    # only when exactly one journalist's author page links to it (counting handles kept from earlier
+    # runs for journalists whose page could not be read now).
+    if settings.get("contacts.fetch_author_pages", True):
+        rows = conn.execute(
+            "SELECT DISTINCT aa.journalist_id, aa.author_url, j.primary_outlet_id FROM article_authors aa "
+            "JOIN journalists j ON j.id = aa.journalist_id WHERE aa.author_url IS NOT NULL").fetchall()
+        found: dict[str, set[tuple[int, str]]] = {}
+        read_ok: set[int] = set()
+        read_failed: set[int] = set()
+        for journalist_id, author_url, outlet_id in rows:
+            outlet = outlets.get(outlet_id)
+            host = urlsplit(author_url).netloc.lower()
+            if not any(host == d or host.endswith("." + d) for d in outlet["domains"]):
+                continue   # only the outlet's own author pages
+            _add(conn, journalist_id, "author_page", author_url, "linked_from_outlet", author_url)
+            try:
+                html = net.get_text(author_url)
+            except BudgetExceeded:
+                raise
+            except Exception:   # a missing author page is not an error worth stopping for
+                read_failed.add(journalist_id)
+                continue
+            read_ok.add(journalist_id)
+            for handle in set(m.group(1) for m in SOCIAL.finditer(html)):
+                if handle.rsplit("/", 1)[-1].lower() not in NOT_HANDLES:
+                    found.setdefault(handle.lower(), set()).add((journalist_id, author_url))
+        # Rebuild social rows only for journalists whose every author page was read this run; a
+        # failed fetch keeps the handles found earlier.
+        rebuilt = sorted(read_ok - read_failed)
+        conn.executemany("DELETE FROM contacts WHERE journalist_id = ? AND type = 'social' "
+                         "AND status = 'linked_from_outlet'", [(jid,) for jid in rebuilt])
+        # Handles kept from earlier runs (journalists not rebuilt) still count as owners: a handle
+        # one of them already holds is ambiguous and not attributed to anyone new.
+        retained: dict[str, set[int]] = {}
+        for jid, value in conn.execute("SELECT journalist_id, value FROM contacts WHERE type = 'social' "
+                                       "AND status = 'linked_from_outlet'"):
+            retained.setdefault(value.lower().removeprefix("https://"), set()).add(jid)
+        names = {j["id"]: j["full_name"] for j in journalists}
+        for handle, owners in found.items():
+            if len({j for j, _ in owners} | retained.get(handle, set())) == 1:
+                journalist_id, author_url = next(iter(owners))
+                if not handle_matches_name(handle, names.get(journalist_id, "")):
+                    continue   # an outlet or programme account, not the journalist's own
+                _add(conn, journalist_id, "social", "https://" + handle, "linked_from_outlet", author_url)
+                ledger.count("social_found")
+        ledger.flush()
+
+
+def handle_matches_name(handle: str, full_name: str) -> bool:
+    user = re.sub(r"[^a-z]", "", ascii_name(handle.rsplit("/", 1)[-1].split(".")[0]))
+    parts = [re.sub(r"[^a-z]", "", ascii_name(p)) for p in full_name.split()]
+    return any(len(p) >= 4 and p in user for p in parts)
+
+
+def pattern_email(pattern: str, full_name: str) -> str | None:
+    tokens = full_name.split()
+    if any(re.fullmatch(r"[A-ZÅÄÖ]\.", t) for t in tokens[:1]):
+        return None   # an initial cannot fill {first}
+    first, last = first_last(full_name)
+    first, last = ascii_name(first), ascii_name(last)
+    if not first or not last:
+        return None
+    return pattern.format(first=first, last=last).lower()
+
+
+def _add(conn, journalist_id: int, kind: str, value: str, status: str, source_url: str) -> None:
+    conn.execute(
+        "INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (journalist_id, type, value) DO UPDATE SET collected_at = excluded.collected_at, "
+        "status = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.status ELSE contacts.status END, "
+        "source_url = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.source_url ELSE contacts.source_url END",
+        (journalist_id, kind, value, status, source_url, now()),
+    )
+
+
+def _promote_generated(conn, journalist_id: int, email: str) -> None:
+    """A published address that differs from the generated one means the pattern guess was wrong."""
+    conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' AND status = 'pattern_generated' "
+                 "AND value != ?", (journalist_id, email))

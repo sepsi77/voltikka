@@ -11,10 +11,14 @@ dependencies = [
     # it as a child process (python -m voltikka_forecast.s); they never import it. Its exact pins
     # (numpy, pandas, scikit-learn, ...) are locked in uv.lock here too.
     "voltikka-forecast",
+    # The journalist database (VOL-51, ../press-db). The press-db job steps start it as a child
+    # process (python -m press_db.cli); the worker never imports it.
+    "press-db",
 ]
 
 [tool.uv.sources]
 voltikka-forecast = { path = "../forecast", editable = false }
+press-db = { path = "../press-db", editable = false }
 
 [dependency-groups]
 dev = [

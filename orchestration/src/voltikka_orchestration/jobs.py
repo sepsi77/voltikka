@@ -106,6 +106,10 @@ class Step:
     # runs its commands with NO_FAILURE_ISSUE and the workflow sends its one Issue (run_step). Any
     # other failed store is final.
     fetch_retry_minutes: int = 0
+    # "artisan" (php artisan <args>) or "press-db" (python -m press_db.cli <args>, the journalist
+    # database of VOL-51; see ../press-db/). Workflow history from before this field replays
+    # unchanged: the default is the old behaviour and Temporal does not compare activity inputs.
+    kind: str = "artisan"
 
 
 @dataclass
@@ -149,7 +153,7 @@ async def artisan(step: Step, day: str | None = None, store: bool = False,
         options["schedule_to_close_timeout"] = until - workflow.now()
     return await workflow.execute_activity(
         "run_command",
-        CommandRequest("artisan", step.args, step.interruptible, day, skip_superseded),
+        CommandRequest(step.kind, step.args, step.interruptible, day, skip_superseded),
         result_type=CommandResult,
         **(store_options(options) if store else options),
     )

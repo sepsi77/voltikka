@@ -1,0 +1,220 @@
+"""press-db command line. Every job can be re-run safely: inserts are keyed and idempotent."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import contacts, discover, export, people, pipeline, report, scoring
+from .apis import LLM
+from .config import load_settings
+from .db import connect, now
+from .ledger import BudgetExceeded, Ledger
+from .net import Net
+from .outlets import Outlets, sync
+
+
+def _job(conn, settings, name: str, fn) -> str:
+    ledger = Ledger(conn, name, settings.get(f"budgets.{name}"))
+    status = "ok"
+    try:
+        fn(ledger)
+        failed = ledger.all_failed()
+        if failed:
+            # One bad item never stops a job, but a job whose every call or item failed is a failure.
+            status = "failed"
+            ledger.error("nothing succeeded: " + ", ".join(failed))
+    except BudgetExceeded as exc:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        status = "budget_stopped"
+        ledger.error(str(exc))
+    except Exception as exc:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")   # otherwise the run record below would be rolled back too
+        status = "failed"
+        ledger.error(f"{type(exc).__name__}: {exc}")
+        ledger.finish(status)
+        raise
+    ledger.finish(status)
+    print(f"{name}: {status} ${ledger.spent_run:.4f} {ledger.counts}")
+    return status
+
+
+def job_discover(conn, settings) -> str:
+    def run(ledger):
+        outlets = Outlets(conn)
+        net = Net(settings, ledger)
+        discover.google_news(conn, settings, ledger, discover.daily_window(settings),
+                             int(settings.get("google_news.daily_depth", 30)))
+        discover.outlet_feeds(conn, settings, ledger, net, outlets)
+        discover.screen_pending(conn, settings, ledger, LLM(settings, ledger))
+        discover.promote(conn, settings, ledger, net, outlets)
+    return _job(conn, settings, "discover", run)
+
+
+def job_backfill(conn, settings, months: int, google: bool = True, archives: bool = True) -> str:
+    def run(ledger):
+        outlets = Outlets(conn)
+        net = Net(settings, ledger)
+        if google:
+            discover.google_news(conn, settings, ledger, discover.month_windows(months),
+                                 int(settings.get("google_news.backfill_depth", 100)),
+                                 site_queries=bool(settings.get("google_news.site_queries", True)), outlets=outlets)
+        if archives:
+            discover.archives(conn, settings, ledger, net, outlets, months)
+        discover.screen_pending(conn, settings, ledger, LLM(settings, ledger))
+        discover.promote(conn, settings, ledger, net, outlets)
+    return _job(conn, settings, "backfill", run)
+
+
+def job_enrich(conn, settings, limit=None, retry_no_author=False) -> str:
+    return _job(conn, settings, "fetch_and_enrich",
+                lambda ledger: pipeline.fetch_and_enrich(conn, settings, ledger, limit, retry_no_author))
+
+
+def job_contacts(conn, settings) -> str:
+    return _job(conn, settings, "contacts", lambda ledger: contacts.run(conn, settings, ledger))
+
+
+def job_freshness(conn, settings) -> str:
+    return _job(conn, settings, "freshness", lambda ledger: scoring.run(conn, settings, ledger))
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="press-db", description=__doc__)
+    p.add_argument("--settings", help="settings.yaml path (default config/settings.yaml or $PRESS_DB_SETTINGS)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init", help="create or migrate the database and sync outlets.yaml")
+    sub.add_parser("discover", help="daily: Google News, RSS and news sitemaps, screening")
+    b = sub.add_parser("backfill", help="Google News month windows, per-outlet site queries and archive sitemaps")
+    b.add_argument("--months", type=int)
+    b.add_argument("--no-google", action="store_true")
+    b.add_argument("--no-archives", action="store_true")
+    e = sub.add_parser("enrich", help="fetch_and_enrich: fetch, extract, LLM-enrich and link journalists")
+    e.add_argument("--limit", type=int)
+    e.add_argument("--retry-no-author", action="store_true",
+                   help="re-read relevant fetched articles that have no byline (after a selector fix)")
+    sub.add_parser("reclassify", help="apply content_types to stored articles (after editing them)")
+    sub.add_parser("contacts", help="weekly contact enrichment")
+    sub.add_parser("freshness", help="monthly: primary outlet, inactive status, topic scores")
+    r = sub.add_parser("run-all", help="discover → enrich → freshness → contacts (add --backfill on a first run)")
+    r.add_argument("--backfill", action="store_true")
+    r.add_argument("--limit", type=int)
+    x = sub.add_parser("export", help="CSV of journalists (suppression list applied)")
+    x.add_argument("--out", required=True)
+    x.add_argument("--min-articles", type=int, default=3)
+    x.add_argument("--window-days", type=int, default=365)
+    x.add_argument("--angle")
+    x.add_argument("--outlet-type", choices=["national", "regional", "trade", "broadcast", "other"])
+    x.add_argument("--active-within-days", type=int)
+    x.add_argument("--min-score", type=float)
+    d = sub.add_parser("delete-journalist", help="GDPR erasure of one person")
+    d.add_argument("journalist_id", type=int)
+    d.add_argument("--reason", required=True)
+    d.add_argument("--no-suppress", action="store_true", help="for data clean-up only, e.g. a misparsed name")
+    s = sub.add_parser("suppress", help="add an email address (or with --name a person's name) to the suppression lists")
+    s.add_argument("email", nargs="?")
+    s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
+    s.add_argument("--reason", required=True)
+    m = sub.add_parser("merge-journalists", help="merge a reviewed possible_move duplicate into another row")
+    m.add_argument("keep_id", type=int)
+    m.add_argument("drop_id", type=int)
+    sub.add_parser("reviews", help="list unresolved same-name-at-another-outlet flags")
+    sub.add_parser("report", help="coverage, backfill depth, author extraction and costs")
+    sc = sub.add_parser("spot-check", help="write a random article sample for a manual check")
+    sc.add_argument("--out", required=True)
+    sc.add_argument("-n", type=int, default=30)
+    sc.add_argument("--seed", type=int)
+    sub.add_parser("crontab", help="print cron lines for the configured schedule")
+    args = p.parse_args(argv)
+
+    settings = load_settings(args.settings)
+    conn = connect(settings.database)
+    sync(conn, settings)
+    statuses: list[str] = []
+
+    if args.cmd == "init":
+        print(f"database ready: {settings.database}")
+    elif args.cmd == "discover":
+        statuses.append(job_discover(conn, settings))
+    elif args.cmd == "backfill":
+        statuses.append(job_backfill(conn, settings, args.months or int(settings.get("backfill.months", 12)),
+                                     google=not args.no_google, archives=not args.no_archives))
+    elif args.cmd == "enrich":
+        statuses.append(job_enrich(conn, settings, args.limit, args.retry_no_author))
+    elif args.cmd == "reclassify":
+        print(pipeline.reclassify(conn, settings))
+    elif args.cmd == "contacts":
+        statuses.append(job_contacts(conn, settings))
+    elif args.cmd == "freshness":
+        statuses.append(job_freshness(conn, settings))
+    elif args.cmd == "run-all":
+        jobs = [lambda: job_discover(conn, settings), lambda: job_enrich(conn, settings, args.limit),
+                lambda: job_freshness(conn, settings), lambda: job_contacts(conn, settings)]
+        if args.backfill:
+            jobs.insert(0, lambda: job_backfill(conn, settings, int(settings.get("backfill.months", 12))))
+        first_exc = None
+        for job in jobs:   # every job runs; an unexpected exception is raised after the last one
+            try:
+                statuses.append(job())
+            except Exception as exc:
+                first_exc = first_exc or exc
+        if first_exc:
+            raise first_exc
+    elif args.cmd == "export":
+        n = export.journalists_csv(conn, args.out, min_articles=args.min_articles, window_days=args.window_days,
+                                   angle=args.angle, outlet_type=args.outlet_type,
+                                   active_within_days=args.active_within_days, min_score=args.min_score)
+        print(f"wrote {n} journalists to {args.out}")
+    elif args.cmd == "delete-journalist":
+        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
+        print(f"deleted journalist {args.journalist_id}: {result}")
+    elif args.cmd == "suppress":
+        if not (args.email or args.name):
+            p.error("suppress needs an email address, --name, or both")
+        if args.email:
+            conn.execute("INSERT OR REPLACE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+                         (args.email.strip().lower(), args.reason, now()))
+            print(f"suppressed {args.email}")
+        if args.name:
+            conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
+                         (people.name_hash(args.name), args.reason, now()))
+            print("suppressed the name (stored as a hash)")
+    elif args.cmd == "merge-journalists":
+        people.merge(conn, args.keep_id, args.drop_id)
+        print(f"merged {args.drop_id} into {args.keep_id}")
+    elif args.cmd == "reviews":
+        print(report.table([dict(r) for r in conn.execute(
+            """SELECT r.journalist_id, j.full_name, o.key AS outlet, r.other_journalist_id, o2.key AS other_outlet,
+                      r.created_at FROM journalist_reviews r JOIN journalists j ON j.id = r.journalist_id
+               JOIN outlets o ON o.id = j.primary_outlet_id JOIN journalists j2 ON j2.id = r.other_journalist_id
+               JOIN outlets o2 ON o2.id = j2.primary_outlet_id WHERE r.resolved_at IS NULL""")]))
+    elif args.cmd == "report":
+        totals = conn.execute(
+            "SELECT COUNT(*) AS articles, SUM(is_relevant = 1) AS relevant, "
+            "(SELECT COUNT(*) FROM journalists) AS journalists, "
+            "(SELECT COUNT(*) FROM discoveries) AS discoveries FROM articles WHERE status = 'enriched'").fetchone()
+        print("Totals:", dict(totals))
+        print("\nCoverage and backfill depth per outlet\n" + report.table(report.coverage(conn)))
+        print("\nAuthor extraction on relevant articles\n" + report.table(report.authors(conn)))
+        print("\nRecent runs and cost\n" + report.table(report.costs(conn)))
+    elif args.cmd == "spot-check":
+        n = report.spot_check_sample(conn, args.out, args.n, args.seed)
+        print(f"wrote {n} articles to {args.out}")
+    elif args.cmd == "crontab":
+        cmd = f"cd {settings.path.parents[1]} && uv run press-db --settings {settings.path}"
+        sched = settings.get("schedule", {})
+        print("CRON_TZ=Europe/Helsinki")
+        # enrich runs even when discover failed (articles saved earlier still need it); the line
+        # still exits non-zero when either failed.
+        print(f"{sched['discover_and_enrich']} {cmd} discover >> data/cron.log 2>&1; d=$?; "
+              f"{cmd} enrich >> data/cron.log 2>&1; e=$?; exit $((d || e))")
+        print(f"{sched['contacts']} {cmd} contacts >> data/cron.log 2>&1")
+        print(f"{sched['freshness']} {cmd} freshness >> data/cron.log 2>&1")
+    # A job that ended failed or budget_stopped exits non-zero (one Sentry Issue in production).
+    return 1 if any(s != "ok" for s in statuses) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

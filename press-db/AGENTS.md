@@ -1,0 +1,93 @@
+# press-db
+
+Journalist database for Voltikka PR (VOL-51): discovers Finnish electricity-price news, extracts
+bylines, and keeps journalists, their articles, quoted sources and professional contacts. Python
+3.13 + uv, SQLite. Its own SQLite file, never the site MySQL database, on purpose: it holds
+personal data that must not enter the site database, its local production snapshot
+(`scripts/sync-production-database.sh`) or the public pages. README.md has setup, jobs and commands.
+
+## Production (since 2026-12-05)
+
+- Runs in the Temporal worker role (`orchestration/`): Schedule `press-db-weekly` (group
+  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `freshness`, `contacts` as
+  `python -m press_db.cli` steps (command kind `press-db`). The image installs the package as a
+  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`.
+- The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
+  (`PRESS_DB_DATABASE`, set in the Dockerfile). Only the worker writes it. The web role reads it
+  through the Laravel connection `press` for the read-only Filament page "Toimittajat"
+  (`laravel/app/Filament/AGENTS.md`). Laravel never migrates it; `connect()` here does.
+- Backup: spatie/laravel-backup dumps it with the nightly database backup when the file exists
+  (`laravel/config/backup.php`); the server's restic backup covers only MySQL, not the volume.
+- **Not a staged import** (agent decision 2026-12-05, Greptile PR #60): the repo rule "fetch to a
+  payload file, then store" protects Laravel imports whose one store transaction can fail after a
+  paid fetch. press-db stores every search result, discovery and article as soon as it arrives,
+  skips finished month windows (`search_log`) and re-runs idempotently, so a failure loses at
+  most the item in flight; a payload file would also have to hold full article text, which is
+  not stored on purpose.
+- **Exit status:** a job whose work all failed ends `failed`, and `budget_stopped` also exits
+  non-zero, so the Temporal step reports one Sentry Issue.
+- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`
+  (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`); `OPENROUTER_API_KEY` is the
+  site's. No Decodo in production: the fetcher skips it without credentials.
+
+## Files
+
+- `src/press_db/cli.py`: commands and job wrappers (`_job` creates the `runs` row and ledger).
+- `ledger.py`: run records, `api_calls` log, monthly budget caps. Workers record into a buffer;
+  only the main thread writes SQLite.
+- `discover.py`: Google News (DataForSEO), organic `site:` backfill, RSS/news sitemaps, archive
+  sitemaps, keyword + LLM headline screening, Google-link resolution (`promote`).
+- `net.py`: robots.txt-aware fetching (direct → Firecrawl → Decodo), per-host politeness, Google
+  `goto` redirect resolution including the JavaScript interstitial's `redirectUrl`.
+- `extract.py` + `bylines.py`: JSON-LD → meta → byline element; byline splitting, agency
+  detection, name validation.
+- `enrich.py`: the one LLM call per article and its validation (`clean`).
+- `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, syndication linking.
+- `people.py`: journalist resolution, manual merge, GDPR delete.
+- `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
+- `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
+
+## Decisions and constraints (do not change casually)
+
+- **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`, except for outlets with
+  `obey_robots: false` (the four Alma business titles; user decision 2026-12-05, VOL-51 option B).
+  `ai_restricted` outlets, Alma included, send only page-head metadata to the LLM. Paywalls are
+  never worked around. Any further loosening is the user's legal decision. A robots.txt behind a
+  bot challenge (401/403, Cloudflare on verkkouutiset.fi) is read through Firecrawl and obeyed;
+  only when that fails too is the site treated as closed.
+- **robots.txt errors:** a 5xx answer, a network error or an unsafe redirect while reading it means
+  complete disallow for that origin for the run (RFC 9309), raised as `RobotsUnavailable`: a feed
+  counts as failed and an article is retried later (it counts toward `max_attempts`). An explicit
+  Disallow is `RobotsDisallowed`: the feed is skipped and the article is stored head-only. Other
+  4xx means no robots.txt. For direct and Decodo fetches `Net._get` follows redirects itself and
+  checks robots.txt before each hop, so a disallowed URL is never requested. Firecrawl follows
+  redirects on its own servers: `fetch_page` can only check the final URL it reports and drop the
+  page after the (paid) request.
+- **No internal addresses:** every request and redirect hop goes through `net._refuse_internal`,
+  which refuses loopback, private, link-local, reserved and multicast destinations. The worker
+  shares a Docker network with MySQL and Redis; do not remove the hook.
+- **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
+  `feed`, `google_link`, `article`); a kind with work and no success makes the job `failed`. The
+  CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
+- **Google-link retries:** a failed resolution is retried for 9 days, so a weekly run gets one
+  more try. The promote dedupe key includes the publisher Google names (`outlet_hint`, migration
+  004), so identical wire copies of two outlets stay separate.
+- **Exports agree:** press-db's CSV and the Filament page use the same 365-day window capped at
+  now, the newest copy of a syndicated story (lower article id on a date tie), suppressed
+  emails and name hashes, and a leading `'` on text cells that start with = + - @.
+- **Config `extends`:** relative paths resolve against the file that declares them.
+- **No full article text is stored**; it lives in memory for one article.
+- **Every LLM-returned name, title, organisation and competitor must appear in the text the model
+  saw** (`enrich.clean`). Competitor mentions come from alias matching only.
+- **DataForSEO Google News needs `language_code: en` for Finnish queries**: `fi` returns 40102
+  (DataForSEO parser bug, 2026-12-05). The News endpoint rejects `site:` (40507), so per-outlet
+  backfill uses the organic endpoint, which accepts `fi` and date windows (`tbs=cdr:1,...`).
+- **Google result URLs are `google.com/goto` redirects.** Some answer with a JavaScript page whose
+  `var redirectUrl='...'` must be followed. One article found by several queries has the same title,
+  snippet and date; only one of those links is resolved.
+- **Same name at an unrelated outlet is never merged automatically** (`possible_move` + review).
+  Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
+- **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
+  so a deleted person is not re-created from new bylines.
+- **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the
+  token budget and return no JSON.

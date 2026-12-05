@@ -1,0 +1,378 @@
+# Seed outlets. Verified 2026-12-05 (robots.txt, feeds, sitemaps, byline markup); the research
+# notes per outlet are in docs/outlets.md.
+#
+# Keys:
+#   domains / path_prefixes  map an article URL to the outlet (longest prefix wins, so Svenska Yle
+#                            and Uusi Suomi can share a domain with Yle and Iltalehti)
+#   ai_restricted            robots.txt disallows on-demand AI agents (Claude-User, ChatGPT-User).
+#                            Only page-head metadata goes to the LLM, never body text, and bylines
+#                            come from structured markup only. See README "robots.txt policy".
+#   archive                  backfill sources: {kind: sitemap|monthly|yearly, url}. Templates use
+#                            {yyyy}, {mm} (zero-padded) and {m} (not padded). Entries are filtered by
+#                            the topic keywords on titles, captions, tags and URL slugs.
+#   email_pattern            {first}.{last} with Finnish letters folded to ASCII. Only patterns the
+#                            outlet publishes, or that every address on its staff page follows.
+#   obey_robots              false: fetch even though robots.txt disallows us (Alma business titles,
+#                            user decision 2026-12-05). Paywalls are still never worked around.
+#   byline_selector          CSS selector for the visible byline when JSON-LD and meta tags miss it.
+
+outlets:
+  - key: yle
+    name: Yle
+    domains: [yle.fi]
+    type: broadcast
+    language: fi
+    group: Yle
+    ai_restricted: false
+    rss_urls:
+      - https://yle.fi/rss/uutiset/tuoreimmat
+      - https://yle.fi/rss/t/18-204933/fi
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: 'a[href*="yle.fi/p/56-"]'
+    email_pattern: "{first}.{last}@yle.fi"
+    email_pattern_source: https://yle.fi/uutiset/yhteystiedot
+    staff_pages: []
+
+  - key: svenska-yle
+    name: Svenska Yle
+    domains: [svenska.yle.fi, yle.fi]
+    path_prefixes: {yle.fi: ["/a/7-"]}
+    type: broadcast
+    language: sv
+    group: Yle
+    ai_restricted: false
+    rss_urls: [https://svenska.yle.fi/rss/senaste-nytt]
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: 'a[href*="yle.fi/p/56-"]'
+    email_pattern: "{first}.{last}@yle.fi"
+    email_pattern_source: https://yle.fi/uutiset/yhteystiedot
+    staff_pages: []
+
+  - key: hs
+    name: Helsingin Sanomat
+    domains: [hs.fi]
+    type: national
+    language: fi
+    group: Sanoma
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: [https://www.hs.fi/rss/custom/news-sitemap.xml]
+    archive: []
+    email_pattern: "{first}.{last}@hs.fi"
+    email_pattern_source: https://www.hs.fi/yhteystiedot/
+    staff_pages: []
+
+  - key: is
+    name: Ilta-Sanomat / Taloussanomat
+    domains: [is.fi]
+    type: national
+    language: fi
+    group: Sanoma
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: [https://www.is.fi/rss/custom/news-sitemap.xml]
+    archive: []
+    email_pattern: "{first}.{last}@iltasanomat.fi"
+    email_pattern_source: "Ilta-Sanomat outlet contact page, quoted to VOL-51 on 2026-12-05"
+    staff_pages: []
+
+  - key: iltalehti
+    name: Iltalehti
+    domains: [iltalehti.fi]
+    type: national
+    language: fi
+    group: Alma
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: []
+    archive:
+      - {kind: monthly, url: "https://www.iltalehti.fi/sitemap/iltalehti/{yyyy}{mm}.xml"}
+    email_pattern: "{first}.{last}@iltalehti.fi"
+    email_pattern_source: "https://www.iltalehti.fi/info"
+    staff_pages: []
+
+  - key: uusisuomi
+    name: Uusi Suomi
+    domains: [iltalehti.fi, uusisuomi.fi]
+    path_prefixes: {iltalehti.fi: ["/uusisuomi"]}
+    type: national
+    language: fi
+    group: Alma
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: null
+    staff_pages: []
+
+  - key: mtv
+    name: MTV Uutiset
+    domains: [mtvuutiset.fi, mtv.fi]
+    type: broadcast
+    language: fi
+    group: MTV
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: [https://www.mtvuutiset.fi/newssitemap]
+    archive: []
+    byline_selector: '[class*="author"]'
+    email_pattern: "{first}.{last}@mtv.fi"
+    email_pattern_source: "MTV Uutiset outlet contact page, quoted to VOL-51 on 2026-12-05"
+    staff_pages: []
+
+  - key: hbl
+    name: Hufvudstadsbladet
+    domains: [hbl.fi]
+    type: national
+    language: sv
+    group: KSF Media
+    ai_restricted: true
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: "{first}.{last}@bonniernews.fi"
+    email_pattern_source: "HBL outlet contact page, quoted to VOL-51 on 2026-12-05 (fornamn.efternamn@bonniernews.fi)"
+    staff_pages: []
+
+  - key: kauppalehti
+    name: Kauppalehti
+    domains: [kauppalehti.fi]
+    type: national
+    language: fi
+    group: Alma
+    ai_restricted: true
+    obey_robots: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.kauppalehti.fi/
+    staff_pages: [https://www.kauppalehti.fi/]
+    notes: robots.txt disallows every unnamed crawler and reserves text and data mining. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
+
+  - key: talouselama
+    name: Talouselämä
+    domains: [talouselama.fi]
+    type: trade
+    language: fi
+    group: Alma
+    ai_restricted: true
+    obey_robots: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.talouselama.fi/
+    staff_pages: [https://www.talouselama.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
+
+  - key: tekniikkatalous
+    name: Tekniikka & Talous
+    domains: [tekniikkatalous.fi]
+    type: trade
+    language: fi
+    group: Alma
+    ai_restricted: true
+    obey_robots: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.tekniikkatalous.fi/
+    staff_pages: [https://www.tekniikkatalous.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
+
+  - key: arvopaperi
+    name: Arvopaperi
+    domains: [arvopaperi.fi]
+    type: trade
+    language: fi
+    group: Alma
+    ai_restricted: true
+    obey_robots: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.arvopaperi.fi/
+    staff_pages: [https://www.arvopaperi.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
+
+  - key: mt
+    name: Maaseudun Tulevaisuus
+    domains: [maaseuduntulevaisuus.fi]
+    type: trade
+    language: fi
+    group: Viestimedia
+    ai_restricted: false
+    rss_urls:
+      - https://www.maaseuduntulevaisuus.fi/feeds/mt-uutiset-kaikki
+      - https://www.maaseuduntulevaisuus.fi/feeds/aihe-energia
+    news_sitemap_urls: [https://www.maaseuduntulevaisuus.fi/sitemaps/sitemap-uutiset.xml]
+    archive:
+      - {kind: sitemap, url: "https://www.maaseuduntulevaisuus.fi/sitemaps/sitemap-uutiset.xml"}
+    byline_selector: '[class$="_authorName"]'
+    email_pattern: "{first}.{last}@mt.fi"
+    email_pattern_source: https://viestimedia.fi/yhteystiedot/mt/toimitus/
+    staff_pages: [https://viestimedia.fi/yhteystiedot/mt/toimitus/]
+
+  - key: aamulehti
+    name: Aamulehti
+    domains: [aamulehti.fi]
+    type: regional
+    language: fi
+    group: Sanoma
+    ai_restricted: true
+    rss_urls:
+      - https://www.aamulehti.fi/rss/tuoreimmat.xml
+      - https://www.aamulehti.fi/rss/talous.xml
+    news_sitemap_urls: [https://www.aamulehti.fi/rss/custom/news-sitemap.xml]
+    archive: []
+    byline_selector: .article-byline
+    email_pattern: "{first}.{last}@aamulehti.fi"
+    email_pattern_source: https://www.aamulehti.fi/info/art-2000007612516.html
+    staff_pages: [https://www.aamulehti.fi/info/art-2000007612516.html]
+
+  - key: satakunnankansa
+    name: Satakunnan Kansa
+    domains: [satakunnankansa.fi]
+    type: regional
+    language: fi
+    group: Sanoma
+    ai_restricted: true
+    rss_urls:
+      - https://www.satakunnankansa.fi/rss/tuoreimmat.xml
+      - https://www.satakunnankansa.fi/rss/talous.xml
+    news_sitemap_urls: [https://www.satakunnankansa.fi/rss/custom/news-sitemap.xml]
+    archive: []
+    byline_selector: .article-byline
+    email_pattern: "{first}.{last}@sanoma.com"
+    email_pattern_source: https://www.satakunnankansa.fi/info/art-2000007614648.html
+    staff_pages: [https://www.satakunnankansa.fi/info/art-2000007614648.html]
+
+  - key: ts
+    name: Turun Sanomat
+    domains: [ts.fi]
+    type: regional
+    language: fi
+    group: TS-Yhtymä
+    ai_restricted: true
+    rss_urls: [https://www.ts.fi/rss.xml]
+    news_sitemap_urls: [https://www.ts.fi/gnews_sitemap.xml]
+    archive:
+      - {kind: monthly, url: "https://www.ts.fi/content/app/staticsitemaps/sitemap_{yyyy}_{m}.xml"}
+      - {kind: sitemap, url: "https://www.ts.fi/sitemap_latest.xml"}
+    byline_selector: .tsv3-c-common-article__meta__author
+    email_pattern: "{first}.{last}@ts.fi"
+    email_pattern_source: https://www.ts.fi/yhteystiedot/
+    staff_pages: [https://www.ts.fi/yhteystiedot/]
+
+  - key: kaleva
+    name: Kaleva
+    domains: [kaleva.fi]
+    type: regional
+    language: fi
+    group: Kaleva Media
+    ai_restricted: false
+    rss_urls:
+      - https://www.kaleva.fi/feedit/rss/managed-listing/rss-uusimmat/
+      - https://www.kaleva.fi/feedit/rss/managed-listing/kotimaa/
+    news_sitemap_urls: [https://www.kaleva.fi/news-sitemap.xml]
+    archive:
+      - {kind: yearly, url: "https://www.kaleva.fi/sitemaps/articles-{yyyy}.xml"}
+    byline_selector: .article__byline-author-name
+    email_pattern: "{first}.{last}@kaleva.fi"
+    email_pattern_source: https://asiakaspalvelu.kalevamedia.fi/kaleva/yhteystiedot/
+    staff_pages: [https://asiakaspalvelu.kalevamedia.fi/kaleva/yhteystiedot/]
+
+  - key: ilkkapohjalainen
+    name: Ilkka-Pohjalainen
+    domains: [ilkkapohjalainen.fi, pohjalainen.fi]
+    type: regional
+    language: fi
+    group: Kaleva Media
+    ai_restricted: false
+    rss_urls: [https://www.ilkkapohjalainen.fi/feedit/rss/managed-listing/kotimaa/]
+    news_sitemap_urls: [https://www.ilkkapohjalainen.fi/news-sitemap.xml]
+    archive:
+      - {kind: yearly, url: "https://www.ilkkapohjalainen.fi/sitemaps/articles-{yyyy}.xml"}
+    byline_selector: .article__byline-author-name
+    email_pattern: "{first}.{last}@ilkkapohjalainen.fi"
+    email_pattern_source: https://asiakaspalvelu.kalevamedia.fi/ilkkapohjalainen/yhteystiedot/
+    staff_pages: [https://asiakaspalvelu.kalevamedia.fi/ilkkapohjalainen/yhteystiedot/]
+
+  - key: keskisuomalainen
+    name: Keskisuomalainen
+    domains: [ksml.fi]
+    type: regional
+    language: fi
+    group: Keskisuomalainen
+    ai_restricted: true
+    rss_urls: [https://www.ksml.fi/feed/rss]
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: .diks-byline__author
+    email_pattern: "{first}.{last}@keskisuomalainen.fi"
+    email_pattern_source: "Keskisuomalainen outlet contact page, quoted to VOL-51 on 2026-12-05"
+    staff_pages: []
+
+  - key: savonsanomat
+    name: Savon Sanomat
+    domains: [savonsanomat.fi]
+    type: regional
+    language: fi
+    group: Keskisuomalainen
+    ai_restricted: true
+    rss_urls: [https://www.savonsanomat.fi/feed/rss]
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: .diks-byline__author
+    email_pattern: null
+    staff_pages: []
+
+  - key: ess
+    name: Etelä-Suomen Sanomat
+    domains: [ess.fi]
+    type: regional
+    language: fi
+    group: Keskisuomalainen
+    ai_restricted: true
+    rss_urls: [https://www.ess.fi/feed/rss]
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: .diks-byline__author
+    email_pattern: null
+    staff_pages: []
+
+  - key: karjalainen
+    name: Karjalainen
+    domains: [karjalainen.fi]
+    type: regional
+    language: fi
+    group: Keskisuomalainen
+    ai_restricted: true
+    rss_urls: [https://www.karjalainen.fi/feed/rss]
+    news_sitemap_urls: []
+    archive: []
+    byline_selector: .diks-byline__author
+    email_pattern: null
+    staff_pages: []
+
+  # Added 2026-12-05 at the user's request (link building). Cloudflare challenges every direct
+  # request, robots.txt included: Net reads robots.txt and the articles through Firecrawl. Its
+  # robots.txt allows us and names no AI agents. Feeds are behind the same challenge, so discovery
+  # is Google only.
+  - key: verkkouutiset
+    name: Verkkouutiset
+    domains: [verkkouutiset.fi]
+    type: national
+    language: fi
+    group: null
+    ai_restricted: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
+    email_pattern: null
+    staff_pages: []

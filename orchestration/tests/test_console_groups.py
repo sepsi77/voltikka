@@ -29,7 +29,7 @@ def console_entries() -> set[tuple[str, str]]:
 
 def temporal_entries() -> set[tuple[str, str]]:
     """(group, command) of every Temporal step, without the Temporal-only flags."""
-    steps = [(group, step.args) for group, _, job_steps in JOBS.values() for step in job_steps]
+    steps = [(group, step.args) for group, _, job_steps in JOBS.values() for step in job_steps if step.kind == "artisan"]
     morning = [jobs.EEX_STEP, jobs.CONTRACTS_STEP, jobs.COMPLETION_STEP, jobs.EVALUATION_STEP]
     steps += [("morning", step.args) for step in morning]
     steps += [("morning", args) for args in jobs.CONSUMERS.values()]
