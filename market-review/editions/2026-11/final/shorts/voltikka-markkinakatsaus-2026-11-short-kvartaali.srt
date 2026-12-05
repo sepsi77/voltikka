@@ -1,19 +1,19 @@
 1
-00:00:00,250 --> 00:00:03,355
+00:00:00,250 --> 00:00:03,593
 Onko sinulla kvartaalisopimus? Hintasi nousee tammikuussa.
 
 2
-00:00:03,855 --> 00:00:08,558
+00:00:04,093 --> 00:00:08,793
 Kvartaalisopimusten hinta nousee vuodenvaihteessa lähes neljä senttiä kilowattitunnilta.
 
 3
-00:00:09,157 --> 00:00:15,938
+00:00:09,393 --> 00:00:16,331
 Sähkölämmitteisessä pientalossa tammikuusta maaliskuuhun maksaa silloin noin 150 euroa enemmän kuin nyt.
 
 4
-00:00:15,938 --> 00:00:21,023
+00:00:16,331 --> 00:00:21,535
 Vaihda ennen vuodenvaihdetta pörssisähköön tai 24 kuukauden kiinteään hintaan.
 
 5
-00:00:21,723 --> 00:00:26,385
+00:00:22,235 --> 00:00:27,294
 Laske sopimusten hinnat omalla kulutuksellasi Voltikassa: voltikka.fi.
