@@ -1,0 +1,80 @@
+# press-db settings. Paths are relative to this file.
+database: ../data/press.db
+topic: topics/electricity_prices.yaml
+outlets: outlets.yaml
+
+# The fetcher identifies itself honestly and obeys robots.txt for this user agent.
+user_agent: "VoltikkaPressBot/1.0 (+https://voltikka.fi/)"
+obey_robots: true
+# Fetch methods in order. direct = plain HTTP; firecrawl and decodo are fallbacks for pages that
+# fail directly (blocked, geo-restricted, rendering). Each fallback is skipped when its key is missing.
+fetch_order: [direct, firecrawl, decodo]
+workers: 6                       # parallel article fetch + LLM calls
+per_host_interval_seconds: 1.0   # politeness delay between requests to one host
+max_attempts: 3                  # an article that fails this many times is left as failed
+
+# Pages that are not journalism. They keep their article row (and count as coverage), but their
+# byline creates no journalist and they are left out of author-extraction rates. Regexes on the
+# ASCII-folded title and on the full lowercased URL.
+content_types:
+  reader:
+    title: '^(lukijalta|mielipide|yleisonosasto|lukijan mielipide|debatt|insandare|vieraskyna|vieraskolumni|lasarbrev)\b'
+    url: '/(mielipide|mielipiteet|lukijalta|yleisonosasto|debatt|insandare|vieraskyna|opinion)(/|-|$)|//puheenvuoro\.'
+  sponsored:
+    title: '^(kaupallinen yhteistyo|mainos|sponsoroitu|annons)\b'
+    url: '/(kumppanisisallot|kaupallinen-yhteistyo|mainos|sponsored)(/|-|$)'
+  epaper:
+    title: '^paivan lehti\b'
+    url: '/paivanlehti/'
+  non_news:   # press releases, company, party and social pages found by search
+    url: '//(www\.)?(sttinfo\.fi|epressi\.com|facebook\.com|instagram\.com|x\.com|linkedin\.com|helen\.fi|fortum\.(com|fi)|oomi\.fi|vattenfall\.fi|caruna\.fi|elenia\.fi|sdp\.fi|keskusta\.fi|kokoomus\.fi|perussuomalaiset\.fi|vihreat\.fi|vasemmisto\.fi|energiavirasto\.fi|fingrid\.fi|tem\.fi|valtioneuvosto\.fi)/'
+  broadcast_clip:
+    url: '//areena\.yle\.fi/|//arenan\.yle\.fi/|mtvuutiset\.fi/videot/'
+
+google_news:
+  location_code: 2246            # Finland
+  # Query language → DataForSEO language_code. Finnish must be sent as "en": language_code "fi"
+  # returns 40102 on the News endpoint (DataForSEO parser bug, verified 2026-12-05). The keyword and
+  # gl=FI still return Finnish news.
+  language_codes: {fi: en, sv: sv}
+  daily_window: "qdr:w"          # Google tbs value for the daily run (past week; duplicates are free)
+  daily_depth: 30
+  backfill_depth: 100
+  site_queries: true             # backfill also runs "site:<domain> <site_query>" per core outlet
+
+llm:
+  model: anthropic/claude-haiku-5.5
+  max_body_chars: 6000           # body text sent for enrichment (never stored)
+  byline_chars: 2000             # body prefix used for the last-resort byline read
+  screen_batch_size: 60          # titles per batched relevance screen
+
+contacts:
+  email_verification: null       # no verification API configured; generated addresses stay pattern_generated
+  fetch_author_pages: true
+
+freshness:
+  inactive_after_days: 120
+  score_half_life_days: 180
+
+backfill:
+  months: 12
+
+# Estimated prices for services that do not return a cost per call. DataForSEO and OpenRouter
+# report actual cost in their responses.
+prices:
+  firecrawl_usd_per_credit: 0.0042   # Hobby: 5,000 credits for about $21/month (unverified list price)
+  decodo_usd_per_gb: 4.0             # residential traffic, approximate (unverified list price)
+
+# Monthly USD cap per job (calendar month, UTC). A job stops when the next call would exceed it.
+budgets:
+  discover: 15
+  backfill: 30
+  fetch_and_enrich: 30
+  contacts: 10
+  freshness: 1
+
+# Cron expressions (Europe/Helsinki) printed by `press-db crontab`.
+schedule:
+  discover_and_enrich: "15 6 * * *"
+  contacts: "30 7 * * 1"
+  freshness: "0 8 1 * *"

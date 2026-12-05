@@ -206,6 +206,7 @@ voltikka/
 ├── market-review/           # Monthly electricity market review: tools and one folder per edition; see market-review/AGENTS.md
 ├── media/                   # Dated media story pitches and press material built from Voltikka data
 ├── videos/                  # Code-rendered marketing video (HTML scenes → Playwright → ffmpeg); see videos/AGENTS.md
+├── press-db/                # Journalist database for PR (Python, SQLite, personal data kept out of the site DB); see press-db/AGENTS.md
 ├── legacy/                  # Deprecated code (not in active use)
 │   ├── python/              # Old Python services
 │   └── voltikka/            # Old SvelteKit frontend
