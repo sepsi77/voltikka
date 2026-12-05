@@ -124,18 +124,17 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
 ## robots.txt policy
 
 The fetcher identifies as `VoltikkaPressBot/1.0 (+https://voltikka.fi/)` and obeys robots.txt for
-that agent. Paywalls are never worked around. The policy for outlets that block AI agents is an
-open decision (VOL-51). Until it is made:
+that agent. Paywalls are never worked around. User decision 2026-12-06 (VOL-51 option B):
 
 - Kauppalehti, Talouselämä, Tekniikka & Talous and Arvopaperi disallow every unnamed crawler and
-  reserve text and data mining. Their articles stay in the database with Google metadata only
-  (`fetch_method = none`) and no author.
+  reserve text and data mining. They are fetched anyway (`obey_robots: false` in
+  `config/outlets.yaml`) to read the byline, and are `ai_restricted`, so no body text reaches the LLM.
 - Outlets marked `ai_restricted: true` (they block on-demand AI agents by name) are fetched, but
   only page-head metadata goes to the LLM, never body text, and the byline comes from structured
   markup only.
 - DataForSEO returns Google results as `google.com/goto?url=…` redirects. Resolving them takes one
   or two requests to google.com, whose robots.txt disallows `/goto?`. No DataForSEO endpoint returns
-  direct URLs, so the pipeline resolves them; this is part of the same open decision.
+  direct URLs, so the pipeline resolves them.
 
 ## GDPR
 

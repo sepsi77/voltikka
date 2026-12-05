@@ -58,7 +58,7 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     if retry_no_author:
         # Re-read relevant pages that were fetched but gave no byline (after a selector fix).
         conn.execute("UPDATE articles SET status = 'new', attempts = 0 WHERE topic = ? AND status = 'enriched' "
-                     "AND is_relevant = 1 AND author_source = 'none' AND fetch_method != 'none' "
+                     "AND is_relevant = 1 AND author_source = 'none' "
                      "AND content_type = 'article'", (settings.topic.key,))
     rows = [dict(r) for r in conn.execute(sql, params)]
 

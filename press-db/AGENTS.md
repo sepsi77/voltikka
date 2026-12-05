@@ -24,9 +24,10 @@ enter the site database or the local production snapshot. README.md has setup, j
 
 ## Decisions and constraints (do not change casually)
 
-- **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`. Alma business titles
-  disallow all unnamed crawlers and are never fetched. `ai_restricted` outlets send only page-head
-  metadata to the LLM. Loosening either is the user's legal decision (VOL-51 comment of 2026-12-05).
+- **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`, except for outlets with
+  `obey_robots: false` (the four Alma business titles; user decision 2026-12-06, VOL-51 option B).
+  `ai_restricted` outlets, Alma included, send only page-head metadata to the LLM. Paywalls are
+  never worked around. Any further loosening is the user's legal decision.
 - **No full article text is stored**; it lives in memory for one article.
 - **Every LLM-returned name, title, organisation and competitor must appear in the text the model
   saw** (`enrich.clean`). Competitor mentions come from alias matching only.

@@ -12,6 +12,8 @@
 #                            the topic keywords on titles, captions, tags and URL slugs.
 #   email_pattern            {first}.{last} with Finnish letters folded to ASCII. Only patterns the
 #                            outlet publishes, or that every address on its staff page follows.
+#   obey_robots              false: fetch even though robots.txt disallows us (Alma business titles,
+#                            user decision 2026-12-06). Paywalls are still never worked around.
 #   byline_selector          CSS selector for the visible byline when JSON-LD and meta tags miss it.
 
 outlets:
@@ -141,12 +143,14 @@ outlets:
     language: fi
     group: Alma
     ai_restricted: true
+    obey_robots: false
     rss_urls: []
     news_sitemap_urls: []
     archive: []
-    email_pattern: null
-    staff_pages: []
-    notes: robots.txt disallows every unnamed crawler and reserves text and data mining; not fetched.
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.kauppalehti.fi/
+    staff_pages: [https://www.kauppalehti.fi/]
+    notes: robots.txt disallows every unnamed crawler and reserves text and data mining. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
 
   - key: talouselama
     name: Talouselämä
@@ -155,12 +159,14 @@ outlets:
     language: fi
     group: Alma
     ai_restricted: true
+    obey_robots: false
     rss_urls: []
     news_sitemap_urls: []
     archive: []
-    email_pattern: null
-    staff_pages: []
-    notes: robots.txt disallows every unnamed crawler; not fetched.
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.talouselama.fi/
+    staff_pages: [https://www.talouselama.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
 
   - key: tekniikkatalous
     name: Tekniikka & Talous
@@ -169,12 +175,14 @@ outlets:
     language: fi
     group: Alma
     ai_restricted: true
+    obey_robots: false
     rss_urls: []
     news_sitemap_urls: []
     archive: []
-    email_pattern: null
-    staff_pages: []
-    notes: robots.txt disallows every unnamed crawler; not fetched.
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.tekniikkatalous.fi/
+    staff_pages: [https://www.tekniikkatalous.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
 
   - key: arvopaperi
     name: Arvopaperi
@@ -183,12 +191,14 @@ outlets:
     language: fi
     group: Alma
     ai_restricted: true
+    obey_robots: false
     rss_urls: []
     news_sitemap_urls: []
     archive: []
-    email_pattern: null
-    staff_pages: []
-    notes: robots.txt disallows every unnamed crawler; not fetched.
+    email_pattern: "{first}.{last}@almamedia.fi"
+    email_pattern_source: https://www.arvopaperi.fi/
+    staff_pages: [https://www.arvopaperi.fi/]
+    notes: robots.txt disallows every unnamed crawler. Fetched anyway (VOL-51 option B); head metadata only to the LLM.
 
   - key: mt
     name: Maaseudun Tulevaisuus

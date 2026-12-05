@@ -7,7 +7,7 @@ and the contact page. `config/outlets.yaml` holds the result; this file keeps th
 
 | Outlets | Rule that matters | Pipeline behaviour |
 |---|---|---|
-| Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi (Alma Talent) | `User-agent: * Disallow: /`; only named search/social/SEO bots allowed; text and data mining reserved (Copyright Act 13 b) | Never fetched. Google metadata only, author unknown |
+| Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi (Alma Talent) | `User-agent: * Disallow: /`; only named search/social/SEO bots allowed; text and data mining reserved (Copyright Act 13 b) | Fetched anyway (`obey_robots: false`, user decision 2026-12-06); `ai_restricted`, head metadata only to the LLM |
 | HS, IS, Iltalehti (incl. Uusi Suomi), MTV, HBL, Aamulehti, Satakunnan Kansa, Keskisuomalainen group, Turun Sanomat | Disallow AI agents by name (Claude-User, GPTBot, …); `*` allowed | Fetched as VoltikkaPressBot; `ai_restricted: true`, so only head metadata reaches the LLM |
 | Yle, Svenska Yle, Maaseudun Tulevaisuus, Kaleva, Ilkka-Pohjalainen | Block AI training crawlers only | Fetched; body text reaches the LLM |
 
@@ -57,9 +57,9 @@ All `{first}.{last}@`, with Finnish letters folded to ASCII:
 | MTV Uutiset | mtv.fi | contact page, quoted to VOL-51 on 2026-12-05 |
 | HBL | bonniernews.fi | contact page (`fornamn.efternamn@bonniernews.fi`), quoted to VOL-51 on 2026-12-05 |
 | Keskisuomalainen | keskisuomalainen.fi | contact page, quoted to VOL-51 on 2026-12-05 |
+| Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi | almamedia.fi | each homepage footer lists editors as `etunimi.sukunimi@almamedia.fi` (20–44 addresses per site) |
 
-No pattern: Uusi Suomi, Alma Talent (Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi),
-Savon Sanomat, ESS and Karjalainen (their `oma.media.fi` contact pages return 403). The IS, MTV and
+No pattern: Uusi Suomi, Savon Sanomat, ESS and Karjalainen (their `oma.media.fi` contact pages return 403). The IS, MTV and
 Keskisuomalainen contact pages render with JavaScript, so a plain fetch does not show the format.
 Named journalists with addresses or phones: ts.fi/yhteystiedot, Ilkka-Pohjalainen and MT staff
 pages.

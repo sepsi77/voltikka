@@ -334,3 +334,17 @@ def test_guest_column_detected_from_og_title(settings):
 
     types = settings.get("content_types")
     assert any(classify(types, t, "https://hs.fi/nakemys/art-1.html") == "reader" for t in e.alt_titles)
+
+
+def test_robots_exempt_outlets_are_fetched_others_still_obey(settings):
+    import httpx
+
+    from press_db.net import Net
+
+    net = Net(settings)
+    net.host_intervals = {}
+    net.interval = 0
+    net.client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, text="User-agent: *\nDisallow: /\n")))
+    assert net.allowed("https://www.kauppalehti.fi/uutiset/a/1")       # obey_robots: false in outlets.yaml
+    assert not net.allowed("https://www.hs.fi/talous/art-1.html")      # still obeys robots.txt

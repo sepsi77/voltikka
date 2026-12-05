@@ -42,6 +42,9 @@ class Net:
         self.ledger = ledger
         self.user_agent = settings.get("user_agent")
         self.obey_robots = settings.get("obey_robots", True)
+        # Outlets with obey_robots: false in outlets.yaml (user decision 2026-12-06, VOL-51 option B)
+        self.robots_exempt = {d for o in getattr(settings, "outlets", []) or []
+                              if o.get("obey_robots") is False for d in o.get("domains", [])}
         self.interval = float(settings.get("per_host_interval_seconds", 1.0))
         self.google_max_wait = float(settings.get("google_news.max_interstitial_wait_seconds", 90))
         self.host_intervals = {"www.google.com": 0.3, "google.com": 0.3, **(settings.get("host_intervals") or {})}
@@ -67,9 +70,10 @@ class Net:
             time.sleep(slot - now)
 
     def allowed(self, url: str) -> bool:
-        if not self.obey_robots:
-            return True
         parts = urlsplit(url)
+        host = parts.netloc.lower().removeprefix("www.")
+        if not self.obey_robots or any(host == d or host.endswith("." + d) for d in self.robots_exempt):
+            return True
         origin = f"{parts.scheme}://{parts.netloc}"
         with self._robots_lock:
             if origin not in self._robots:
