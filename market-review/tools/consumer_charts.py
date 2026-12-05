@@ -26,12 +26,15 @@ WINTER_MONTHS = ("11", "12", "01", "02", "03")
 def season_months(o, g):
     """The months each season of consumer_outlook.py adds up. Outlooks from before December 2026
     do not store them; rebuild them with the outlook's rule (the coming winter is the first
-    unbroken Nov-Mar run of the window, the rest is every other month). Those outlooks show the
-    full window, so their months list is the aggregated period."""
+    unbroken Nov-Mar run of the window, the rest is every other month), but only from a full
+    12-month window: a window cut with --months is shorter than the totals' period. Returns
+    (None, None) when the period cannot be recovered."""
     seasons = o["groups"][g]["seasons"]
     if "months" in seasons["winter"]:
         return seasons["winter"]["months"], seasons["rest"]["months"]
     months = o["months"]
+    if len(months) != 12:
+        return None, None
     start = next(i for i, m in enumerate(months) if m[5:] in WINTER_MONTHS)
     end = start
     while end + 1 < len(months) and months[end + 1][5:] in WINTER_MONTHS:
@@ -84,10 +87,11 @@ def bill_outlook(o):
             out.append(f"<text x='{cx:.1f}' y='{y(0) + 14:.1f}' text-anchor='middle' fill='{MUTED}'>{MONTHS[m[5:]]}</text>")
         sw, sr = o["groups"][g]["seasons"]["winter"], o["groups"][g]["seasons"]["rest"]
         winter, rest = (period_label(ms) for ms in season_months(o, g))
-        summary = f"{winter}: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} €"
-        if rest:
-            summary += f" · {rest}: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €"
-        out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>{summary}</text>")
+        if winter:  # no summary when the totals' period is unknown
+            summary = f"{winter}: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} €"
+            if rest:
+                summary += f" · {rest}: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €"
+            out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>{summary}</text>")
     return svg(w, h, "".join(out), "Monthly bill outlook by home type")
 
 
