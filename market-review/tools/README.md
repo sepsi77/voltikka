@@ -139,7 +139,7 @@ python3 -I drivers.py ../../laravel/database/database.sqlite 2026-11 2026-12-01
 python3 -I charts.py 2026-11
 python3 -I index_chart.py ../../laravel/database/database.sqlite 2026-11-30 ../editions/2026-11/chart-2026-11-price-index.svg
 python3 -I consumer_inputs.py ../../laravel/database/database.sqlite <inputs.json> --review 2026-12 --past 2026-11 --trade-date 2026-11-30
-cd ../../laravel && CONSUMER_INPUTS=<inputs.json> CONSUMER_OUT=<rows.csv> CONSUMER_FORWARD_DATE=2026-12-01 php -d memory_limit=2G artisan tinker ../market-review/tools/run_consumer.php
+(cd ../../laravel && CONSUMER_INPUTS=<inputs.json> CONSUMER_OUT=<rows.csv> CONSUMER_FORWARD_DATE=2026-12-01 php -d memory_limit=2G artisan tinker ../market-review/tools/run_consumer.php)
 python3 -I consumer_results.py <rows.csv> ../editions/2026-11/consumer-results-2026-12.json
 python3 -I consumer_outlook.py ../../laravel/database/database.sqlite <inputs.json> ../editions/2026-11/consumer-outlook-2026-12.json --date 2026-12-01 --trade-date 2026-11-30
 python3 -I consumer_charts.py ../editions/2026-11/consumer-outlook-2026-12.json ../editions/2026-11/chart-2026-12-bill-outlook.svg

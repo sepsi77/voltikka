@@ -113,11 +113,17 @@ def main():
                 "fixed_eur": round(sum(b["fixed_eur"] for b in bill.values())),
             }
 
-        # Coming winter (Nov-Mar months before the first April of the window) vs the rest of the
-        # 12 months, per analog and the mean. A window that starts in December ends in November of
-        # the next winter, which belongs to the rest.
-        first_april = next(m for m in months if m[5:] == "04")
-        winter = lambda m: m < first_april and m[5:] in ("11", "12", "01", "02", "03")
+        # Coming winter (the first unbroken Nov-Mar run of the window) vs the rest of the 12
+        # months, per analog and the mean. A window that starts in December ends in November of the
+        # next winter, which belongs to the rest; a window that starts in April gets Nov-Mar later.
+        is_winter_month = lambda m: m[5:] in ("11", "12", "01", "02", "03")
+        start = next(i for i, m in enumerate(months) if is_winter_month(m))
+        coming = set()
+        for m in months[start:]:
+            if not is_winter_month(m):
+                break
+            coming.add(m)
+        winter = lambda m: m in coming
         seasons = {}
         for part, test in (("winter", winter), ("rest", lambda m: not winter(m))):
             vals = {b: {k: sum(v[k] for m, v in bill.items() if test(m)) for k in ("spot_eur", "fixed_eur", "kwh")} for b, bill in per_analog.items()}
@@ -232,7 +238,8 @@ def main():
         resets["groups"][g] = {
             "next_quarter_kwh": sum(kwh.values()),
             "quarterly_extra_eur": round(sum(kwh.values()) * q_delta / 100),
-            "monthly_extra_eur": round(sum(kwh[m] * m_delta[m] for m in next_q if m in m_delta) / 100),
+            # Only with a month future for every month of the quarter; a partial sum is no total.
+            "monthly_extra_eur": round(sum(kwh[m] * m_delta[m] for m in next_q) / 100) if all(m in m_delta for m in next_q) else None,
         }
     out["reset_estimate"] = resets
 

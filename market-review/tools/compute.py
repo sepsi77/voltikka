@@ -109,7 +109,9 @@ def stat(db, day, segment, metric):
     if not row:
         return None
     med, avg, p20, p80, n = row
-    return {"value": r(med if med is not None else avg, 3), "p20": r(p20, 3), "p80": r(p80, 3), "n": n}
+    raw = med if med is not None else avg
+    # "raw" keeps the stored value: a change is calculated from it and only the result is rounded.
+    return {"value": r(raw, 3), "raw": raw, "p20": r(p20, 3), "p80": r(p80, 3), "n": n}
 
 
 def contract_metrics(db, first_day, last_day):
@@ -125,12 +127,12 @@ def contract_metrics(db, first_day, last_day):
     for seg in ["fixed_term_6", "fixed_term_12", "fixed_term_24", "open_ended", "quarterly", "market_reset", "spot"]:
         for metric in ["energy_price", "monthly_fee"] + (["spot_margin"] if seg == "spot" else []):
             a, b = stat(db, first_day, seg, metric), stat(db, last_day, seg, metric)
-            out[f"{seg}.{metric}"] = {"start": a, "end": b, "change": change(b["value"], a["value"]) if a and b else None}
+            out[f"{seg}.{metric}"] = {"start": a, "end": b, "change": change(b["raw"], a["raw"]) if a and b else None}
     for seg in ["seller_set_overall", "seller_set_fixed_term", "seller_set_open_ended", "seller_set_market_reset"]:
         a = stat(db, first_day, seg, "seller_set_energy_price_index_v1")
         b = stat(db, last_day, seg, "seller_set_energy_price_index_v1")
         key = "seller_set_index" if seg == "seller_set_overall" else f"seller_set_index.{seg[11:]}"
-        out[key] = {"start": a, "end": b, "change": change(b["value"], a["value"]) if a and b else None}
+        out[key] = {"start": a, "end": b, "change": change(b["raw"], a["raw"]) if a and b else None}
     series = {}
     for seg in ["fixed_term_6", "fixed_term_12", "fixed_term_24"]:
         rows = db.execute(

@@ -148,7 +148,7 @@ huhtikuuhun 2027. Kvartaalisopimukset saavat uudet hinnat 1.1.2027.
   Siirtomaksut eivät ole mukana.
 - **Kodit:** Fingridin Datahub kertoo, kuinka paljon keskimääräinen kerrostaloasunto, pientalo ilman
   sähkölämmitystä ja sähkölämmitteinen pientalo kuluttavat sähköä kunakin tuntina. Vuodessa se on
-  noin 2 100, 6 800 ja 11 100 kWh. Jos kulutat enemmän, eurot kasvavat samassa suhteessa.
+  noin 2 100, 6 800 ja 11 100 kWh. Jos kulutat enemmän, energian ja sähköveron osuus kasvaa samassa suhteessa. Perusmaksu pysyy samana.
   Marraskuun Datahub-luvut päättyvät 30.11. kello 1; saman päivän muut tunnit saavat edellisen
   päivän kulutuksen.
 - **Tulevat hinnat:** kunkin kuukauden hintataso on Suomen sähköfutuuri 30.11.2026. Tuntien

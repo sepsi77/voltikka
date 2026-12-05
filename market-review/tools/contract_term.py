@@ -5,9 +5,8 @@ Usage: python3 -I contract_term.py <sqlite> <consumer-inputs.json> <consumer-out
 Year 1 is the consumer_outlook.py monthly spot cost (typical contract). For each month the
 consumption-weighted spot premium over that month's future (incl. VAT) is kept, and years 2 and 3
 apply it to the later futures on the inputs' trade date (EEX FI Base): a month in quarter Q of year
-1 scales by Q(next year) / Q(this year); year-1 months priced from a month future in the last
-quarter of the calendar year (for example December) and the quarter after the futures strip use
-the flat quarter level, as year 1 does for months without a month future. The last quarter of the
+1 scales by Q(next year) / Q(this year); a quarter already in delivery (no quarter settlement)
+uses the mean of the window's month levels in that quarter. The last quarter of the
 second year is implied from the year future (4 x Y - the other three quarters). Year 3 = year 2
 scaled by the year future after it. Fixed contracts keep one price, so compare with their normal
 price per year from the engine rows (consumer-rows CSV).
@@ -38,20 +37,24 @@ def main():
             others = [settle.get(("FNBQ", f"{y}{m:02d}")) for m in (1, 4, 7)]
             if None not in others:
                 v = 4 * settle[("FNBY", f"{y}01")] - sum(others)
-        if v is None:
-            sys.exit(f"no quarter level Q{q}/{y} on {trade}")
         return v
 
     f1 = {m: v["future_c_kwh_vat0"] for m, v in next(iter(inp["forward"].values()))["months"].items()}
-    first_year = min(int(m[:4]) for m in f1)
     years = [0.0, 0.0, 0.0]
     for m, v in out["groups"][grp]["monthly"].items():
         y, mo = int(m[:4]), int(m[5:])
         q = (mo - 1) // 3 + 1
-        # Year-1 level of the quarter (EUR/MWh): a month future month in the first calendar year's
-        # last quarter is compared with the next year's flat quarter directly.
-        base = f1[m] * 10 if (y == first_year and q == 4) else quarter(y, q)
-        ratio2 = quarter(y + 1, q) / base
+        # Year-1 level of the quarter (EUR/MWh). A quarter in delivery has no quarter settlement
+        # (EEX lists the coming quarters only), so it falls back to the mean of the window's own
+        # month levels in that quarter (December 2026 alone on 30.11.2026).
+        base = quarter(y, q)
+        if base is None:
+            same_q = [f1[k] for k in f1 if int(k[:4]) == y and (int(k[5:]) - 1) // 3 + 1 == q]
+            base = sum(same_q) / len(same_q) * 10
+        later = quarter(y + 1, q)
+        if later is None:
+            sys.exit(f"no quarter level Q{q}/{y + 1} on {trade}")
+        ratio2 = later / base
         nxt = settle.get(("FNBY", f"{y + 2}01")), settle.get(("FNBY", f"{y + 1}01"))
         ratio3 = ratio2 * (nxt[0] / nxt[1])
         kwh = v["kwh_mean"]
