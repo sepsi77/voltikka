@@ -117,3 +117,9 @@ Entries before 2026-11-08 name the old paths in `videos/monthly-market-review/`:
   - `videos/monthly-market-review/text-audit.mjs` steps a scene through time and lists text that
     overlaps other text or leaves the frame. Run it on every scene before the build; check each
     report with a still (rotated stamps and very large numbers give line-box reports that are fine).
+- 2026-12-06: `gh pr merge --delete-branch` removed the video worktree and its git-ignored media
+  (final videos, thumbnail, voice takes, renders). Rebuilt in the main checkout with new Kore
+  takes: Katsaus 5:33 (332.6 s), Shorts talvi 0:41, sähkölämmitys 1:07, kvartaali 0:30, all
+  −14.0 LUFS (kvartaali −13.7). `k_be02_4` was retaken once because the first take said "talven
+  laskuista" for "talven laskusta". Timelines, `.srt` files and the chapter times changed with the
+  takes. Before merging a worktree branch, copy its ignored media into the main checkout.
