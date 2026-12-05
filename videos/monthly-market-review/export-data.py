@@ -1,13 +1,13 @@
 """Collects the figures of one review edition into market-review/editions/<month>/video/data.js for the scenes.
 
 Usage: python3 -I videos/monthly-market-review/export-data.py 2026-10 (from any folder; reads are read-only)
-Sources: market-review/editions/<month>/*.json (the frozen draft figures) and the local
-SQLite snapshot (only the Voltikka price index series), plus the frozen chart data of the site page
-(laravel/resources/market-reviews/<month>/kuva-*.json, read only) so that the video charts show the same data.
+Sources: market-review/editions/<month>/*.json (the frozen draft figures) and the frozen chart data
+of the site page (laravel/resources/market-reviews/<month>/kuva-*.json, read only), so that the video
+charts show the same data. The price index comes from kuva-3 (the scenes stopped reading a separate
+SQLite index series in November 2026), so no database is needed.
 """
 import json
 import os
-import sqlite3
 import sys
 
 month = sys.argv[1]
@@ -18,16 +18,6 @@ d = json.load(open(proto + f"drivers-{month}.json"))
 y, mo = map(int, month.split("-"))
 next_month = f"{y + mo // 12}-{mo % 12 + 1:02d}"  # the consumer files carry the forecast month
 o = json.load(open(proto + f"consumer-outlook-{next_month}.json"))
-
-db = sqlite3.connect(f"file:{root}laravel/database/database.sqlite?mode=ro", uri=True)
-index = {}
-for seg in ["seller_set_overall", "seller_set_fixed_term", "seller_set_open_ended", "seller_set_market_reset"]:
-    rows = db.execute(
-        "select stat_date, avg_value from contract_price_daily_statistics where metric_key='seller_set_energy_price_index_v1' "
-        "and segment_key=? and consumption_kwh is null and avg_value is not null and stat_date<=? order by stat_date",
-        (seg, f"{month}-31"),
-    ).fetchall()
-    index[seg.replace("seller_set_", "")] = [[a, round(b, 3)] for a, b in rows]
 
 groups = {}
 for code, g in o["groups"].items():
@@ -53,11 +43,10 @@ out = {
     "nuclear_availability": d["nuclear"][month]["availability_pct"],
     "neighbours_vat0": d["neighbour_prices"][month]["mean_c_kwh_vat0"],
     "hydro": d["nordic_hydro_norway"][month],
-    "gas": {"now": d["gas_storage"][month]["eu_full_pct"], "last_year": d["gas_storage"]["2025-10"]["eu_full_pct"]},
-    "index": index,
+    "gas": {"now": d["gas_storage"][month]["eu_full_pct"], "last_year": d["gas_storage"][f"{y - 1}-{mo:02d}"]["eu_full_pct"]},
     "groups": groups,
     "site": site,
 }
 target = proto + "video/data.js"
 open(target, "w").write("// Made by export-data.py. Do not edit.\nwindow.DATA = " + json.dumps(out, ensure_ascii=False) + ";\n")
-print(target, len(index["overall"]), "index days")
+print(target)

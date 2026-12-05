@@ -1,0 +1,51 @@
+1
+00:00:00,250 --> 00:00:03,954
+Sähkölämmitteinen talo: pörssisähkö vai kiinteä hinta tälle talvelle?
+
+2
+00:00:04,554 --> 00:00:12,447
+Joulukuusta maaliskuuhun pörssisähkö maksaa sille noin 155 euroa enemmän kuin tavallinen kiinteä hinta.
+
+3
+00:00:12,447 --> 00:00:15,359
+Kylmänä talvena ero on noin 185 euroa.
+
+4
+00:00:15,959 --> 00:00:17,700
+Kesällä tilanne kääntyy.
+
+5
+00:00:17,700 --> 00:00:22,706
+Huhtikuusta marraskuuhun kiinteä hinta maksaa noin 265 euroa enemmän.
+
+6
+00:00:22,706 --> 00:00:26,406
+Koko vuonna pörssisähkö on noin 105 euroa halvempi.
+
+7
+00:00:27,106 --> 00:00:33,451
+Siksi neuvomme: pörssisähkö on pitkällä aikavälillä halvempi, mutta tuleva talvi on sille riski.
+
+8
+00:00:33,451 --> 00:00:38,342
+Kiinteä hinta antaa varmuuden talven laskusta, mutta siitä maksat kesällä.
+
+9
+00:00:39,042 --> 00:00:42,610
+Jos haluat kiinteän hinnan, valitse 24 kuukautta.
+
+10
+00:00:42,610 --> 00:00:45,595
+Se on halvempi kuin 12 kuukauden sopimus.
+
+11
+00:00:46,095 --> 00:00:53,136
+Edullisin on Korpelan Energian Kesto Kiinteä. Ensimmäinen vuosi maksaa noin 1 440 euroa.
+
+12
+00:00:53,136 --> 00:00:58,336
+Edullisin pörssisähkö, Herrforsin Spot+, maksaa noin 1 540 euroa.
+
+13
+00:00:59,036 --> 00:01:04,095
+Laske sopimusten hinnat omalla kulutuksellasi Voltikassa: voltikka.fi.

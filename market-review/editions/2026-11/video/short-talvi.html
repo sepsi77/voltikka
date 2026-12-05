@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Short · Kalleimmat kuukaudet ovat edessä</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700;800&display=block" rel="stylesheet">
+<link rel="stylesheet" href="../../../../videos/monthly-market-review/lib.css">
+<link rel="stylesheet" href="../../../../videos/monthly-market-review/short.css">
+<style>
+  /* Full-height 9:16 plate behind every scene (user 2026-11-08: explore portrait plates instead of
+     the band). Text sits on the calm sky (hook) or on a paper sheet in the content zone; the
+     captions sit on the calm snow below the sheet. */
+  #plate { position: absolute; inset: 0; width: 1080px; height: 1920px; object-fit: cover; z-index: 0; }
+  .sheet { position: absolute; left: 32px; right: 32px; top: 236px; height: 1060px; background: var(--paper); border-radius: 28px; box-shadow: 0 24px 70px rgb(8 16 36 / 0.4); }
+  .sh-wm span { color: #fff; }
+  .sh-wm em { color: rgb(255 255 255 / 0.78); }
+  .why-row { position: absolute; left: 72px; width: 920px; display: flex; gap: 36px; align-items: center; }
+  .why-row svg { width: 140px; height: 140px; flex-shrink: 0; }
+  .why-row .big { font: 800 108px/1 var(--font-display); letter-spacing: 0; white-space: nowrap; }
+  .why-row .label { font-size: 30px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<img id="plate" src="../../../../design/scenes/shorts/short-plate-village-9x16-v1.png" alt="">
+
+<!-- Hook: the title on the night sky from frame 0. -->
+<section class="scene" id="sc-hook">
+  <div class="abs on-plate" style="left:64px; top:300px; width:960px">
+    <div class="h-hero" style="font-size:118px; color:#fff">Sähkö kallistui.</div>
+    <div class="h-hero" id="hook-l2" style="font-size:104px; color:#FF9E7A; margin-top:18px">Kalleimmat kuukaudet ovat edessä.</div>
+  </div>
+</section>
+
+<!-- Futures and our expectation. -->
+<section class="scene" id="sc-fut">
+  <div class="sheet"></div>
+  <div class="abs" style="left:72px; top:290px; width:920px">
+    <div class="kicker">Pörssisähkö, c/kWh, alv 25,5 %</div>
+    <div class="h-2" style="margin-top:14px" id="fut-head">Tammi- ja helmikuu maksavat puolitoista kertaa marraskuun hinnan</div>
+  </div>
+  <div class="abs" id="fut" style="left:72px; top:590px"></div>
+  <div class="source" style="left:72px; top:1240px">Futuurit: EEX, Finnish Power Base, 30.11.2026. Odotus: Voltikka.</div>
+</section>
+
+<!-- Three reasons, one row each. -->
+<section class="scene" id="sc-why">
+  <div class="sheet"></div>
+  <div class="abs" style="left:72px; top:290px">
+    <div class="kicker">Miksi talvesta tulee kallis</div>
+    <div class="h-1" style="margin-top:12px">Syitä on kolme.</div>
+  </div>
+  <div class="why-row" id="why1" style="top:500px">
+    <svg viewBox="0 0 120 120"><path d="M20 20 V100 H100 V20" fill="none" stroke="#16202E" stroke-width="5" stroke-linejoin="round"/><path d="M24 58 C 40 52, 60 64, 96 56 V96 H24 Z" fill="#2B5F8C" fill-opacity="0.85"/><path d="M14 40 H34" stroke="#C4501C" stroke-width="5" stroke-linecap="round" stroke-dasharray="6 6"/><path d="M86 40 H106" stroke="#C4501C" stroke-width="5" stroke-linecap="round" stroke-dasharray="6 6"/></svg>
+    <div><div class="big">−14 <span style="font-size:46px">%-yks.</span></div><div class="label">Norjan vesialtaat: 62,8 % (tavallisesti 77,0 %)</div></div>
+  </div>
+  <div class="why-row" id="why2" style="top:750px">
+    <svg viewBox="0 0 120 120"><rect x="30" y="16" width="60" height="88" rx="24" fill="none" stroke="#16202E" stroke-width="5"/><path d="M35 52 H85 V84 C85 96 75 100 60 100 C 45 100 35 96 35 84 Z" fill="#6A4C9C" fill-opacity="0.8"/></svg>
+    <div><div class="big">64,5 <span style="font-size:46px">%</span></div><div class="label">Euroopan kaasuvarastot (vuosi sitten 75,2 %)</div></div>
+  </div>
+  <div class="why-row" id="why3" style="top:1000px">
+    <svg viewBox="0 0 120 120"><path d="M30 104 C 40 76, 40 46, 34 20 H86 C 80 46, 80 76, 90 104 Z" fill="none" stroke="#16202E" stroke-width="5" stroke-linejoin="round"/><path d="M50 14 C 46 6, 58 2, 60 8 C 64 0, 76 4, 72 12" fill="none" stroke="#5E6876" stroke-width="4" stroke-linecap="round"/><path d="M14 104 H106" stroke="#16202E" stroke-width="5" stroke-linecap="round"/></svg>
+    <div><div class="big">7.12.</div><div class="label">Olkiluoto 3 palaa TVO:n mukaan verkkoon</div></div>
+  </div>
+</section>
+
+<section class="scene" id="sc-out"></section>
+
+<script src="timeline/short-talvi.js"></script>
+<script src="data.js"></script>
+<script src="../../../../videos/monthly-market-review/lib.js"></script>
+<script src="../../../../videos/monthly-market-review/short.js"></script>
+<script>
+const END = TL.total;
+const T = { fut: S('k_win2') - 0.2, why: S('k_win4') - 0.2, out: S('sh_talvi_end') - 0.3 };
+scene('sc-hook', 0, T.fut, { fadeIn: 0 });
+scene('sc-fut', T.fut, T.why, { z: 2, fadeIn: 0.35 });
+scene('sc-why', T.why, T.out, { z: 3, fadeIn: 0.35 });
+scene('sc-out', T.out, END + 1, { z: 4 });
+shortMark(-1, T.out);
+captions({ skip: ['k_intro2', 'sh_talvi_end'], strong: ['16', 'puolitoista', '11–16', '14', 'vajaammat', '7.'] });
+drift($('#plate'), 0, END, { from: 1.0, to: 1.06, oy: '40%' });
+
+// ---------- Hook ----------
+show($('#hook-l2'), A('k_intro2', 0.4), { dy: 30, dur: 0.4 });
+
+// ---------- Futures ----------
+{
+    const w = 920, h = 620, pl = 60, pb = 70, top = 22;
+    const y = (v) => (h - pb) * (1 - v / top);
+    let s = `<svg class="chart" width="${w}" height="${h}">`;
+    for (let v = 0; v <= 20; v += 5) s += `<line x1="${pl}" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="#D9DFDC" stroke-width="2"/><text class="axis-label" x="${pl - 14}" y="${y(v) + 7}" text-anchor="end">${v}</text>`;
+    const xs = [100, 390, 680], bw = 210;
+    const bar = (x, v, color, id, wd = bw) => `<rect class="fbar" id="${id}" x="${x}" y="${y(v)}" width="${wd}" height="${y(0) - y(v)}" fill="${color}" rx="3"/>`;
+    s += bar(xs[1], 15.8, '#B3261E', 'fb2', 100) + bar(xs[1] + 110, 16.33, '#B3261E', 'fb2b', 100) + bar(xs[0], 10.33, '#5E6876', 'fb1');
+    s += `<g id="band1"><rect x="${xs[2]}" y="${y(16)}" width="${bw}" height="${y(11) - y(16)}" fill="#B3261E" fill-opacity="0.22"/><path d="M${xs[2]} ${y(16)} H${xs[2] + bw} M${xs[2]} ${y(11)} H${xs[2] + bw}" stroke="#B3261E" stroke-width="4" stroke-dasharray="10 8"/></g>`;
+    s += `<line x1="${pl}" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="#16202E" stroke-width="2.4"/></svg>`;
+    const lab = (x, top, big, small, id, color = 'var(--color-ink)', size = 64) => `<div class="abs" id="${id}" style="left:${x}px; top:${top}px; width:290px"><div class="num" style="font-size:${size}px; color:${color}; white-space:nowrap">${big}</div><div class="label" style="font-size:26px">${small}</div></div>`;
+    const box = $('#fut');
+    box.innerHTML = s +
+        lab(xs[0], y(10.33) - 130, '10,33', 'marraskuu, toteutunut', 'fl1') +
+        lab(xs[1] - 10, y(16.33) - 150, '15,8 · 16,3', 'tammi- ja helmikuu, futuuri', 'fl2', 'var(--color-price-high)', 50) +
+        lab(xs[2], y(16) - 170, '11–16', 'joulu–maalis, odotus', 'fl3', 'var(--color-price-high)');
+    [['fb2', 'fl2', S('k_win2')], ['fb2b', null, S('k_win2') + 0.15], ['fb1', 'fl1', A('k_win2', 0.62)]].forEach(([b, l, t0]) => {
+        const r = $('#' + b, box), H = +r.getAttribute('height'), Y = +r.getAttribute('y');
+        tick((t) => { const p = P(t, t0, 0.8); r.setAttribute('y', Y + H * (1 - p)); r.setAttribute('height', H * p); });
+        if (l) show($('#' + l, box), t0 + 0.4, { dy: 20 });
+    });
+    show($('#band1', box), S('k_win3') + 0.2, { dy: 0 });
+    show($('#fl3', box), S('k_win3') + 0.4, { dy: 20 });
+    show($('#fut-head'), S('k_win2') + 0.1, { dy: 20 });
+}
+
+// ---------- Three reasons ----------
+show($('#why1'), S('k_win5'), { dy: 40 });
+show($('#why2'), S('k_win6'), { dy: 40 });
+show($('#why3'), S('k_win7'), { dy: 40 });
+
+// ---------- End card ----------
+shortEnd('sc-out', T.out, END, {
+    plate: null,
+    head: 'Mikä sopimus talveksi kannattaa?',
+    sub: 'Koko katsaus: voltikka.fi/markkinakatsaus',
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+Pörssisähkö maksoi marraskuussa keskimäärin 10,33 c/kWh, yli kaksi kertaa lokakuun verran. Kalleimmat kuukaudet ovat vielä edessä: tammi- ja helmikuun futuurit ovat 15,8 ja 16,3 c/kWh. Kerromme, miksi talvesta tulee kallis ja mikä sähkösopimus nyt kannattaa kolmessa tavallisessa kodissa.
+
+Neuvomme lyhyesti:
+• Sähkölämmitteinen pientalo: pörssisähkö on pitkällä aikavälillä halvempi, mutta tuleva talvi on sille riski. Jos haluat kiinteän hinnan, valitse 24 kuukautta.
+• Pientalo ilman sähkölämmitystä: pysy pörssisähkössä.
+• Kerrostaloasunto: pysy pörssisähkössä.
+• Kvartaalisähkö: hinta nousee 1.1. noin 3,7 c/kWh. Vaihda ennen vuodenvaihdetta pörssisähköön tai 24 kuukauden kiinteään hintaan.
+
+Kiinteät hinnat pysyivät marraskuussa paikallaan, vaikka pörssisähkö kallistui.
+
+0:00 Marraskuu kallistui
+0:16 Miksi talvesta tulee kallis
+1:17 Mikä sopimus nyt kannattaa
+1:26 Sähkölämmitteinen pientalo
+2:50 Pientalo ilman sähkölämmitystä
+3:17 Kerrostaloasunto
+3:33 Kvartaalisähkö
+3:52 Sopimusmarkkina
+4:26 Marraskuu lyhyesti
+
+Laske sopimusten hinnat omalla kulutuksellasi: https://voltikka.fi/sahkosopimus
+Koko katsaus lukuineen ja kuvineen: https://voltikka.fi/markkinakatsaus/2026-11
+
+Laskelmat: sähköenergia ja sähkövero (2,918 c/kWh alv mukaan lukien), ei siirtomaksuja. Kodit: Fingrid Datahub (keskimääräinen kerrostaloasunto, pientalo ilman sähkölämmitystä ja sähkölämmitteinen pientalo). Tulevat hinnat: Suomen sähköfutuurit (EEX) 30.11.2026 ja kolmen menneen talven tuntivaihtelu. Sopimukset: Voltikan päivittäin keräämät hinnat 1.12.2026.
+Lähteet: ENTSO-E, Fingrid (CC BY 4.0), Open-Meteo.com (ERA5, ECMWF), NVE, GIE AGSI, EEX, TVO, Voltikka.
+
+#sähkö #pörssisähkö #sähkösopimus
