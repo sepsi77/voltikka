@@ -17,7 +17,7 @@
   .sh-wm em { color: rgb(255 255 255 / 0.78); }
   .why-row { position: absolute; left: 72px; width: 920px; display: flex; gap: 36px; align-items: center; }
   .why-row svg { width: 140px; height: 140px; flex-shrink: 0; }
-  .why-row .big { font: 800 108px/1 var(--font-display); letter-spacing: -0.04em; white-space: nowrap; }
+  .why-row .big { font: 800 108px/1 var(--font-display); letter-spacing: 0; white-space: nowrap; }
   .why-row .label { font-size: 30px; margin-top: 10px; }
 </style>
 </head>
@@ -77,7 +77,7 @@ scene('sc-hook', 0, T.fut, { fadeIn: 0 });
 scene('sc-fut', T.fut, T.why, { z: 2, fadeIn: 0.35 });
 scene('sc-why', T.why, T.out, { z: 3, fadeIn: 0.35 });
 scene('sc-out', T.out, END + 1, { z: 4 });
-shortMark(-1, T.out, 'Sähkömarkkinakatsaus · marraskuu 2026');
+shortMark(-1, T.out);
 captions({ skip: ['k_intro2', 'sh_talvi_end'], strong: ['16', 'puolitoista', '11–16', '14', 'vajaammat', '7.'] });
 drift($('#plate'), 0, END, { from: 1.0, to: 1.06, oy: '40%' });
 

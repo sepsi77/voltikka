@@ -101,8 +101,17 @@ const CIRCLE = (w, h) => `<svg class="ink" viewBox="0 0 300 120" preserveAspectR
 
 const LOGO = (s = 40) => `<svg width="${s}" height="${s}" viewBox="0 0 34 34"><path d="M5 29 C 6 16, 14 7, 27 5 C 24 12, 22 20, 13 26 C 10 28, 7 29, 5 29 Z" fill="#C4501C"/><path d="M29.5 11.5 l1 2.2 2.2 1 -2.2 1 -1 2.2 -1 -2.2 -2.2 -1 2.2 -1 z" fill="#1C7A5E"/><circle cx="31" cy="4" r="1.6" fill="#6A4C9C"/></svg>`;
 
+// Edition title from the edition's data.js (DATA.month, loaded before lib.js), e.g.
+// "Sähkömarkkinakatsaus · marraskuu 2026".
+const FI_MONTHS = ['tammikuu', 'helmikuu', 'maaliskuu', 'huhtikuu', 'toukokuu', 'kesäkuu', 'heinäkuu', 'elokuu', 'syyskuu', 'lokakuu', 'marraskuu', 'joulukuu'];
+function editionTitle(prefix = 'Sähkömarkkinakatsaus') {
+    const [y, m] = (window.DATA?.month ?? '').split('-').map(Number);
+    if (!y || !FI_MONTHS[m - 1]) throw new Error('editionTitle: DATA.month missing; load data.js before lib.js');
+    return `${prefix} · ${FI_MONTHS[m - 1]} ${y}`;
+}
+
 // Corner wordmark with the edition and an optional chapter rail. chapters: [[name, t0], ...].
-function chrome(t0, t1, chapters = [], { title = 'Sähkömarkkinakatsaus · lokakuu 2026', darkFrom = [] } = {}) {
+function chrome(t0, t1, chapters = [], { title = editionTitle(), darkFrom = [] } = {}) {
     const c = el(`<div class="chrome"><div class="wm">${LOGO(40)}<span>Voltikka</span><em>${title}</em></div><div class="rail"></div></div>`);
     c.style.zIndex = 50;
     document.body.appendChild(c);

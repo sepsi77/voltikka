@@ -74,7 +74,7 @@ scene('sc-chart', T.chart, T.verdict, { z: 2, fadeIn: 0.35 });
 scene('sc-verdict', T.verdict, T.fixed, { z: 3, fadeIn: 0.35 });
 scene('sc-fixed', T.fixed, T.out, { z: 4, fadeIn: 0.35 });
 scene('sc-out', T.out, END + 1, { z: 5 });
-shortMark(-1, T.out, 'Sähkömarkkinakatsaus · marraskuu 2026');
+shortMark(-1, T.out);
 captions({ skip: ['sh_be02_0', 'k_out1'], strong: ['155', '185', '265', '105', 'halvempi', 'riski', 'varmuuden', '24'] });
 drift($('#plate'), 0, END, { from: 1.0, to: 1.06, oy: '55%' });
 
@@ -118,6 +118,7 @@ show($('#fixed-why'), A('k_be02_5', 0.3), { dy: 20 });
 // ---------- End card ----------
 shortEnd('sc-out', T.out, END, {
     plate: null,
+    fox: 'left:590px; top:1250px; width:400px', // on the snow in front of the house, not on its roof
     head: 'Laske hinnat omalla kulutuksellasi',
     sub: 'Koko katsaus: voltikka.fi/markkinakatsaus',
 });

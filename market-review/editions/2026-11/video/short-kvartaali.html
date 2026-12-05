@@ -61,7 +61,7 @@ scene('sc-hook', 0, T.step, { fadeIn: 0 });
 scene('sc-step', T.step, T.adv, { z: 2, fadeIn: 0.35 });
 scene('sc-adv', T.adv, T.out, { z: 3, fadeIn: 0.35 });
 scene('sc-out', T.out, END + 1, { z: 4 });
-shortMark(-1, T.out, 'Sähkömarkkinakatsaus · marraskuu 2026');
+shortMark(-1, T.out);
 captions({ skip: ['sh_q0', 'k_out1'], strong: ['neljä', '150', 'pörssisähköön', '24'] });
 
 // ---------- Hook ----------

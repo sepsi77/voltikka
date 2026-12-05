@@ -102,3 +102,18 @@ Entries before 2026-11-08 name the old paths in `videos/monthly-market-review/`:
   (`shortEnd({ plate: null })`). User to compare with the October band layout.
 - Transcripts: every line clear in the final Katsaus mix. Two takes were accepted with transcription
   artefacts only ("kestokiinteä" written as one word; "Voltican" for Voltikan).
+- User feedback 2026-12-05 on the first build, fixed in the engine:
+  - **Short end card:** the fox sat on the card's corner and looked out of the frame. On a portrait
+    plate the card now sits high on the sky and the fox sits on the snow under it, looking up at the
+    card (`shortEnd`; option `fox` moves it when the plate's subject is in the way, as the house in
+    the sähkölämmitys Short).
+  - **Letter-spacing:** Bricolage 800 at the 96 optical size is already tight, and the old negative
+    tracking (−0.02 to −0.04em) made letters touch ("kallistui", "%-yks.", "voltikka.fi"). Display
+    type now uses 0 to −0.01em (`lib.css`, `short.css`). This also changes a rebuild of October.
+  - **Alignment:** the intro lines were absolutely placed, so "Kallein aika on edessä." wrapped onto
+    "Mikä sopimus nyt kannattaa?"; they are now one column. The 26.11. figures share a baseline and
+    their labels start on one line; the contract-length bars start at one x; two notes no longer wrap.
+  - **Header month:** `chrome()` and `shortMark()` take the month from `DATA.month`.
+  - `videos/monthly-market-review/text-audit.mjs` steps a scene through time and lists text that
+    overlaps other text or leaves the frame. Run it on every scene before the build; check each
+    report with a still (rotated stamps and very large numbers give line-box reports that are fine).
