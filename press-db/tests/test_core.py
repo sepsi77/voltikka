@@ -269,7 +269,7 @@ def test_google_goto_follows_redirect_and_interstitial(settings):
 
     def handler(request):
         if request.url.path == "/goto" and "first" in str(request.url):
-            html = "<script>var delayMillis=15513;var redirectUrl='/goto?url\\x3dsecond';</script>"
+            html = "<script>var delayMillis=10;var redirectUrl='/goto?url\\x3dsecond';</script>"
             return httpx.Response(200, text=html)
         if request.url.path == "/goto":
             return httpx.Response(302, headers={"location": "https://www.kaleva.fi/x/1"})
@@ -310,3 +310,27 @@ def test_social_handle_must_match_the_name():
     assert handle_matches_name("bsky.app/profile/niklasf.eurosky.social", "Niklas Forsström")
     assert handle_matches_name("x.com/HennaLaaveri", "Henna Lääveri")
     assert not handle_matches_name("x.com/cedar_news", "Matti Meikäläinen")
+
+
+def test_google_goto_gives_up_on_long_delay(settings):
+    import httpx
+
+    from press_db.net import FetchError, Net
+
+    html = "<script>var delayMillis=600000;var redirectUrl='/goto?url\\x3dsecond';</script>"
+    net = Net(settings)
+    net.host_intervals = {"www.google.com": 0}
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=html)))
+    with pytest.raises(FetchError):
+        net._follow_google("https://www.google.com/goto?url=first", client)
+
+
+def test_guest_column_detected_from_og_title(settings):
+    e = extract(_page('<meta property="og:title" content="Vieraskynä | Sähkön hinta">'
+                      '<script type="application/ld+json">{"@type":"NewsArticle","headline":"Sähkön hinta"}</script>'),
+                "https://hs.fi/nakemys/art-1.html", AGENCIES)
+    assert e.title == "Sähkön hinta" and "Vieraskynä | Sähkön hinta" in e.alt_titles
+    from press_db.pipeline import classify
+
+    types = settings.get("content_types")
+    assert any(classify(types, t, "https://hs.fi/nakemys/art-1.html") == "reader" for t in e.alt_titles)

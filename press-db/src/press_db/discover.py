@@ -301,7 +301,8 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
         except Exception as exc:
             return row, None, exc
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    # Threads mostly sit out Google's interstitial delays, so more of them than CPU cores is fine.
+    with ThreadPoolExecutor(max_workers=int(settings.get("google_news.resolve_threads", 8))) as pool:
         for n, (row, url, exc) in enumerate(pool.map(resolve, pending), 1):
             if exc is not None:
                 conn.execute("UPDATE discoveries SET resolve_error = ? WHERE id = ?", (str(exc)[:300], row["id"]))

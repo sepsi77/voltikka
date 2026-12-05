@@ -17,6 +17,7 @@ from .ledger import BudgetExceeded, Ledger
 
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 _GOOGLE_INTERSTITIAL = re.compile(r"var redirectUrl='([^']+)'")
+_GOOGLE_DELAY = re.compile(r"var delayMillis=(\d+)")
 
 
 @dataclass
@@ -42,6 +43,7 @@ class Net:
         self.user_agent = settings.get("user_agent")
         self.obey_robots = settings.get("obey_robots", True)
         self.interval = float(settings.get("per_host_interval_seconds", 1.0))
+        self.google_max_wait = float(settings.get("google_news.max_interstitial_wait_seconds", 90))
         self.host_intervals = {"www.google.com": 0.3, "google.com": 0.3, **(settings.get("host_intervals") or {})}
         self.order = settings.get("fetch_order", ["direct"])
         self.client = httpx.Client(
@@ -180,17 +182,10 @@ class Net:
     def resolve_google(self, url: str) -> str:
         """Follow google.com/goto redirects to the first non-Google URL, without fetching it.
 
-        Falls back to the Decodo proxy when Google answers with a block (429 or /sorry/).
+        No proxy fallback: when Google throttles (a long interstitial delay, 400, 429 or /sorry/),
+        the link stays unresolved and promote() retries it on the next run.
         """
-        url = url.replace("https://google.com/", "https://www.google.com/")
-        try:
-            return self._follow_google(url, self.client)
-        except FetchError:
-            proxy = self._decodo_proxy()
-            if not proxy:
-                raise
-            with httpx.Client(proxy=proxy, headers=self.client.headers, timeout=TIMEOUT) as c:
-                return self._follow_google(url, c)
+        return self._follow_google(url.replace("https://google.com/", "https://www.google.com/"), self.client)
 
     def _follow_google(self, url: str, client: httpx.Client) -> str:
         current = url
@@ -202,11 +197,15 @@ class Net:
             r = client.get(current, follow_redirects=False)
             location = r.headers.get("location")
             if r.status_code == 200:
-                # Some links answer with a JavaScript interstitial that redirects after a delay;
-                # the next URL is in its `var redirectUrl='...'`.
+                # Some links answer with a JavaScript interstitial that redirects after a delay
+                # (`var delayMillis=…; var redirectUrl='…'`). Following early returns 400, so wait.
                 m = _GOOGLE_INTERSTITIAL.search(r.text)
                 if not m:
                     raise FetchError("Google redirect did not resolve (HTTP 200 without redirectUrl)")
+                delay = int(_GOOGLE_DELAY.search(r.text).group(1)) / 1000 if _GOOGLE_DELAY.search(r.text) else 0
+                if delay > self.google_max_wait:
+                    raise FetchError(f"Google asks to wait {delay:.0f} s; retry next run")
+                time.sleep(delay + 0.5)
                 current = urljoin(current, codecs.decode(m.group(1), "unicode_escape"))
                 continue
             if r.status_code not in (301, 302, 303, 307, 308) or not location or "/sorry/" in location:

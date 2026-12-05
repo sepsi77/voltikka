@@ -41,6 +41,7 @@ class Extracted:
     author_source: str = "none"          # jsonld | meta | html | llm | none
     byline_raw: str | None = None
     author_urls: dict[str, str] = field(default_factory=dict)   # person name -> author page URL
+    alt_titles: list[str] = field(default_factory=list)          # og:title and <title>, for content typing
     text: str = ""                       # body text, kept in memory only
 
 
@@ -56,6 +57,8 @@ def extract(html: str, page_url: str, agency_names: list[str], byline_selector: 
         out.canonical = urljoin(page_url, out.canonical)
     out.title = (article or {}).get("headline") or _meta(soup, "property", "og:title") or (
         soup.title.get_text(strip=True) if soup.title else None)
+    out.alt_titles = [t for t in (_meta(soup, "property", "og:title"),
+                                  soup.title.get_text(strip=True) if soup.title else None) if t]
     out.description = _meta(soup, "name", "description") or _meta(soup, "property", "og:description")
     out.published_at = (article or {}).get("datePublished") or _meta(soup, "property", "article:published_time")
     out.tags = [m.get("content", "") for m in soup.find_all("meta", property="article:tag") if m.get("content")]

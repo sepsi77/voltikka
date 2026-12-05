@@ -181,7 +181,11 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     else:
         author_source = "none"
     byline_raw = (ext.byline_raw if ext and ext.byline_raw else ", ".join(e["byline_people"] + e["byline_agencies"])) or None
-    content_type = classify(sections, o.title, canonical)
+    content_type = "article"
+    for title in [o.title] + (ext.alt_titles if ext else []):
+        content_type = classify(sections, title, canonical)
+        if content_type != "article":
+            break   # "Vieraskynä | …" often appears only in og:title
     guest = content_type != "article"
     if guest:
         ledger.count(f"content_{content_type}")
