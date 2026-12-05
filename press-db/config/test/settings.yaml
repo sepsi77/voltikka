@@ -1,0 +1,17 @@
+# Small test configuration: two queries, three outlets, a separate database, low budgets.
+# Run: uv run press-db --settings config/test/settings.yaml run-all
+extends: ../settings.yaml
+database: ../../data/test.db
+topic: ../topics/electricity_prices.yaml
+outlets: ../outlets.yaml
+only_outlets: [yle, mt, kaleva]
+max_queries: 2
+max_articles_per_run: 15
+google_news:
+  daily_depth: 10
+budgets:
+  discover: 1
+  backfill: 1
+  fetch_and_enrich: 1
+  contacts: 1
+  freshness: 1

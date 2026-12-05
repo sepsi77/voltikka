@@ -1,0 +1,117 @@
+"""Journalists: resolution from bylines, review flags, merge, and GDPR deletion."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+
+from .db import now
+from .text import name_key
+
+
+def name_hash(name: str) -> str:
+    return hashlib.sha256(name_key(name).encode()).hexdigest()
+
+
+def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None, people: list[str],
+                 author_urls: dict[str, str], byline_raw: str | None) -> list[int]:
+    """Link an article to journalists, creating them when needed.
+
+    Same name at the same outlet is the same person. Same name at another outlet of the same owner
+    group is treated as a syndicated story by that person (Alma, Sanoma, Keskisuomalainen and Kaleva
+    Media papers reprint each other). Same name at an unrelated outlet becomes a separate journalist
+    with status possible_move and a review row; it is never merged automatically.
+    """
+    seen = published_at or now()
+    group = conn.execute("SELECT grp FROM outlets WHERE id = ?", (outlet_id,)).fetchone()[0]
+    ids = []
+    for person in people:
+        key = name_key(person)
+        if conn.execute("SELECT 1 FROM suppressed_names WHERE name_hash = ?", (name_hash(person),)).fetchone():
+            continue
+        row = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
+                           (key, outlet_id)).fetchone()
+        if row is None and group:
+            row = conn.execute(
+                "SELECT j.id FROM journalists j JOIN outlets o ON o.id = j.primary_outlet_id "
+                "WHERE j.name_key = ? AND o.grp = ? ORDER BY j.id LIMIT 1", (key, group)).fetchone()
+        if row is None:
+            others = [r[0] for r in conn.execute("SELECT id FROM journalists WHERE name_key = ?", (key,))]
+            journalist_id = conn.execute(
+                "INSERT INTO journalists (full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (person, key, outlet_id, "possible_move" if others else "active", seen, seen),
+            ).lastrowid
+            for other in others:
+                conn.execute(
+                    "INSERT OR IGNORE INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) "
+                    "VALUES (?, ?, 'same name at another outlet', ?)", (journalist_id, other, now()))
+        else:
+            journalist_id = row[0]
+            conn.execute(
+                "UPDATE journalists SET first_seen = MIN(COALESCE(first_seen, ?), ?), "
+                "last_seen = MAX(COALESCE(last_seen, ?), ?) WHERE id = ?",
+                (seen, seen, seen, seen, journalist_id))
+        conn.execute(
+            "INSERT OR IGNORE INTO article_authors (article_id, journalist_id, byline_raw, author_url) "
+            "VALUES (?, ?, ?, ?)", (article_id, journalist_id, byline_raw, author_urls.get(person)))
+        ids.append(journalist_id)
+    return ids
+
+
+def merge(conn, keep_id: int, drop_id: int) -> None:
+    """Manual merge after review: move articles and contacts of drop_id to keep_id."""
+    conn.execute("BEGIN")
+    conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
+    conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
+    conn.execute(
+        "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
+        "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",
+        (keep_id, drop_id, keep_id, drop_id, keep_id))
+    conn.execute("DELETE FROM journalists WHERE id = ?", (drop_id,))
+    conn.execute("UPDATE journalist_reviews SET resolved_at = ? WHERE journalist_id = ? OR other_journalist_id = ?",
+                 (now(), keep_id, keep_id))
+    conn.execute("COMMIT")
+
+
+def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict:
+    """GDPR erasure: remove the person, their contacts and author links; keep anonymised articles.
+
+    With suppress (the default) their email addresses go to the suppression list and a hash of
+    their name blocks re-creation from future bylines.
+    """
+    row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"journalist {journalist_id} not found")
+    name = row["full_name"]
+    emails = [r[0] for r in conn.execute(
+        "SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'", (journalist_id,))]
+    article_ids = [r[0] for r in conn.execute(
+        "SELECT article_id FROM article_authors WHERE journalist_id = ?", (journalist_id,))]
+    conn.execute("BEGIN")
+    for article_id in article_ids:
+        byline = conn.execute("SELECT byline_raw FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
+        conn.execute("UPDATE articles SET byline_raw = ?, anonymised = 1 WHERE id = ?",
+                     (_redact(byline, name), article_id))
+        for other_id, raw in conn.execute("SELECT journalist_id, byline_raw FROM article_authors "
+                                          "WHERE article_id = ?", (article_id,)).fetchall():
+            conn.execute("UPDATE article_authors SET byline_raw = ? WHERE article_id = ? AND journalist_id = ?",
+                         (_redact(raw, name), article_id, other_id))
+    conn.execute("UPDATE quoted_sources SET person_name = NULL, person_title = NULL WHERE person_name = ?", (name,))
+    conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
+    conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
+    conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))
+    if suppress:
+        for email in emails:
+            conn.execute("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+                         (email.lower(), f"deleted: {reason}", now()))
+        conn.execute("INSERT OR IGNORE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
+                     (name_hash(name), reason, now()))
+    conn.execute("COMMIT")
+    return {"articles_anonymised": len(article_ids), "emails_suppressed": len(emails) if suppress else 0}
+
+
+def _redact(byline: str | None, name: str) -> str | None:
+    if not byline:
+        return byline
+    return re.sub(re.escape(name), "[poistettu]", byline, flags=re.I)

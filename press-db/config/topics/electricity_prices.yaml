@@ -1,0 +1,124 @@
+# Topic: electricity prices in Finland. Copy this file to add another topic and point
+# settings.yaml `topic:` at it.
+key: electricity_prices
+name: Sähkön hinta Suomessa
+description: >
+  News about the price of electricity for consumers and businesses in Finland: spot (pörssisähkö)
+  prices and Nord Pool, retail electricity contracts and their prices, electricity bills,
+  grid transfer fees (sähkönsiirto), electricity companies' price changes, electricity taxes and
+  subsidies, and the weather, supply and policy factors that move Finnish electricity prices.
+  An article counts only when Finnish electricity prices, contracts or bills are a main subject,
+  not a passing mention (for example a data-centre story that mentions the electricity price once
+  is not relevant; a story about Swedish prices is relevant only when it explains the effect on Finland).
+
+# Google News queries (DataForSEO). Keys are the query language.
+queries:
+  fi:
+    - sähkön hinta
+    - pörssisähkö
+    - sähkön spot-hinta
+    - sähkösopimus
+    - kiinteä sähkösopimus
+    - sähkölasku
+    - sähkön siirtohinta
+    - sähköyhtiö hinnankorotus
+    - Nord Pool Suomi
+    - Fingrid sähkö
+    - sähkön hinta huomenna
+    - sähkön hinta talvi
+  sv:
+    - elpris Finland
+    - börsel
+
+# Per-outlet backfill query, run as "site:<domain> <query>".
+site_query:
+  fi: sähkön hinta OR pörssisähkö OR sähkösopimus OR sähkölasku OR sähkönsiirto
+  sv: elpris OR börsel OR elavtal OR elräkning
+
+# Regexes on ASCII-folded lowercase text (ä→a, ö→o, å→a, punctuation → space), so they match
+# titles, descriptions, tags and URL slugs alike. A strong match makes an item a candidate.
+# A weak-only match goes to a batched LLM title check.
+keywords:
+  strong:
+    - '\bsahkon ?hin'
+    - '\bporssisahk'
+    - '\bspot ?hin'
+    - '\bsahkosopimu'
+    - '\bsahkolask'
+    - '\bsahkoyhtio'
+    - '\bsahkon ?siir'
+    - '\bsiirtohin'
+    - '\bsiirtomaks'
+    - '\bsahkomarkkin'
+    - '\bsahkon ?myyj'
+    - '\bsahkon ?tukku'
+    - '\bnord ?pool'
+    - '\bfingrid'
+    - '\bkilowattitun'
+    - '\bsnt kwh'
+    - '\bsahkovero'
+    - '\bsahkotuki'
+    - '\bsahko (on |oli )?(kallis|halpa|kallist|halpe)'
+    - '\b(kallis|kallista|halpa|halpaa|kalliin|halvan) sahko'
+    - '\belpris'
+    - '\bborsel'
+    - '\belavtal'
+    - '\belrakning'
+    - '\boverforingsavgift'
+    - '\belbolag'
+    - '\belmarknad'
+    - '\belnatsavgift'
+  weak:
+    - '\bsahk'
+    - '\benergi'
+    - '\bkwh\b'
+    - '\bmwh\b'
+    - '\bel(en|et|nat\w*|produktion|forbrukning)\b'
+
+angles:
+  - consumer_advice
+  - spot_market
+  - retail_contracts
+  - grid_transfer_fees
+  - policy_regulation
+  - energy_companies
+  - weather_supply
+  - household_cost_of_living
+  - other
+
+# Name → aliases (matched case-insensitively on word boundaries in the article text).
+competitors:
+  Sähkövertailu.fi: [sähkövertailu.fi, sahkovertailu.fi, sähkövertailu]
+  Kilpailuttaja.fi: [kilpailuttaja.fi, kilpailuttaja]
+  Fortum: [fortum]
+  Helen: [helen]
+  Oomi: [oomi]
+  Vattenfall: [vattenfall]
+own_brand: [voltikka]
+
+# Bylines that are agencies or newsroom names, not people. Recorded on the article, never
+# turned into journalists. Outlet names from outlets.yaml are added automatically.
+agencies:
+  - STT
+  - STT-AFP
+  - STT-Reuters
+  - STT–AFP
+  - Lehtikuva
+  - MTV Uutiset
+  - Reuters
+  - AFP
+  - AP
+  - Bloomberg
+  - TT
+  - FNB
+  - Uutissuomalainen
+  - USU
+  - Lännen Media
+  - Alma Uutiset
+  - Toimitus
+  - Uutistoimitus
+  - Yle Uutiset
+  - Svenska Yle
+  - HBL
+  - Viestimedia
+  - Sanoma

@@ -1,0 +1,228 @@
+"""HTTP fetching: direct, Firecrawl and Decodo, with robots.txt and per-host politeness."""
+
+from __future__ import annotations
+
+import codecs
+import gzip
+import re
+import threading
+import time
+import urllib.robotparser
+from dataclasses import dataclass
+from urllib.parse import quote, urljoin, urlsplit
+
+import httpx
+
+from .ledger import BudgetExceeded, Ledger
+
+TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+_GOOGLE_INTERSTITIAL = re.compile(r"var redirectUrl='([^']+)'")
+
+
+@dataclass
+class Page:
+    url: str            # final URL after redirects
+    html: str
+    method: str         # direct | firecrawl | decodo
+    status: int
+
+
+class FetchError(RuntimeError):
+    pass
+
+
+class RobotsDisallowed(FetchError):
+    pass
+
+
+class Net:
+    def __init__(self, settings, ledger: Ledger | None = None):
+        self.settings = settings
+        self.ledger = ledger
+        self.user_agent = settings.get("user_agent")
+        self.obey_robots = settings.get("obey_robots", True)
+        self.interval = float(settings.get("per_host_interval_seconds", 1.0))
+        self.host_intervals = {"www.google.com": 0.3, "google.com": 0.3, **(settings.get("host_intervals") or {})}
+        self.order = settings.get("fetch_order", ["direct"])
+        self.client = httpx.Client(
+            headers={"User-Agent": self.user_agent, "Accept-Language": "fi,sv;q=0.8,en;q=0.5"},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+        )
+        self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._robots_lock = threading.Lock()
+        self._host_next: dict[str, float] = {}
+        self._host_lock = threading.Lock()
+        self._disabled: set[str] = set()   # fallbacks switched off for this run (bad key)
+
+    # -- politeness -------------------------------------------------------------------------
+    def _wait_host(self, host: str) -> None:
+        with self._host_lock:
+            now = time.monotonic()
+            slot = max(now, self._host_next.get(host, 0.0))
+            self._host_next[host] = slot + self.host_intervals.get(host, self.interval)
+        if slot > now:
+            time.sleep(slot - now)
+
+    def allowed(self, url: str) -> bool:
+        if not self.obey_robots:
+            return True
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        with self._robots_lock:
+            if origin not in self._robots:
+                parser = urllib.robotparser.RobotFileParser()
+                try:
+                    self._wait_host(parts.netloc)
+                    r = self.client.get(origin + "/robots.txt")
+                    if r.status_code in (401, 403):
+                        parser.disallow_all = True
+                    elif r.status_code >= 400:
+                        parser.allow_all = True
+                    else:
+                        parser.parse(r.text.splitlines())
+                except httpx.HTTPError:
+                    parser.allow_all = True   # unreachable robots.txt: same as none (RFC 9309)
+                self._robots[origin] = parser
+            parser = self._robots[origin]
+        return parser.can_fetch(self.user_agent, url)
+
+    # -- plain GET for feeds and sitemaps ---------------------------------------------------
+    def get_text(self, url: str) -> str:
+        if not self.allowed(url):
+            raise RobotsDisallowed(url)
+        self._wait_host(urlsplit(url).netloc)
+        r = self.client.get(url)
+        if r.status_code >= 400:
+            raise FetchError(f"HTTP {r.status_code} for {url}")
+        content = r.content
+        if url.endswith(".gz") and content[:2] == b"\x1f\x8b":
+            content = gzip.decompress(content)
+        return content.decode(r.encoding or "utf-8", errors="replace")
+
+    # -- article pages ----------------------------------------------------------------------
+    def fetch_page(self, url: str) -> Page:
+        if not self.allowed(url):
+            raise RobotsDisallowed(url)
+        errors = []
+        for method in self.order:
+            if method in self._disabled:
+                continue
+            try:
+                page = getattr(self, f"_fetch_{method}")(url)
+            except BudgetExceeded:
+                raise
+            except _Unavailable as exc:
+                self._disabled.add(method)
+                errors.append(f"{method}: {exc}")
+                continue
+            except (FetchError, httpx.HTTPError) as exc:
+                errors.append(f"{method}: {exc}")
+                continue
+            if page is not None:
+                return page
+        raise FetchError("; ".join(errors) or "no fetch method available")
+
+    def _fetch_direct(self, url: str) -> Page:
+        self._wait_host(urlsplit(url).netloc)
+        r = self.client.get(url)
+        if r.status_code >= 400:
+            raise FetchError(f"HTTP {r.status_code}")
+        return Page(str(r.url), r.text, "direct", r.status_code)
+
+    def _fetch_firecrawl(self, url: str) -> Page:
+        key = self.settings.secret("FIRECRAWL_API_KEY")
+        if not key:
+            raise _Unavailable("no FIRECRAWL_API_KEY")
+        price = float(self.settings.get("prices.firecrawl_usd_per_credit", 0.0042))
+        if self.ledger:
+            self.ledger.check(price)
+        r = self.client.post(
+            "https://api.firecrawl.dev/v2/scrape",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"url": url, "formats": ["rawHtml"], "onlyMainContent": False,
+                  "location": {"country": "FI", "languages": ["fi"]}, "timeout": 30000},
+            timeout=httpx.Timeout(60.0, connect=10.0),
+        )
+        if r.status_code in (401, 402, 403):
+            if self.ledger:
+                self.ledger.record("firecrawl", "scrape", False, 0.0)
+            raise _Unavailable(f"Firecrawl HTTP {r.status_code}")
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        data = body.get("data") or {}
+        credits = float(data.get("metadata", {}).get("creditsUsed") or 1)
+        if self.ledger:
+            self.ledger.record("firecrawl", "scrape", bool(body.get("success")), credits * price)
+        status = int(data.get("metadata", {}).get("statusCode") or 0)
+        if not body.get("success") or not data.get("rawHtml") or status >= 400:
+            raise FetchError(f"Firecrawl failed (status {status or r.status_code})")
+        final = data.get("metadata", {}).get("url") or data.get("metadata", {}).get("sourceURL") or url
+        return Page(final, data["rawHtml"], "firecrawl", status)
+
+    def _fetch_decodo(self, url: str) -> Page:
+        proxy = self._decodo_proxy()
+        if not proxy:
+            raise _Unavailable("no Decodo credentials")
+        per_byte = float(self.settings.get("prices.decodo_usd_per_gb", 4.0)) / 1e9
+        if self.ledger:
+            self.ledger.check(500_000 * per_byte)
+        self._wait_host(urlsplit(url).netloc)
+        with httpx.Client(proxy=proxy, headers=self.client.headers, timeout=TIMEOUT,
+                          follow_redirects=True) as c:
+            r = c.get(url)
+        if self.ledger:
+            self.ledger.record("decodo", "proxy", r.status_code < 400, len(r.content) * per_byte)
+        if r.status_code >= 400:
+            raise FetchError(f"Decodo HTTP {r.status_code}")
+        return Page(str(r.url), r.text, "decodo", r.status_code)
+
+    # -- Google News result links -----------------------------------------------------------
+    def resolve_google(self, url: str) -> str:
+        """Follow google.com/goto redirects to the first non-Google URL, without fetching it.
+
+        Falls back to the Decodo proxy when Google answers with a block (429 or /sorry/).
+        """
+        url = url.replace("https://google.com/", "https://www.google.com/")
+        try:
+            return self._follow_google(url, self.client)
+        except FetchError:
+            proxy = self._decodo_proxy()
+            if not proxy:
+                raise
+            with httpx.Client(proxy=proxy, headers=self.client.headers, timeout=TIMEOUT) as c:
+                return self._follow_google(url, c)
+
+    def _follow_google(self, url: str, client: httpx.Client) -> str:
+        current = url
+        for _ in range(8):
+            host = urlsplit(current).netloc.lower()
+            if "google." not in host:
+                return current
+            self._wait_host(host)
+            r = client.get(current, follow_redirects=False)
+            location = r.headers.get("location")
+            if r.status_code == 200:
+                # Some links answer with a JavaScript interstitial that redirects after a delay;
+                # the next URL is in its `var redirectUrl='...'`.
+                m = _GOOGLE_INTERSTITIAL.search(r.text)
+                if not m:
+                    raise FetchError("Google redirect did not resolve (HTTP 200 without redirectUrl)")
+                current = urljoin(current, codecs.decode(m.group(1), "unicode_escape"))
+                continue
+            if r.status_code not in (301, 302, 303, 307, 308) or not location or "/sorry/" in location:
+                raise FetchError(f"Google redirect did not resolve (HTTP {r.status_code})")
+            current = urljoin(current, location)
+        raise FetchError("too many Google redirects")
+
+    def _decodo_proxy(self) -> str | None:
+        user = self.settings.secret("DECODO_PROXY_USER")
+        password = self.settings.secret("DECODO_PROXY_PASSWORD")
+        if not (user and password):
+            return None
+        if not user.startswith("user-"):
+            user = f"user-{user}"
+        return f"http://{quote(user + '-country-fi', safe='')}:{quote(password, safe='')}@gate.decodo.com:7000"
+
+
+class _Unavailable(Exception):
+    """A fallback cannot be used in this run (missing or rejected key)."""

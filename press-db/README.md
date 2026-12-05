@@ -1,0 +1,166 @@
+# press-db: journalist database for Voltikka PR
+
+Finds news about electricity prices in Finland, works out who wrote each article, and keeps a
+database of journalists, what they wrote, who they quote, and how to contact them. Task: VOL-51.
+
+The topic is configuration (`config/topics/electricity_prices.yaml`). Another topic needs only a
+new topic file.
+
+## Setup
+
+```bash
+cd press-db
+uv sync
+cp .env.example .env        # fill in the keys below
+uv run press-db init        # creates data/press.db and loads config/outlets.yaml
+```
+
+The database is SQLite at `data/press.db` (gitignored, never committed). It holds personal data.
+
+### Environment variables (`.env`)
+
+| Variable | Used for |
+|---|---|
+| `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Google News and Google organic search (discovery, backfill) |
+| `OPENROUTER_API_KEY` | LLM: headline screening, article enrichment, staff-page reading |
+| `FIRECRAWL_API_KEY` | First fallback fetcher for pages that fail directly. Optional |
+| `DECODO_PROXY_USER`, `DECODO_PROXY_PASSWORD` | Second fallback fetcher (Finnish residential proxy) and Google-link fallback. Optional |
+| `PRESS_DB_SETTINGS` | Optional path to a settings file instead of `config/settings.yaml` |
+
+A fallback with a missing or rejected key is skipped for the rest of the run.
+
+## Jobs
+
+| Command | Schedule | What it does |
+|---|---|---|
+| `press-db discover` | daily | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
+| `press-db enrich` | daily, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call, link journalists, link syndicated copies |
+| `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to |
+| `press-db freshness` | monthly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
+| `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
+| `press-db run-all [--backfill]` | — | discover → enrich → contacts → freshness in one command |
+
+Every job is safe to re-run: discoveries, URLs, author links and contacts have unique keys, and
+`enrich` only picks up articles that are new or failed fewer than `max_attempts` times.
+
+Each run writes a `runs` row (counts, errors, cost) and one `api_calls` row per paid call. A job
+stops with status `budget_stopped` when its next call would pass its monthly cap
+(`budgets` in `config/settings.yaml`). DataForSEO and OpenRouter return the real cost of each call;
+Firecrawl and Decodo costs are estimated from `prices`.
+
+Run the test config end to end (2 queries, Yle + MT + Kaleva, 15 articles, separate database):
+
+```bash
+uv run press-db --settings config/test/settings.yaml run-all
+```
+
+`uv run press-db crontab` prints cron lines for the schedule in `config/settings.yaml`. Railway is
+retired; until the service moves to the Breezily VPS, run it from cron on any machine with the keys.
+
+### Measured cost (2026-12-05)
+
+| Run | DataForSEO | OpenRouter | Firecrawl / Decodo | Total |
+|---|---|---|---|---|
+| Daily discover (14 queries, feeds, screening) | $0.038 | $0.002 | — | $0.04 |
+| Daily enrich (~100 new articles, $0.0003 each) | — | ~$0.04 | ~$0 (fallbacks only) | ~$0.04 |
+| Weekly contacts (6 staff pages) | — | $0.011 | — | $0.011 |
+| 12-month backfill (408 searches + archives) | $9.49 | $0.03 | — | $9.52 |
+| Backfill enrichment (~3,300 articles) | — | $0.94 | ~$0 | $0.94 |
+
+About $2.50 a month in steady state. Google News depth-100 searches cost $0.012 each; organic
+`site:` searches $0.04.
+
+## Reports and export
+
+```bash
+uv run press-db report                       # totals, coverage and backfill depth per outlet,
+                                             # author extraction per outlet and method, run costs
+uv run press-db export --out exports/journalists.csv            # ≥3 relevant articles in 365 days
+uv run press-db export --out x.csv --angle spot_market --outlet-type regional \
+    --active-within-days 90 --min-score 2 --min-articles 1
+uv run press-db spot-check --out sample.csv -n 30               # random articles for a manual check
+uv run press-db reviews                      # same name at another outlet, waiting for a decision
+uv run press-db merge-journalists KEEP_ID DROP_ID
+```
+
+The export has one row per journalist: outlet, status, title and desk when known, relevant-article
+count (a syndicated copy counts once), score, main angles, the best contact with its status,
+source URL and collection date, and the last three relevant articles. Best contact order: verified
+email, email found on a page, pattern-generated email, author page, social profile, phone.
+Journalists with a suppressed address are left out.
+
+## Config files
+
+| File | Contents |
+|---|---|
+| `config/settings.yaml` | database path, user agent, fetch order, LLM model, Google settings, budgets, prices, schedule, reader-letter sections |
+| `config/topics/electricity_prices.yaml` | topic description for the LLM, search queries (fi, sv), per-outlet site query, keyword regexes, angles, competitors and their aliases, agency bylines |
+| `config/outlets.yaml` | seed outlets: domains, type, owner group, feeds, archive sitemaps, byline selector, email pattern and its source, staff pages, `ai_restricted` |
+| `config/test/settings.yaml` | the small test configuration |
+
+Email patterns are filled in only when the outlet publishes the format or every address on its
+staff page follows it (`email_pattern_source` records where). Add one by hand when you learn it.
+
+## How it decides
+
+- **Relevance.** A headline (or URL slug) with a strong keyword is a candidate. A weak keyword
+  (`sähk…`, `energi…`) goes to a batched LLM headline check. The article-level LLM call then
+  decides `is_relevant`; passing mentions are rejected.
+- **Author.** In order: JSON-LD `author`, meta tags (`article:author`, `author`, …), the outlet's
+  byline element, and last the LLM reading the first 2,000 characters. `author_source` records the
+  method. The LLM's names must appear in the text it saw. Agency bylines (STT, Lehtikuva,
+  Uutissuomalainen, Lännen Media, newsroom names) are kept on the article, not as people.
+  Readers' letters and guest columns (`non_journalist_sections`) create no journalist.
+- **Journalists.** Same name at the same outlet is one person. Same name at another outlet of the
+  same owner group (syndication) is the same person. Same name at an unrelated outlet becomes a
+  separate `possible_move` row with a review entry; nothing merges automatically.
+- **Duplicates.** URLs are normalised (https, no www/m/amp, no query string or fragment, no AMP
+  suffix) and the page's canonical URL is followed. Syndicated copies (titles ≥ 90 % similar,
+  dates ≤ 1 day apart, same byline) keep their own URL and outlet and point to one canonical
+  article through `syndication_of`.
+- **Copyright.** Only title, URL, date, author, outlet and a 2–3 sentence summary written by the LLM
+  are stored. Body text stays in memory for one article.
+
+## robots.txt policy
+
+The fetcher identifies as `VoltikkaPressBot/1.0 (+https://voltikka.fi/)` and obeys robots.txt for
+that agent. Paywalls are never worked around. The policy for outlets that block AI agents is an
+open decision (VOL-51). Until it is made:
+
+- Kauppalehti, Talouselämä, Tekniikka & Talous and Arvopaperi disallow every unnamed crawler and
+  reserve text and data mining. Their articles stay in the database with Google metadata only
+  (`fetch_method = none`) and no author.
+- Outlets marked `ai_restricted: true` (they block on-demand AI agents by name) are fetched, but
+  only page-head metadata goes to the LLM, never body text, and the byline comes from structured
+  markup only.
+- DataForSEO returns Google results as `google.com/goto?url=…` redirects. Resolving them takes one
+  or two requests to google.com, whose robots.txt disallows `/goto?`. No DataForSEO endpoint returns
+  direct URLs, so the pipeline resolves them; this is part of the same open decision.
+
+## GDPR
+
+Legal basis: legitimate interest (relevant press material about the journalist's own beat).
+
+- Only professional data: work email, published work phone, title, desk, the outlet's author page
+  and a social profile that page links to. No LinkedIn, nothing behind a login.
+- Every contact row has `source_url` and `collected_at`. A generated address is
+  `pattern_generated` and never shown as confirmed; no verification API is configured.
+- `press-db suppress name@outlet.fi --reason "asked not to be contacted"` adds an address to the
+  suppression list. The export always applies it.
+
+### Delete a person
+
+```bash
+uv run press-db delete-journalist 123 --reason "erasure request 2026-12-05"
+```
+
+This removes the journalist, their contacts, author links and review flags. Their articles stay,
+anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored bylines). Their email
+addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
+future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
+
+## Tests
+
+```bash
+uv run pytest
+```
