@@ -954,3 +954,14 @@ def test_migration_005_reaches_a_database_already_at_version_4(tmp_path):
             old.execute("INSERT INTO schema_version VALUES (?, 'x')", (version,))
     migrate(old)
     assert "resolve_failed_at" in {r[1] for r in old.execute("PRAGMA table_info(discoveries)")}
+
+
+def test_merge_reopens_a_resolved_review_when_the_dropped_one_was_open(conn):
+    for jid in (1, 2, 3):
+        conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                     "VALUES (?, 'Anna A', ?, 1, 'active', '2026-01-01', '2026-01-01')", (jid, f"anna a {jid}"))
+    conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at, resolved_at) "
+                 "VALUES (1, 3, 'x', 'now', 'earlier')")
+    conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) VALUES (2, 3, 'x', 'now')")
+    people.merge(conn, 1, 2)
+    assert conn.execute("SELECT resolved_at FROM journalist_reviews WHERE journalist_id = 1 AND other_journalist_id = 3").fetchone()[0] is None

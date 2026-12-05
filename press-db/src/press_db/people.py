@@ -79,6 +79,14 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
     # Open reviews between drop_id and other journalists move to keep_id: the merge settles only
     # the pair being merged, never keep_id's reviews with someone else. The pair's own review
     # goes with drop_id (ON DELETE CASCADE).
+    # Where keep_id already has a review with the same other journalist, the move below is ignored
+    # (UNIQUE pair) and the row dies with drop_id: an open review of drop_id reopens keep_id's.
+    conn.execute("UPDATE journalist_reviews SET resolved_at = NULL WHERE journalist_id = ? AND other_journalist_id IN "
+                 "(SELECT other_journalist_id FROM journalist_reviews WHERE journalist_id = ? AND resolved_at IS NULL)",
+                 (keep_id, drop_id))
+    conn.execute("UPDATE journalist_reviews SET resolved_at = NULL WHERE other_journalist_id = ? AND journalist_id IN "
+                 "(SELECT journalist_id FROM journalist_reviews WHERE other_journalist_id = ? AND resolved_at IS NULL)",
+                 (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE journalist_reviews SET journalist_id = ? WHERE journalist_id = ? "
                  "AND other_journalist_id != ?", (keep_id, drop_id, keep_id))
     conn.execute("UPDATE OR IGNORE journalist_reviews SET other_journalist_id = ? WHERE other_journalist_id = ? "
