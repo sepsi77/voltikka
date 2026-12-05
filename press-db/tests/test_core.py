@@ -421,9 +421,12 @@ def test_robots_unreachable_disallows(settings, fake_dns):
 def test_redirect_to_internal_address_is_refused(settings, fake_dns, host):
     import httpx
 
-    from press_db.net import UnsafeDestination
+    from press_db.net import RobotsUnavailable, UnsafeDestination
+
+    seen = []
 
     def handler(request):
+        seen.append(request.url.host)
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
         if request.url.host == "news.example":
@@ -431,10 +434,17 @@ def test_redirect_to_internal_address_is_refused(settings, fake_dns, host):
         return httpx.Response(200, text="secret")
 
     net = _net(settings, handler)
+    # Obeying robots.txt, the internal host's robots.txt is refused first: robots unavailable.
+    with pytest.raises(RobotsUnavailable):
+        net.get_text("https://news.example/feed.xml")
+    with pytest.raises(RobotsUnavailable):
+        net.fetch_page("https://news.example/a/1")
+    net.obey_robots = False   # without robots.txt the address check itself refuses the hop
     with pytest.raises(UnsafeDestination):
         net.get_text("https://news.example/feed.xml")
     with pytest.raises(UnsafeDestination):
         net.fetch_page("https://news.example/a/1")
+    assert host not in seen   # no request ever reached the internal host
 
 
 def test_redirect_cannot_bypass_robots(settings, fake_dns):
@@ -442,11 +452,16 @@ def test_redirect_cannot_bypass_robots(settings, fake_dns):
 
     from press_db.net import RobotsDisallowed
 
+    requested = []
+
     def handler(request):
+        requested.append(request.url.path)
         if request.url.path == "/robots.txt":
             return httpx.Response(200, text="User-agent: *\nDisallow: /private/\n")
         if request.url.path.startswith("/public"):
             return httpx.Response(301, headers={"location": "/private" + request.url.path[len("/public"):]})
+        if request.url.path.startswith("/moved"):
+            return httpx.Response(302, headers={"location": "/other.xml"})
         return httpx.Response(200, text="<html></html>")
 
     net = _net(settings, handler)
@@ -454,7 +469,11 @@ def test_redirect_cannot_bypass_robots(settings, fake_dns):
         net.get_text("https://news.example/public/feed.xml")
     with pytest.raises(RobotsDisallowed):
         net.fetch_page("https://news.example/public/a/1")
-    assert net.get_text("https://news.example/other.xml") == "<html></html>"
+    assert not [p for p in requested if p.startswith("/private/")]   # never requested by either method
+    # Control: an allowed redirect target is fetched.
+    assert net.get_text("https://news.example/moved.xml") == "<html></html>"
+    assert net.fetch_page("https://news.example/moved/a/2").url == "https://news.example/other.xml"
+    assert "/other.xml" in requested
 
 
 def test_extends_resolves_paths_against_the_declaring_file(tmp_path, monkeypatch):
@@ -575,7 +594,7 @@ def test_run_all_runs_every_job_then_fails(settings, monkeypatch):
     monkeypatch.setattr(cli, "job_freshness", lambda conn, s: ran.append("freshness") or "ok")
     with pytest.raises(RuntimeError):
         cli.main(["--settings", str(settings.path), "run-all"])
-    assert ran == ["discover", "enrich", "contacts", "freshness"]
+    assert ran == ["discover", "enrich", "freshness", "contacts"]
     monkeypatch.setattr(cli, "job_discover", lambda conn, s: "ok")
     assert cli.main(["--settings", str(settings.path), "run-all"]) == 1   # enrich was budget_stopped
 
@@ -709,3 +728,171 @@ def test_llm_checks_the_budget_before_every_attempt(conn, settings):
     with pytest.raises(BudgetExceeded):
         llm.json("system", "user")
     assert len(calls) == 1   # the JSON-repair retry is not sent over the cap
+
+
+# -- review round 2 (PR #60) -------------------------------------------------------------------
+def test_robots_unavailable_is_not_an_explicit_disallow(settings, fake_dns):
+    import httpx
+
+    from press_db.net import RobotsDisallowed, RobotsUnavailable
+
+    def handler(request):
+        if request.url.host == "down.example":
+            return httpx.Response(503)
+        return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+
+    net = _net(settings, handler)
+    with pytest.raises(RobotsUnavailable):
+        net.require_allowed("https://down.example/a/1")
+    with pytest.raises(RobotsDisallowed):
+        net.require_allowed("https://closed.example/a/1")
+
+
+def test_ingest_feed_outcomes(conn, settings):
+    from press_db.discover import _ingest
+    from press_db.ledger import BudgetExceeded, Ledger
+    from press_db.net import RobotsDisallowed, RobotsUnavailable
+
+    pages = {
+        "https://a.fi/empty.xml": "<rss><channel></channel></rss>",   # valid, no items: success
+        "https://a.fi/page.html": "<html><body>not a feed</body></html>",   # unsupported root
+        "https://a.fi/broken.xml": "<rss><channel>",                   # parse error
+    }
+
+    class FakeNet:
+        def get_text(self, url):
+            if url == "https://a.fi/disallowed.xml":
+                raise RobotsDisallowed(url)
+            if url == "https://a.fi/unavailable.xml":
+                raise RobotsUnavailable(url)
+            if url == "https://a.fi/budget.xml":
+                raise BudgetExceeded("cap")
+            return pages[url]
+
+    ledger = Ledger(conn, "discover", None)
+    for url in ("https://a.fi/empty.xml", "https://a.fi/page.html", "https://a.fi/broken.xml",
+                "https://a.fi/disallowed.xml", "https://a.fi/unavailable.xml"):
+        _ingest(conn, settings, ledger, FakeNet(), url, "rss", since=None)
+    assert ledger.outcomes["feed"] == [1, 3]   # empty ok; HTML, broken XML and unavailable robots fail
+    assert ledger.counts["feed_robots_disallowed"] == 1
+    with pytest.raises(BudgetExceeded):
+        _ingest(conn, settings, ledger, FakeNet(), "https://a.fi/budget.xml", "rss", since=None)
+
+
+def test_promote_counts_google_links_only_and_keeps_first_failure_time(conn, settings):
+    from press_db.discover import promote
+    from press_db.ledger import Ledger
+
+    def add(raw, source, found, failed_at=None, error=None):
+        conn.execute(
+            "INSERT INTO discoveries (topic, source, detail, raw_url, title, published_at, found_at, screen, "
+            "resolve_error, resolve_failed_at) VALUES ('electricity_prices', ?, 'd', ?, ?, '2026-11-01T00:00:00Z', ?, "
+            "'strong', ?, ?)", (source, raw, raw, found, error, failed_at))
+
+    first_failure = _days_ago(3)
+    add("https://yle.fi/a/74-9", "rss", _days_ago(1))
+    add("https://google.com/goto?url=late", "query", _days_ago(20), first_failure, "HTTP 429")   # found 20 days ago
+    add("https://google.com/goto?url=old", "query", _days_ago(20), _days_ago(12), "HTTP 429")
+    add("https://google.com/goto?url=new", "query", _days_ago(1))
+
+    class FakeNet:
+        def resolve_google(self, url):
+            raise RuntimeError("HTTP 429")
+
+    ledger = Ledger(conn, "discover", None)
+    promote(conn, settings, ledger, FakeNet(), Outlets(conn))
+    assert ledger.outcomes["google_link"] == [0, 2]   # late and new tried; old given up; rss not counted
+    rows = {r["raw_url"]: r for r in conn.execute("SELECT * FROM discoveries")}
+    assert rows["https://yle.fi/a/74-9"]["article_id"] is not None
+    assert rows["https://google.com/goto?url=late"]["resolve_failed_at"] == first_failure   # never reset
+    assert rows["https://google.com/goto?url=new"]["resolve_failed_at"] is not None   # set on first failure
+
+
+def test_retained_handle_of_another_journalist_blocks_a_new_attribution(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.ledger import Ledger
+
+    aid, yle = _article(conn, "https://yle.fi/a/74-6", "yle")
+    [kept] = people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {"Maija Toimittaja": "https://yle.fi/p/1"}, None)
+    [other] = people.link_authors(conn, aid, yle, None, ["Maija Toimi"], {"Maija Toimi": "https://yle.fi/p/2"}, None)
+    conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                 "VALUES (?, 'social', 'https://x.com/maijatoimi', 'linked_from_outlet', 'https://yle.fi/p/1', ?)",
+                 (kept, now()))
+
+    class FakeNet:
+        def __init__(self, *a):
+            pass
+
+        def get_text(self, url):
+            if url == "https://yle.fi/p/2":
+                return '<a href="https://x.com/MaijaToimi">x</a>'
+            raise RuntimeError("HTTP 503")   # Maija Toimittaja's page fails: her handle is retained
+
+    monkeypatch.setattr(contacts, "Net", FakeNet)
+    contacts.run(conn, settings, Ledger(conn, "contacts", None))
+    social = {(r[0], r[1]) for r in conn.execute("SELECT journalist_id, value FROM contacts WHERE type = 'social'")}
+    assert social == {(kept, "https://x.com/maijatoimi")}   # ambiguous: not given to the other journalist
+
+
+def test_alias_enrichment_survives_the_survivors_own_later_result(conn):
+    from press_db.extract import Extracted
+    from press_db.pipeline import Outcome, apply
+
+    class L:
+        def count(self, *a): pass
+
+    survivor, yle = _article(conn, "https://yle.fi/a/74-2", "yle")
+    alias, _ = _article(conn, "https://yle.fi/a/74-2-alias", "yle")
+    conn.execute("UPDATE articles SET status = 'new' WHERE id IN (?, ?)", (survivor, alias))
+    for url, aid in (("https://yle.fi/a/74-2", survivor), ("https://yle.fi/a/74-2-alias", alias)):
+        conn.execute("INSERT INTO article_urls (url, article_id) VALUES (?, ?)", (url, aid))
+    rows = {aid: dict(conn.execute("SELECT * FROM articles WHERE id = ?", (aid,)).fetchone()) for aid in (survivor, alias)}
+    enriched = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "body", "quoted_sources": [],
+                "competitors_mentioned": [], "mentions_voltikka": False, "byline_people": [], "byline_agencies": []}
+    body = Outcome(alias, fetch_method="direct", final_url="https://yle.fi/a/74-2", ext=Extracted(title="x"),
+                   title="x", llm_scope="body", enriched=enriched)
+    assert apply(conn, Outlets(conn), rows[alias], body, L(), {})
+    state = lambda: tuple(conn.execute("SELECT status, llm_scope, summary_fi, attempts FROM articles WHERE id = ?",
+                                       (survivor,)).fetchone())
+    after_alias = state()
+    assert after_alias[:3] == ("enriched", "body", "body")
+    # The survivor's own fetch failed in the same run: no failure update.
+    assert apply(conn, Outlets(conn), rows[survivor], Outcome(survivor, retry=True, error="HTTP 500"), L(), {})
+    assert state() == after_alias
+    # Its own head-only result does not overwrite the body enrichment, but its URL is still linked.
+    head = Outcome(survivor, fetch_method="firecrawl", final_url="https://yle.fi/a/74-2?amp", llm_scope="head",
+                   ext=Extracted(canonical="https://yle.fi/a/74-2-canonical"),
+                   enriched=dict(enriched, summary_fi="head"))
+    assert apply(conn, Outlets(conn), rows[survivor], head, L(), {})
+    assert state() == after_alias
+    assert conn.execute("SELECT article_id FROM article_urls WHERE url = 'https://yle.fi/a/74-2-canonical'").fetchone()[0] == survivor
+    # A normal retry of an article not enriched this run still counts as a failure.
+    other, _ = _article(conn, "https://yle.fi/a/74-3", "yle")
+    conn.execute("UPDATE articles SET status = 'new' WHERE id = ?", (other,))
+    row = dict(conn.execute("SELECT * FROM articles WHERE id = ?", (other,)).fetchone())
+    assert not apply(conn, Outlets(conn), row, Outcome(other, retry=True, error="HTTP 500"), L(), {})
+    assert conn.execute("SELECT status FROM articles WHERE id = ?", (other,)).fetchone()[0] == "failed"
+
+
+def test_host_fold_is_atomic(conn, settings, monkeypatch):
+    conn.execute("INSERT INTO outlets (key, name, domains, type, core) VALUES ('yle.fi', 'yle.fi', '[\"yle.fi\"]', 'other', 0)")
+    old = conn.execute("SELECT id FROM outlets WHERE key = 'yle.fi'").fetchone()[0]
+    aid, yle = _article(conn, "https://yle.fi/a/74-8", "yle")
+    conn.execute("UPDATE articles SET outlet_id = ? WHERE id = ?", (old, aid))
+    people.link_authors(conn, aid, yle, None, ["Maija Toimittaja"], {}, None)   # twin at the seed
+    [dup] = people.link_authors(conn, aid, old, None, ["Maija Toimittaja"], {}, None)
+
+    def broken(*a, **k):
+        raise RuntimeError("merge failed")
+
+    original = people.merge
+    monkeypatch.setattr(people, "merge", broken)
+    with pytest.raises(RuntimeError):
+        sync(conn, settings)
+    assert not conn.in_transaction
+    assert conn.execute("SELECT outlet_id FROM articles WHERE id = ?", (aid,)).fetchone()[0] == old   # rolled back
+    assert conn.execute("SELECT COUNT(*) FROM outlets WHERE id = ?", (old,)).fetchone()[0] == 1
+    monkeypatch.setattr(people, "merge", original)
+    sync(conn, settings)
+    assert conn.execute("SELECT outlet_id FROM articles WHERE id = ?", (aid,)).fetchone()[0] == yle
+    assert conn.execute("SELECT COUNT(*) FROM journalists WHERE id = ?", (dup,)).fetchone()[0] == 0   # merged

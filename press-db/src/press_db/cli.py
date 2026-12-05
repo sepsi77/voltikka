@@ -98,7 +98,7 @@ def main(argv=None) -> int:
     sub.add_parser("reclassify", help="apply content_types to stored articles (after editing them)")
     sub.add_parser("contacts", help="weekly contact enrichment")
     sub.add_parser("freshness", help="monthly: primary outlet, inactive status, topic scores")
-    r = sub.add_parser("run-all", help="discover → enrich → contacts → freshness (add --backfill on a first run)")
+    r = sub.add_parser("run-all", help="discover → enrich → freshness → contacts (add --backfill on a first run)")
     r.add_argument("--backfill", action="store_true")
     r.add_argument("--limit", type=int)
     x = sub.add_parser("export", help="CSV of journalists (suppression list applied)")
@@ -150,7 +150,7 @@ def main(argv=None) -> int:
         statuses.append(job_freshness(conn, settings))
     elif args.cmd == "run-all":
         jobs = [lambda: job_discover(conn, settings), lambda: job_enrich(conn, settings, args.limit),
-                lambda: job_contacts(conn, settings), lambda: job_freshness(conn, settings)]
+                lambda: job_freshness(conn, settings), lambda: job_contacts(conn, settings)]
         if args.backfill:
             jobs.insert(0, lambda: job_backfill(conn, settings, int(settings.get("backfill.months", 12))))
         first_exc = None
@@ -198,7 +198,10 @@ def main(argv=None) -> int:
         cmd = f"cd {settings.path.parents[1]} && uv run press-db --settings {settings.path}"
         sched = settings.get("schedule", {})
         print("CRON_TZ=Europe/Helsinki")
-        print(f"{sched['discover_and_enrich']} {cmd} discover && {cmd} enrich >> data/cron.log 2>&1")
+        # enrich runs even when discover failed (articles saved earlier still need it); the line
+        # still exits non-zero when either failed.
+        print(f"{sched['discover_and_enrich']} {cmd} discover >> data/cron.log 2>&1; d=$?; "
+              f"{cmd} enrich >> data/cron.log 2>&1; e=$?; exit $((d || e))")
         print(f"{sched['contacts']} {cmd} contacts >> data/cron.log 2>&1")
         print(f"{sched['freshness']} {cmd} freshness >> data/cron.log 2>&1")
     # A job that ended failed or budget_stopped exits non-zero (one Sentry Issue in production).

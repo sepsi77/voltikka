@@ -35,7 +35,13 @@ class FetchError(RuntimeError):
 
 
 class RobotsDisallowed(FetchError):
-    pass
+    """robots.txt explicitly disallows the URL (or the site stays closed behind a bot challenge)."""
+
+
+class RobotsUnavailable(FetchError):
+    """robots.txt could not be read (5xx, network error, unsafe redirect). Nothing is fetched from
+    the origin in this run, but unlike an explicit Disallow this is a fetch failure: an article is
+    retried on a later run and a feed counts as failed."""
 
 
 class UnsafeDestination(FetchError):
@@ -88,6 +94,7 @@ class Net:
             event_hooks={"request": [_refuse_internal]},
         )
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._robots_unavailable: set[str] = set()   # origins whose robots.txt failed this run
         self._robots_lock = threading.Lock()
         self._host_next: dict[str, float] = {}
         self._host_lock = threading.Lock()
@@ -124,6 +131,7 @@ class Net:
                             parser.parse(text.splitlines())
                     elif r.status_code >= 500:
                         parser.disallow_all = True   # server error: treat as complete disallow (RFC 9309)
+                        self._robots_unavailable.add(origin)
                     elif r.status_code >= 400:
                         parser.allow_all = True      # 4xx: no robots.txt (RFC 9309)
                     else:
@@ -132,9 +140,19 @@ class Net:
                     # Unreachable robots.txt (or an unsafe redirect): complete disallow for this run
                     # (RFC 9309).
                     parser.disallow_all = True
+                    self._robots_unavailable.add(origin)
                 self._robots[origin] = parser
             parser = self._robots[origin]
         return parser.can_fetch(self.user_agent, url)
+
+    def require_allowed(self, url: str) -> None:
+        """Raise RobotsUnavailable or RobotsDisallowed unless robots.txt lets us fetch url."""
+        if self.allowed(url):
+            return
+        parts = urlsplit(url)
+        if f"{parts.scheme}://{parts.netloc}" in self._robots_unavailable:
+            raise RobotsUnavailable(f"robots.txt unavailable for {url}")
+        raise RobotsDisallowed(url)
 
     def _robots_via_firecrawl(self, origin: str) -> str | None:
         if "firecrawl" not in self.order or "firecrawl" in self._disabled:
@@ -150,14 +168,23 @@ class Net:
             return None
         return page.html
 
+    def _get(self, client: httpx.Client, url: str, max_redirects: int = 10) -> httpx.Response:
+        """GET that follows redirects itself, checking robots.txt before every hop, so a redirect
+        never makes us request a disallowed URL. (The request hook still checks each hop's address.)"""
+        current = url
+        for _ in range(max_redirects + 1):
+            self.require_allowed(current)
+            self._wait_host(urlsplit(current).netloc)
+            r = client.get(current, follow_redirects=False)
+            location = r.headers.get("location")
+            if not (r.is_redirect and location):
+                return r
+            current = urljoin(str(r.url), location)
+        raise FetchError(f"too many redirects for {url}")
+
     # -- plain GET for feeds and sitemaps ---------------------------------------------------
     def get_text(self, url: str) -> str:
-        if not self.allowed(url):
-            raise RobotsDisallowed(url)
-        self._wait_host(urlsplit(url).netloc)
-        r = self.client.get(url)
-        if _moved(url, str(r.url)) and not self.allowed(str(r.url)):
-            raise RobotsDisallowed(str(r.url))   # a redirect must not bypass robots.txt
+        r = self._get(self.client, url)
         if r.status_code >= 400:
             raise FetchError(f"HTTP {r.status_code} for {url}")
         content = r.content
@@ -167,16 +194,15 @@ class Net:
 
     # -- article pages ----------------------------------------------------------------------
     def fetch_page(self, url: str) -> Page:
-        if not self.allowed(url):
-            raise RobotsDisallowed(url)
+        self.require_allowed(url)
         errors = []
         for method in self.order:
             if method in self._disabled:
                 continue
             try:
                 page = getattr(self, f"_fetch_{method}")(url)
-            except (BudgetExceeded, UnsafeDestination):
-                raise
+            except (BudgetExceeded, UnsafeDestination, RobotsDisallowed, RobotsUnavailable):
+                raise   # a redirect to a disallowed URL must not fall back to another fetcher
             except _Unavailable as exc:
                 self._disabled.add(method)
                 errors.append(f"{method}: {exc}")
@@ -185,14 +211,14 @@ class Net:
                 errors.append(f"{method}: {exc}")
                 continue
             if page is not None:
-                if _moved(url, page.url) and not self.allowed(page.url):
-                    raise RobotsDisallowed(page.url)   # a redirect must not bypass robots.txt
+                if _moved(url, page.url):
+                    # Firecrawl follows redirects remotely: at least never use a disallowed page.
+                    self.require_allowed(page.url)
                 return page
         raise FetchError("; ".join(errors) or "no fetch method available")
 
     def _fetch_direct(self, url: str) -> Page:
-        self._wait_host(urlsplit(url).netloc)
-        r = self.client.get(url)
+        r = self._get(self.client, url)
         if r.status_code >= 400:
             raise FetchError(f"HTTP {r.status_code}")
         return Page(str(r.url), r.text, "direct", r.status_code)
@@ -233,10 +259,9 @@ class Net:
         per_byte = float(self.settings.get("prices.decodo_usd_per_gb", 4.0)) / 1e9
         if self.ledger:
             self.ledger.check(500_000 * per_byte)
-        self._wait_host(urlsplit(url).netloc)
         with httpx.Client(proxy=proxy, headers=self.client.headers, timeout=TIMEOUT,
-                          follow_redirects=True, event_hooks={"request": [_refuse_internal]}) as c:
-            r = c.get(url)
+                          event_hooks={"request": [_refuse_internal]}) as c:
+            r = self._get(c, url)
         if self.ledger:
             self.ledger.record("decodo", "proxy", r.status_code < 400, len(r.content) * per_byte)
         if r.status_code >= 400:

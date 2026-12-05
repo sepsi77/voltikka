@@ -40,14 +40,15 @@ Production runs the first four weekly, in this order (see "Production" below).
 | `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to |
 | `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
 | `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
-| `press-db run-all [--backfill]` | — | discover → enrich → contacts → freshness in one command |
+| `press-db run-all [--backfill]` | — | discover → enrich → freshness → contacts in one command |
 
 Every job is safe to re-run: discoveries, URLs, author links and contacts have unique keys, and
 `enrich` only picks up articles that are new or failed fewer than `max_attempts` times.
 
 Each run writes a `runs` row (counts, errors, cost) and one `api_calls` row per paid call. A job
 stops with status `budget_stopped` when its next call would pass its monthly cap
-(`budgets` in `config/settings.yaml`). DataForSEO and OpenRouter return the real cost of each call;
+(`budgets` in `config/settings.yaml`). The cap counts recorded spend: calls already in flight on
+other threads (at most 8 searches or 6 articles) can pass it by their own cost, under $0.10. DataForSEO and OpenRouter return the real cost of each call;
 Firecrawl and Decodo costs are estimated from `prices`.
 
 Run the test config end to end (2 queries, Yle + MT + Kaleva, 15 articles, separate database):
@@ -82,7 +83,8 @@ uv run press-db --settings config/test/settings.yaml run-all
   existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
   ones for 8 weeks, monthly ones for 4 months and yearly ones for 2 years
   (`laravel/config/backup.php`), and GCS keeps a deleted archive for 30 more days (soft delete).
-  After restoring a backup, run `delete-journalist` again for every erasure made after it; the
+  After restoring a backup, run `delete-journalist` again for every erasure made after it, and
+  `suppress` again, with its original `--reason`, for every address suppressed after it: the
   suppression list in the restored file is as old as the backup.
 - **First load (2026-12-05):** the local database with the 12-month backfill is copied to the
   volume once with `scripts/push-to-production.sh --apply` (without `--apply` it only shows the

@@ -14,6 +14,7 @@ from email.utils import parsedate_to_datetime
 
 from .apis import ApiError, GoogleNews
 from .db import now
+from .ledger import BudgetExceeded
 from .net import FetchError, Net, RobotsDisallowed
 from .outlets import Outlets
 from .text import screen
@@ -110,9 +111,18 @@ def month_windows(months: int, today: date | None = None) -> list[tuple[str, str
 
 
 # -- feeds and sitemaps -----------------------------------------------------------------------
-def parse_feed(xml_text: str) -> list[dict]:
-    """RSS, Atom or a (news) sitemap → list of {url, title, text, published}."""
-    root = ET.fromstring(xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text)
+FEED_ROOTS = {"rss", "RDF", "feed", "urlset", "sitemapindex"}
+
+
+def _root(xml) -> ET.Element:
+    if isinstance(xml, ET.Element):
+        return xml
+    return ET.fromstring(xml.encode("utf-8") if isinstance(xml, str) else xml)
+
+
+def parse_feed(xml_text) -> list[dict]:
+    """RSS, Atom or a (news) sitemap (text or a parsed root) → list of {url, title, text, published}."""
+    root = _root(xml_text)
     tag = _local(root.tag)
     items = []
     if tag in ("rss", "RDF"):
@@ -155,8 +165,8 @@ def parse_feed(xml_text: str) -> list[dict]:
     return [i for i in items if i["url"]]
 
 
-def sitemap_children(xml_text: str) -> list[tuple[str, str | None]]:
-    root = ET.fromstring(xml_text.encode("utf-8"))
+def sitemap_children(xml_text) -> list[tuple[str, str | None]]:
+    root = _root(xml_text)
     if _local(root.tag) != "sitemapindex":
         return []
     out = []
@@ -200,28 +210,36 @@ def _ingest(conn, settings, ledger, net: Net, url: str, source: str, since: date
             depth: int = 0) -> None:
     try:
         xml_text = net.get_text(url)
-    except RobotsDisallowed:
+    except RobotsDisallowed:   # an explicit Disallow; an unreadable robots.txt is a failure below
         ledger.count("feed_robots_disallowed")
         return
+    except BudgetExceeded:
+        raise   # stops the job; only per-feed errors are isolated
     except (FetchError, Exception) as exc:   # one broken feed must not stop discovery
         ledger.count("feed_errors")
         ledger.outcome("feed", False)
         ledger.error(f"{source} {url}: {exc}")
         return
-    ledger.outcome("feed", True)
     try:
-        children = sitemap_children(xml_text)
-        if children and depth < 2:
-            for child, lastmod in children[:500]:
-                if since and lastmod and _date(lastmod) and _date(lastmod)[:10] < since.isoformat():
-                    continue
-                _ingest(conn, settings, ledger, net, child, source, since, depth + 1)
-            return
-        items = parse_feed(xml_text)
+        root = _root(xml_text)
     except ET.ParseError as exc:
+        root, error = None, f"XML {exc}"
+    else:
+        error = None if _local(root.tag) in FEED_ROOTS else f"not a feed or sitemap (<{_local(root.tag)}>)"
+    if error:
         ledger.count("feed_errors")
-        ledger.error(f"{source} {url}: XML {exc}")
+        ledger.outcome("feed", False)
+        ledger.error(f"{source} {url}: {error}")
         return
+    ledger.outcome("feed", True)   # a valid feed with no items is still a success
+    children = sitemap_children(root)
+    if children and depth < 2:
+        for child, lastmod in children[:500]:
+            if since and lastmod and _date(lastmod) and _date(lastmod)[:10] < since.isoformat():
+                continue
+            _ingest(conn, settings, ledger, net, child, source, since, depth + 1)
+        return
+    items = parse_feed(root)
     topic = settings.topic
     ledger.count(f"{source}_items_seen", len(items))
     for item in items:
@@ -275,11 +293,12 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
     and date, so only one of those links is resolved and the rest reuse its article.
     """
     topic = settings.topic
-    # A failed resolution is retried while the discovery is younger than RESOLVE_RETRY_DAYS, which
-    # spans the next weekly run.
+    # A failed resolution is retried for RESOLVE_RETRY_DAYS after its first failure, which spans the
+    # next weekly run. (Rows that failed before resolve_failed_at existed count from found_at.)
     rows = conn.execute(
         "SELECT * FROM discoveries WHERE topic = ? AND article_id IS NULL AND screen IN ('strong', 'llm_yes') "
-        "AND (resolve_error IS NULL OR found_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
+        "AND (resolve_error IS NULL "
+        "     OR COALESCE(resolve_failed_at, found_at) > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
         (topic.key, f"-{RESOLVE_RETRY_DAYS} days")).fetchall()
 
     # The publisher Google names is part of the key, so two outlets' identical wire copies (same
@@ -317,7 +336,8 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
     with ThreadPoolExecutor(max_workers=int(settings.get("google_news.resolve_threads", 8))) as pool:
         for n, (row, url, exc) in enumerate(pool.map(resolve, pending), 1):
             if exc is not None:
-                conn.execute("UPDATE discoveries SET resolve_error = ? WHERE id = ?", (str(exc)[:300], row["id"]))
+                conn.execute("UPDATE discoveries SET resolve_error = ?, resolve_failed_at = COALESCE(resolve_failed_at, ?) "
+                             "WHERE id = ?", (str(exc)[:300], now(), row["id"]))
                 ledger.count("resolve_errors")
                 ledger.outcome("google_link", False)
                 continue
@@ -327,7 +347,8 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
             if key(row):
                 known[key(row)] = article_id
             ledger.count("articles_linked")
-            ledger.outcome("google_link", True)
+            if row["source"] == "query":   # only Google links were resolved; feed rows are not
+                ledger.outcome("google_link", True)
             if n % 200 == 0:
                 ledger.flush()
                 print(f"  promote: {n}/{len(pending)} resolved", flush=True)

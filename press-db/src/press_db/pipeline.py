@@ -115,20 +115,21 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
                     stopped = str(exc)
                     continue
                 except Exception as exc:   # one bad article must not stop the run
-                    conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
-                                 "WHERE id = ?", (f"{type(exc).__name__}: {exc}"[:300], row["id"]))
+                    if not _enriched_this_run(conn, row):
+                        conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
+                                     "WHERE id = ?", (f"{type(exc).__name__}: {exc}"[:300], row["id"]))
                     ledger.count("errors")
                     ledger.outcome("article", False)
                     ledger.error(f"article {row['id']}: {type(exc).__name__}: {exc}")
                     continue
                 try:
-                    apply(conn, outlets, row, outcome, ledger, sections)
-                    ledger.outcome("article", not outcome.retry)
+                    ledger.outcome("article", apply(conn, outlets, row, outcome, ledger, sections))
                 except Exception as exc:   # one bad row must not stop the run or leave a transaction open
                     if conn.in_transaction:
                         conn.execute("ROLLBACK")
-                    conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
-                                 "WHERE id = ?", (f"store: {type(exc).__name__}: {exc}"[:300], row["id"]))
+                    if not _enriched_this_run(conn, row):
+                        conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? "
+                                     "WHERE id = ?", (f"store: {type(exc).__name__}: {exc}"[:300], row["id"]))
                     ledger.count("errors")
                     ledger.outcome("article", False)
                     ledger.error(f"article {row['id']} store: {type(exc).__name__}: {exc}")
@@ -145,12 +146,33 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
         raise BudgetExceeded(stopped)
 
 
-def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict) -> None:
+def _enriched_this_run(conn, row: dict) -> str | None:
+    """The llm_scope of an article that an alias URL's result enriched earlier in this run (the row
+    was selected unenriched and is enriched now), else None."""
+    current = conn.execute("SELECT status, llm_scope FROM articles WHERE id = ?", (row["id"],)).fetchone()
+    if current and current["status"] == "enriched" and row["status"] != "enriched":
+        return current["llm_scope"] or "none"
+    return None
+
+
+def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict) -> bool:
+    """Store one outcome. Returns False for a retry (the article is not enriched this run)."""
+    already = _enriched_this_run(conn, row)
     if o.retry:
+        if already:   # an alias already enriched this article in this run: do not mark it failed
+            ledger.count("retry_after_alias_enriched")
+            return True
         conn.execute("UPDATE articles SET status = 'failed', attempts = attempts + 1, fetch_error = ? WHERE id = ?",
                      (o.error, row["id"]))
         ledger.count("fetch_retry")
-        return
+        return False
+    if already == "body" and o.llm_scope != "body":
+        # A body-scope enrichment from an alias this run beats this head-only one; keep only the URLs.
+        for url in filter(None, [o.final_url, o.ext.canonical if o.ext else None]):
+            conn.execute("INSERT OR IGNORE INTO article_urls (url, article_id) VALUES (?, ?)",
+                         (normalize_url(url), row["id"]))
+        ledger.count("head_only_after_alias_enriched")
+        return True
     conn.execute("BEGIN")
     article_id = row["id"]
     canonical = row["canonical_url"]
@@ -168,7 +190,7 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
                 survivor = conn.execute("SELECT status, canonical_url FROM articles WHERE id = ?", (target,)).fetchone()
                 if survivor["status"] not in ("new", "failed"):
                     conn.execute("COMMIT")
-                    return
+                    return True
                 # The surviving article has no enrichment yet: store this one on it.
                 article_id, canonical = target, survivor["canonical_url"]
                 continue
@@ -219,6 +241,7 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     conn.execute("COMMIT")
     ledger.count("enriched")
     ledger.count("relevant" if relevant else "not_relevant")
+    return True
 
 
 def classify(content_types: dict, title: str | None, url: str) -> str:

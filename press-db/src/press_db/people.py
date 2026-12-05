@@ -59,14 +59,17 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
     return ids
 
 
-def merge(conn, keep_id: int, drop_id: int) -> None:
-    """Manual merge after review: move articles and contacts of drop_id to keep_id."""
+def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> None:
+    """Manual merge after review: move articles and contacts of drop_id to keep_id.
+
+    With own_transaction=False the caller holds the transaction (outlet folding)."""
     if keep_id == drop_id:
         raise ValueError(f"cannot merge journalist {keep_id} into itself")
     for jid in (keep_id, drop_id):
         if not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone():
             raise KeyError(f"journalist {jid} not found")
-    conn.execute("BEGIN")
+    if own_transaction:
+        conn.execute("BEGIN")
     conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute(
@@ -76,7 +79,8 @@ def merge(conn, keep_id: int, drop_id: int) -> None:
     conn.execute("DELETE FROM journalists WHERE id = ?", (drop_id,))
     conn.execute("UPDATE journalist_reviews SET resolved_at = ? WHERE journalist_id = ? OR other_journalist_id = ?",
                  (now(), keep_id, keep_id))
-    conn.execute("COMMIT")
+    if own_transaction:
+        conn.execute("COMMIT")
 
 
 def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict:

@@ -56,8 +56,11 @@ personal data that must not enter the site database, its local production snapsh
   bot challenge (401/403, Cloudflare on verkkouutiset.fi) is read through Firecrawl and obeyed;
   only when that fails too is the site treated as closed.
 - **robots.txt errors:** a 5xx answer, a network error or an unsafe redirect while reading it means
-  complete disallow for that origin for the run (RFC 9309); other 4xx means no robots.txt. A
-  redirect is checked against robots.txt at its final URL.
+  complete disallow for that origin for the run (RFC 9309), raised as `RobotsUnavailable`: a feed
+  counts as failed and an article is retried later (it counts toward `max_attempts`). An explicit
+  Disallow is `RobotsDisallowed`: the feed is skipped and the article is stored head-only. Other
+  4xx means no robots.txt. `Net._get` follows redirects itself and checks robots.txt before each
+  hop, so a disallowed URL is never requested.
 - **No internal addresses:** every request and redirect hop goes through `net._refuse_internal`,
   which refuses loopback, private, link-local, reserved and multicast destinations. The worker
   shares a Docker network with MySQL and Redis; do not remove the hook.

@@ -40,9 +40,11 @@ fi
 
 REMOTE_TMP=$(ssh "$HOST" 'mktemp')
 scp -q "$SNAPSHOT" "$HOST:$REMOTE_TMP"
-# Copy to a temporary name in the volume, then link it into place: `ln` fails if the target
-# appeared in the meantime, so an existing database is never overwritten. Both roles run as root.
+# Copy to a staging name of this run in the volume, then link it into place: `ln` fails if the
+# target appeared in the meantime, so an existing database is never overwritten, and a second run
+# never publishes this run's half-written file. Both roles run as root.
+STAGE="$TARGET.incoming.$(date +%s).$$"
 ssh "$HOST" "set -e; docker exec $CONTAINER mkdir -p $(dirname "$TARGET"); \
-  docker cp $REMOTE_TMP $CONTAINER:$TARGET.incoming; rm -f $REMOTE_TMP; \
-  docker exec $CONTAINER sh -c 'ln $TARGET.incoming $TARGET && rm $TARGET.incoming && chown root:root $TARGET && chmod 600 $TARGET && ls -l $TARGET'"
+  docker cp $REMOTE_TMP $CONTAINER:$STAGE; rm -f $REMOTE_TMP; \
+  docker exec $CONTAINER sh -c 'ln $STAGE $TARGET; s=\$?; rm -f $STAGE; [ \$s -eq 0 ] && chown root:root $TARGET && chmod 600 $TARGET && ls -l $TARGET'"
 echo "copied to $HOST:$TARGET (container $CONTAINER)"

@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup
 from .apis import LLM
 from .bylines import first_last
 from .db import now
+from .ledger import BudgetExceeded
 from .net import Net
 from .outlets import Outlets
 from .text import ascii_name, fold, name_key
@@ -64,6 +65,8 @@ def run(conn, settings, ledger) -> None:
         for page_url in pages:
             try:
                 html = net.get_text(page_url)
+            except BudgetExceeded:
+                raise
             except Exception as exc:   # a broken staff page must not stop the job
                 ledger.error(f"staff page {page_url}: {exc}")
                 continue
@@ -93,7 +96,8 @@ def run(conn, settings, ledger) -> None:
 
     # 3. Author pages linked from articles, and the personal social handles they link to.
     # Share buttons and the outlet's own accounts appear on every author page, so a handle is kept
-    # only when exactly one journalist's author page links to it.
+    # only when exactly one journalist's author page links to it (counting handles kept from earlier
+    # runs for journalists whose page could not be read now).
     if settings.get("contacts.fetch_author_pages", True):
         rows = conn.execute(
             "SELECT DISTINCT aa.journalist_id, aa.author_url, j.primary_outlet_id FROM article_authors aa "
@@ -109,6 +113,8 @@ def run(conn, settings, ledger) -> None:
             _add(conn, journalist_id, "author_page", author_url, "linked_from_outlet", author_url)
             try:
                 html = net.get_text(author_url)
+            except BudgetExceeded:
+                raise
             except Exception:   # a missing author page is not an error worth stopping for
                 read_failed.add(journalist_id)
                 continue
@@ -121,9 +127,15 @@ def run(conn, settings, ledger) -> None:
         rebuilt = sorted(read_ok - read_failed)
         conn.executemany("DELETE FROM contacts WHERE journalist_id = ? AND type = 'social' "
                          "AND status = 'linked_from_outlet'", [(jid,) for jid in rebuilt])
+        # Handles kept from earlier runs (journalists not rebuilt) still count as owners: a handle
+        # one of them already holds is ambiguous and not attributed to anyone new.
+        retained: dict[str, set[int]] = {}
+        for jid, value in conn.execute("SELECT journalist_id, value FROM contacts WHERE type = 'social' "
+                                       "AND status = 'linked_from_outlet'"):
+            retained.setdefault(value.lower().removeprefix("https://"), set()).add(jid)
         names = {j["id"]: j["full_name"] for j in journalists}
         for handle, owners in found.items():
-            if len({j for j, _ in owners}) == 1:
+            if len({j for j, _ in owners} | retained.get(handle, set())) == 1:
                 journalist_id, author_url = next(iter(owners))
                 if not handle_matches_name(handle, names.get(journalist_id, "")):
                     continue   # an outlet or programme account, not the journalist's own
