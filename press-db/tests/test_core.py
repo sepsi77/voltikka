@@ -348,3 +348,14 @@ def test_robots_exempt_outlets_are_fetched_others_still_obey(settings):
         lambda request: httpx.Response(200, text="User-agent: *\nDisallow: /\n")))
     assert net.allowed("https://www.kauppalehti.fi/uutiset/a/1")       # obey_robots: false in outlets.yaml
     assert not net.allowed("https://www.hs.fi/talous/art-1.html")      # still obeys robots.txt
+
+
+def test_sync_folds_a_host_outlet_into_a_new_seed(conn, settings):
+    conn.execute("INSERT INTO outlets (key, name, domains, type, core) VALUES ('example-news.fi', 'example-news.fi', '[\"example-news.fi\"]', 'other', 0)")
+    old = conn.execute("SELECT id FROM outlets WHERE key = 'example-news.fi'").fetchone()[0]
+    conn.execute("INSERT INTO articles (topic, canonical_url, title, outlet_id, status, discovered_at, discovered_via) VALUES ('t', 'https://example-news.fi/a/1', 'x', ?, 'enriched', '2026-12-01', 'query')", (old,))
+    settings.outlets.append({"key": "examplenews", "name": "Example News", "domains": ["example-news.fi"]})
+    sync(conn, settings)
+    seed = conn.execute("SELECT id FROM outlets WHERE key = 'examplenews'").fetchone()[0]
+    assert conn.execute("SELECT outlet_id FROM articles WHERE canonical_url = 'https://example-news.fi/a/1'").fetchone()[0] == seed
+    assert conn.execute("SELECT COUNT(*) FROM outlets WHERE key = 'example-news.fi'").fetchone()[0] == 0

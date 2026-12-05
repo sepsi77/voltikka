@@ -28,6 +28,30 @@ def sync(conn, settings) -> None:
                 o.get("email_pattern_source"), o.get("notes"), jdump(o),
             ),
         )
+        _fold_host_outlets(conn, o)
+
+
+def _fold_host_outlets(conn, seed: dict) -> None:
+    """A host seen through Google before it became a seed outlet has its own non-core row, keyed by
+    the host. Move its articles and journalists to the seed and drop it, so one domain maps to one
+    outlet. A journalist that already exists at the seed is merged into that row."""
+    from .people import merge
+
+    seed_id = conn.execute("SELECT id FROM outlets WHERE key = ?", (seed["key"],)).fetchone()[0]
+    for domain in seed.get("domains", []):
+        row = conn.execute("SELECT id FROM outlets WHERE key = ? AND core = 0", (domain,)).fetchone()
+        if not row:
+            continue
+        old = row[0]
+        conn.execute("UPDATE articles SET outlet_id = ? WHERE outlet_id = ?", (seed_id, old))
+        for jid, key in conn.execute("SELECT id, name_key FROM journalists WHERE primary_outlet_id = ?", (old,)).fetchall():
+            twin = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
+                                (key, seed_id)).fetchone()
+            if twin:
+                merge(conn, twin[0], jid)
+            else:
+                conn.execute("UPDATE journalists SET primary_outlet_id = ? WHERE id = ?", (seed_id, jid))
+        conn.execute("DELETE FROM outlets WHERE id = ?", (old,))
 
 
 class Outlets:

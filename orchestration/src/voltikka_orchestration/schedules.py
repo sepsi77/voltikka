@@ -109,6 +109,16 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
     "spot-check-freshness": ("spot", [at(None, 10)], job(Step(["spot:check-freshness"], 5))),
     "spot-fetch-neighbours": ("spot", [at(None, 25)], job(Step(["spot:fetch-neighbours"], staged=True))),
     "spot-fetch-forecast": ("spot", [at([0, 6, 12, 18], 0)], job(Step(["spot:fetch-forecast"], staged=True))),
+    # E. Journalist database (VOL-51, ../press-db): weekly on Monday after the morning chain. Google
+    # News is searched for the past week, so a weekly run misses nothing there. Every step is
+    # idempotent and independent (enrich also picks up articles that an earlier run left), so each
+    # runs even when an earlier one failed. No console.php counterpart: this job never ran there.
+    "press-db-weekly": ("press-db", [at([13], 0, weekday=1)], job(
+        Step(["discover"], 120, kind="press-db"),
+        Step(["enrich"], 180, always=True, kind="press-db"),
+        Step(["contacts"], 60, always=True, kind="press-db"),
+        Step(["freshness"], 10, always=True, kind="press-db"),
+    )),
 }
 
 

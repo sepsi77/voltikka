@@ -973,6 +973,7 @@ EXPECTED_SCHEDULES = {
     "spot-check-freshness": ("spot", [["spot:check-freshness"]], [(list(range(24)), 10, None, None)]),
     "spot-fetch-neighbours": ("spot", [["spot:fetch-neighbours"]], [(list(range(24)), 25, None, None)]),
     "spot-fetch-forecast": ("spot", [["spot:fetch-forecast"]], [([0, 6, 12, 18], 0, None, None)]),
+    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["contacts"], ["freshness"]], [([13], 0, 1, None)]),
 }
 
 
@@ -1261,3 +1262,12 @@ async def test_one_sentry_event_per_failed_job(env, tmp_path, monkeypatch, trans
             assert failure.cause.type == "ReportedFailure"
     sentry_sdk.flush()
     assert [event["fingerprint"] for event in transport.events] == events
+
+
+def test_press_db_steps_run_the_press_db_cli_and_continue_after_a_failure():
+    steps = schedules(Settings.from_env())["press-db-weekly"].action.args[0].steps
+    assert {step.kind for step in steps} == {"press-db"}
+    assert [step.always for step in steps] == [False, True, True, True]
+    request = CommandRequest("press-db", ["discover"])
+    argv, cwd = Activities(Settings.from_env())._argv(request)
+    assert argv[1:] == ["-m", "press_db.cli", "discover"] and cwd is None

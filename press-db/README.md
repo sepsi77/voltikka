@@ -31,12 +31,14 @@ A fallback with a missing or rejected key is skipped for the rest of the run.
 
 ## Jobs
 
+Production runs the first four weekly, in this order (see "Production" below).
+
 | Command | Schedule | What it does |
 |---|---|---|
-| `press-db discover` | daily | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
-| `press-db enrich` | daily, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call, link journalists, link syndicated copies |
+| `press-db discover` | weekly | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
+| `press-db enrich` | weekly, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call, link journalists, link syndicated copies |
 | `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to |
-| `press-db freshness` | monthly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
+| `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
 | `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
 | `press-db run-all [--backfill]` | — | discover → enrich → contacts → freshness in one command |
 
@@ -54,8 +56,31 @@ Run the test config end to end (2 queries, Yle + MT + Kaleva, 15 articles, separ
 uv run press-db --settings config/test/settings.yaml run-all
 ```
 
-`uv run press-db crontab` prints cron lines for the schedule in `config/settings.yaml`. Railway is
-retired; until the service moves to the Breezily VPS, run it from cron on any machine with the keys.
+`uv run press-db crontab` prints cron lines for a local schedule (`schedule` in
+`config/settings.yaml`); production does not use them.
+
+## Production
+
+- **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`). Schedule
+  `press-db-weekly` (group `press-db`, `orchestration/src/voltikka_orchestration/schedules.py`)
+  runs `discover`, `enrich`, `contacts` and `freshness` every Monday at 13:00 Helsinki. A failed
+  step sends one Sentry Issue; the later steps still run.
+- **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
+  page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
+  includes it.
+- **Keys:** `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY` (worker role, GCP Secret
+  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo.
+- **Run a command there** (report, export, delete, suppress):
+
+  ```bash
+  kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli report'
+  kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli delete-journalist 123 --reason "erasure request"'
+  ```
+
+  A write (delete, suppress, merge) is a production data change. A deletion also stays in backups for up to
+  30 days (GCS soft delete).
+- **First load (2026-12-05):** the local database with the 12-month backfill was copied to the
+  volume, so production did not repeat the research.
 
 ### Measured cost (2026-12-05)
 
@@ -124,7 +149,7 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
 ## robots.txt policy
 
 The fetcher identifies as `VoltikkaPressBot/1.0 (+https://voltikka.fi/)` and obeys robots.txt for
-that agent. Paywalls are never worked around. User decision 2026-12-06 (VOL-51 option B):
+that agent. Paywalls are never worked around. User decision 2026-12-05 (VOL-51 option B):
 
 - Kauppalehti, Talouselämä, Tekniikka & Talous and Arvopaperi disallow every unnamed crawler and
   reserve text and data mining. They are fetched anyway (`obey_robots: false` in

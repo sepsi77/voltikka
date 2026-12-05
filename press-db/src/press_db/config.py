@@ -88,7 +88,8 @@ def load_settings(path: str | Path | None = None) -> Settings:
         raw=raw,
         topic=_topic(topic_raw, raw),
         outlets=outlets_raw,
-        database=(base / raw["database"]).resolve(),
+        # Production (the Temporal worker) keeps the database on the shared storage volume.
+        database=Path(env["PRESS_DB_DATABASE"]) if env.get("PRESS_DB_DATABASE") else (base / raw["database"]).resolve(),
         env=env,
     )
 

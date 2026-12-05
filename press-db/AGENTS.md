@@ -2,8 +2,25 @@
 
 Journalist database for Voltikka PR (VOL-51): discovers Finnish electricity-price news, extracts
 bylines, and keeps journalists, their articles, quoted sources and professional contacts. Python
-3.13 + uv, SQLite. Separate from the Laravel app on purpose: it holds personal data that must not
-enter the site database or the local production snapshot. README.md has setup, jobs and commands.
+3.13 + uv, SQLite. Its own SQLite file, never the site MySQL database, on purpose: it holds
+personal data that must not enter the site database, its local production snapshot
+(`scripts/sync-production-database.sh`) or the public pages. README.md has setup, jobs and commands.
+
+## Production (since 2026-12-05)
+
+- Runs in the Temporal worker role (`orchestration/`): Schedule `press-db-weekly` (group
+  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `contacts`, `freshness` as
+  `python -m press_db.cli` steps (command kind `press-db`). The image installs the package as a
+  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`.
+- The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
+  (`PRESS_DB_DATABASE`, set in the Dockerfile). Only the worker writes it. The web role reads it
+  through the Laravel connection `press` for the read-only Filament page "Toimittajat"
+  (`laravel/app/Filament/AGENTS.md`). Laravel never migrates it; `connect()` here does.
+- Backup: spatie/laravel-backup dumps it with the nightly database backup when the file exists
+  (`laravel/config/backup.php`); the server's restic backup covers only MySQL, not the volume.
+- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`
+  (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`); `OPENROUTER_API_KEY` is the
+  site's. No Decodo in production: the fetcher skips it without credentials.
 
 ## Files
 
@@ -25,9 +42,11 @@ enter the site database or the local production snapshot. README.md has setup, j
 ## Decisions and constraints (do not change casually)
 
 - **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`, except for outlets with
-  `obey_robots: false` (the four Alma business titles; user decision 2026-12-06, VOL-51 option B).
+  `obey_robots: false` (the four Alma business titles; user decision 2026-12-05, VOL-51 option B).
   `ai_restricted` outlets, Alma included, send only page-head metadata to the LLM. Paywalls are
-  never worked around. Any further loosening is the user's legal decision.
+  never worked around. Any further loosening is the user's legal decision. A robots.txt behind a
+  bot challenge (401/403, Cloudflare on verkkouutiset.fi) is read through Firecrawl and obeyed;
+  only when that fails too is the site treated as closed.
 - **No full article text is stored**; it lives in memory for one article.
 - **Every LLM-returned name, title, organisation and competitor must appear in the text the model
   saw** (`enrich.clean`). Competitor mentions come from alias matching only.

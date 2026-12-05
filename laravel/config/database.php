@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Str;
+use Pdo\Sqlite;
 
 return [
 
@@ -40,6 +41,22 @@ return [
             'busy_timeout' => null,
             'journal_mode' => null,
             'synchronous' => null,
+        ],
+
+        // press-db journalist database (VOL-51). The Python press-db worker owns and writes this
+        // SQLite file; Laravel only reads it (Filament "Toimittajat"). A file database is opened
+        // read-only, and the default connection's migrations never touch it.
+        'press' => [
+            'driver' => 'sqlite',
+            'database' => env('PRESS_DB_DATABASE', storage_path('app/press-db/press.db')),
+            'prefix' => '',
+            'foreign_key_constraints' => false,
+            'busy_timeout' => 5000,
+            'journal_mode' => null,
+            'synchronous' => null,
+            'options' => env('PRESS_DB_DATABASE') !== ':memory:' && class_exists(Sqlite::class)
+                ? [Sqlite::ATTR_OPEN_FLAGS => Sqlite::OPEN_READONLY]
+                : [],
         ],
 
         'mysql' => [

@@ -13,7 +13,7 @@
 #   email_pattern            {first}.{last} with Finnish letters folded to ASCII. Only patterns the
 #                            outlet publishes, or that every address on its staff page follows.
 #   obey_robots              false: fetch even though robots.txt disallows us (Alma business titles,
-#                            user decision 2026-12-06). Paywalls are still never worked around.
+#                            user decision 2026-12-05). Paywalls are still never worked around.
 #   byline_selector          CSS selector for the visible byline when JSON-LD and meta tags miss it.
 
 outlets:
@@ -357,5 +357,22 @@ outlets:
     news_sitemap_urls: []
     archive: []
     byline_selector: .diks-byline__author
+    email_pattern: null
+    staff_pages: []
+
+  # Added 2026-12-05 at the user's request (link building). Cloudflare challenges every direct
+  # request, robots.txt included: Net reads robots.txt and the articles through Firecrawl. Its
+  # robots.txt allows us and names no AI agents. Feeds are behind the same challenge, so discovery
+  # is Google only.
+  - key: verkkouutiset
+    name: Verkkouutiset
+    domains: [verkkouutiset.fi]
+    type: national
+    language: fi
+    group: null
+    ai_restricted: false
+    rss_urls: []
+    news_sitemap_urls: []
+    archive: []
     email_pattern: null
     staff_pages: []

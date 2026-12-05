@@ -42,7 +42,7 @@ class Net:
         self.ledger = ledger
         self.user_agent = settings.get("user_agent")
         self.obey_robots = settings.get("obey_robots", True)
-        # Outlets with obey_robots: false in outlets.yaml (user decision 2026-12-06, VOL-51 option B)
+        # Outlets with obey_robots: false in outlets.yaml (user decision 2026-12-05, VOL-51 option B)
         self.robots_exempt = {d for o in getattr(settings, "outlets", []) or []
                               if o.get("obey_robots") is False for d in o.get("domains", [])}
         self.interval = float(settings.get("per_host_interval_seconds", 1.0))
@@ -82,7 +82,13 @@ class Net:
                     self._wait_host(parts.netloc)
                     r = self.client.get(origin + "/robots.txt")
                     if r.status_code in (401, 403):
-                        parser.disallow_all = True
+                        # A bot challenge (Cloudflare) also hides robots.txt: read it through
+                        # Firecrawl, which renders the challenge, before treating the site as closed.
+                        text = self._robots_via_firecrawl(origin)
+                        if text is None:
+                            parser.disallow_all = True
+                        else:
+                            parser.parse(text.splitlines())
                     elif r.status_code >= 400:
                         parser.allow_all = True
                     else:
@@ -92,6 +98,20 @@ class Net:
                 self._robots[origin] = parser
             parser = self._robots[origin]
         return parser.can_fetch(self.user_agent, url)
+
+    def _robots_via_firecrawl(self, origin: str) -> str | None:
+        if "firecrawl" not in self.order or "firecrawl" in self._disabled:
+            return None
+        try:
+            page = self._fetch_firecrawl(origin + "/robots.txt")
+        except _Unavailable:
+            self._disabled.add("firecrawl")
+            return None
+        except (FetchError, httpx.HTTPError):
+            return None
+        if page.status >= 400 or "<html" in page.html[:500].lower():
+            return None
+        return page.html
 
     # -- plain GET for feeds and sitemaps ---------------------------------------------------
     def get_text(self, url: str) -> str:

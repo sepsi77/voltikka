@@ -7,9 +7,10 @@ and the contact page. `config/outlets.yaml` holds the result; this file keeps th
 
 | Outlets | Rule that matters | Pipeline behaviour |
 |---|---|---|
-| Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi (Alma Talent) | `User-agent: * Disallow: /`; only named search/social/SEO bots allowed; text and data mining reserved (Copyright Act 13 b) | Fetched anyway (`obey_robots: false`, user decision 2026-12-06); `ai_restricted`, head metadata only to the LLM |
+| Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi (Alma Talent) | `User-agent: * Disallow: /`; only named search/social/SEO bots allowed; text and data mining reserved (Copyright Act 13 b) | Fetched anyway (`obey_robots: false`, user decision 2026-12-05); `ai_restricted`, head metadata only to the LLM |
 | HS, IS, Iltalehti (incl. Uusi Suomi), MTV, HBL, Aamulehti, Satakunnan Kansa, Keskisuomalainen group, Turun Sanomat | Disallow AI agents by name (Claude-User, GPTBot, …); `*` allowed | Fetched as VoltikkaPressBot; `ai_restricted: true`, so only head metadata reaches the LLM |
 | Yle, Svenska Yle, Maaseudun Tulevaisuus, Kaleva, Ilkka-Pohjalainen | Block AI training crawlers only | Fetched; body text reaches the LLM |
+| Verkkouutiset (added 2026-12-05) | Cloudflare challenge on every direct request, robots.txt included; the real robots.txt (read through Firecrawl) allows us and names no AI agents | Fetched through Firecrawl; body text reaches the LLM; Google discovery only |
 
 ## Feeds and backfill sources
 

@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y \
     nodejs \
     npm \
     default-mysql-client \
+    sqlite3 \
     $PHPIZE_DEPS \
     && docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install pdo pdo_pgsql pdo_mysql mbstring exif pcntl bcmath gd zip intl \
@@ -59,6 +60,15 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
 # The own S model package (forecast/) is a path dependency of the worker (../forecast in uv.lock).
 COPY forecast/pyproject.toml /opt/forecast/
 COPY forecast/src /opt/forecast/src
+# The journalist database (VOL-51) is a path dependency of the worker (../press-db in uv.lock); its
+# YAML config is read at run time. Its SQLite file lives on the storage volume, where the web role's
+# Filament admin reads it (Laravel connection `press`). sqlite3 is the CLI that spatie/laravel-backup
+# uses to dump it in the nightly backup.
+COPY press-db/pyproject.toml /opt/press-db/
+COPY press-db/src /opt/press-db/src
+COPY press-db/config /opt/press-db/config
+ENV PRESS_DB_SETTINGS=/opt/press-db/config/settings.yaml \
+    PRESS_DB_DATABASE=/app/storage/app/press-db/press.db
 COPY orchestration/pyproject.toml orchestration/uv.lock /opt/orchestration/
 COPY orchestration/src /opt/orchestration/src
 RUN cd /opt/orchestration && uv sync --frozen --no-dev --python 3.13 && rm -rf /root/.cache/uv
