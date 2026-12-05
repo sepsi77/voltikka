@@ -1,0 +1,792 @@
+{
+ "typical_contracts": {
+  "date": "2026-12-01",
+  "spot_margin_c_kwh": 0.5,
+  "spot_monthly_fee_eur": 4.12,
+  "spot_offers": 52,
+  "fixed12_energy_c_kwh": 12.135,
+  "fixed12_monthly_fee_eur": 4.56,
+  "fixed12_offers": 40,
+  "tax_c_kwh": 2.918
+ },
+ "months": [
+  "2026-12",
+  "2027-01",
+  "2027-02",
+  "2027-03",
+  "2027-04",
+  "2027-05",
+  "2027-06",
+  "2027-07",
+  "2027-08",
+  "2027-09",
+  "2027-10",
+  "2027-11"
+ ],
+ "groups": {
+  "BE01": {
+   "monthly": {
+    "2026-12": {
+     "kwh_mean": 224,
+     "spot_eur_mean": 40,
+     "spot_eur_min": 37,
+     "spot_eur_max": 46,
+     "fixed_eur_mean": 38,
+     "fixed_eur_min": 35,
+     "fixed_eur_max": 43
+    },
+    "2027-01": {
+     "kwh_mean": 241,
+     "spot_eur_mean": 53,
+     "spot_eur_min": 46,
+     "spot_eur_max": 61,
+     "fixed_eur_mean": 41,
+     "fixed_eur_min": 36,
+     "fixed_eur_max": 46
+    },
+    "2027-02": {
+     "kwh_mean": 209,
+     "spot_eur_mean": 46,
+     "spot_eur_min": 42,
+     "spot_eur_max": 50,
+     "fixed_eur_mean": 36,
+     "fixed_eur_min": 33,
+     "fixed_eur_max": 39
+    },
+    "2027-03": {
+     "kwh_mean": 192,
+     "spot_eur_mean": 33,
+     "spot_eur_min": 33,
+     "spot_eur_max": 33,
+     "fixed_eur_mean": 34,
+     "fixed_eur_min": 33,
+     "fixed_eur_max": 34
+    },
+    "2027-04": {
+     "kwh_mean": 171,
+     "spot_eur_mean": 27,
+     "spot_eur_min": 27,
+     "spot_eur_max": 28,
+     "fixed_eur_mean": 30,
+     "fixed_eur_min": 30,
+     "fixed_eur_max": 31
+    },
+    "2027-05": {
+     "kwh_mean": 158,
+     "spot_eur_mean": 19,
+     "spot_eur_min": 19,
+     "spot_eur_max": 19,
+     "fixed_eur_mean": 28,
+     "fixed_eur_min": 28,
+     "fixed_eur_max": 29
+    },
+    "2027-06": {
+     "kwh_mean": 141,
+     "spot_eur_mean": 14,
+     "spot_eur_min": 14,
+     "spot_eur_max": 14,
+     "fixed_eur_mean": 26,
+     "fixed_eur_min": 25,
+     "fixed_eur_max": 26
+    },
+    "2027-07": {
+     "kwh_mean": 148,
+     "spot_eur_mean": 16,
+     "spot_eur_min": 16,
+     "spot_eur_max": 17,
+     "fixed_eur_mean": 27,
+     "fixed_eur_min": 26,
+     "fixed_eur_max": 28
+    },
+    "2027-08": {
+     "kwh_mean": 150,
+     "spot_eur_mean": 17,
+     "spot_eur_min": 16,
+     "spot_eur_max": 18,
+     "fixed_eur_mean": 27,
+     "fixed_eur_min": 27,
+     "fixed_eur_max": 27
+    },
+    "2027-09": {
+     "kwh_mean": 151,
+     "spot_eur_mean": 17,
+     "spot_eur_min": 17,
+     "spot_eur_max": 18,
+     "fixed_eur_mean": 27,
+     "fixed_eur_min": 27,
+     "fixed_eur_max": 28
+    },
+    "2027-10": {
+     "kwh_mean": 174,
+     "spot_eur_mean": 25,
+     "spot_eur_min": 24,
+     "spot_eur_max": 25,
+     "fixed_eur_mean": 31,
+     "fixed_eur_min": 30,
+     "fixed_eur_max": 31
+    },
+    "2027-11": {
+     "kwh_mean": 189,
+     "spot_eur_mean": 27,
+     "spot_eur_min": 26,
+     "spot_eur_max": 27,
+     "fixed_eur_mean": 33,
+     "fixed_eur_min": 33,
+     "fixed_eur_max": 33
+    }
+   },
+   "twelve_months": {
+    "3": {
+     "kwh": 2221,
+     "spot_eur": 351,
+     "fixed_eur": 389
+    },
+    "2": {
+     "kwh": 2091,
+     "spot_eur": 321,
+     "fixed_eur": 370
+    },
+    "1": {
+     "kwh": 2135,
+     "spot_eur": 330,
+     "fixed_eur": 376
+    }
+   },
+   "seasons": {
+    "winter": {
+     "spot_eur_mean": 172,
+     "fixed_eur_mean": 149,
+     "kwh_mean": 866,
+     "by_analog": {
+      "3": {
+       "spot_eur": 190,
+       "fixed_eur": 162,
+       "kwh": 955
+      },
+      "2": {
+       "spot_eur": 158,
+       "fixed_eur": 139,
+       "kwh": 801
+      },
+      "1": {
+       "spot_eur": 167,
+       "fixed_eur": 145,
+       "kwh": 843
+      }
+     }
+    },
+    "rest": {
+     "spot_eur_mean": 162,
+     "fixed_eur_mean": 230,
+     "kwh_mean": 1283,
+     "by_analog": {
+      "3": {
+       "spot_eur": 160,
+       "fixed_eur": 227,
+       "kwh": 1265
+      },
+      "2": {
+       "spot_eur": 163,
+       "fixed_eur": 231,
+       "kwh": 1291
+      },
+      "1": {
+       "spot_eur": 163,
+       "fixed_eur": 231,
+       "kwh": 1292
+      }
+     }
+    }
+   },
+   "bad_january": {
+    "month": "2027-01",
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "spot_eur": 61,
+    "fixed_eur": 46,
+    "spot_eur_mean_of_analogs": 53
+   },
+   "worst_week": {
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "from": "2027-01-02",
+    "to": "2027-01-08",
+    "kwh": 72,
+    "spot_energy_eur": 26,
+    "spot_eur": 29,
+    "fixed_eur": 12,
+    "mean_c_kwh_spot_incl_margin": 35.77
+   },
+   "flexible_spot": {
+    "rule": "1.0 kWh from each of the 4 dearest to the 4 cheapest hours of every day",
+    "by_analog": {
+     "3": {
+      "moved_kwh": 208,
+      "saving_eur": 17
+     },
+     "2": {
+      "moved_kwh": 200,
+      "saving_eur": 18
+     },
+     "1": {
+      "moved_kwh": 201,
+      "saving_eur": 16
+     }
+    },
+    "saving_eur_mean": 17,
+    "moved_kwh_mean": 203
+   }
+  },
+  "BE03": {
+   "monthly": {
+    "2026-12": {
+     "kwh_mean": 781,
+     "spot_eur_mean": 129,
+     "spot_eur_min": 119,
+     "spot_eur_max": 141,
+     "fixed_eur_mean": 122,
+     "fixed_eur_min": 114,
+     "fixed_eur_max": 133
+    },
+    "2027-01": {
+     "kwh_mean": 913,
+     "spot_eur_mean": 188,
+     "spot_eur_min": 159,
+     "spot_eur_max": 210,
+     "fixed_eur_mean": 142,
+     "fixed_eur_min": 123,
+     "fixed_eur_max": 153
+    },
+    "2027-02": {
+     "kwh_mean": 782,
+     "spot_eur_mean": 163,
+     "spot_eur_min": 145,
+     "spot_eur_max": 185,
+     "fixed_eur_mean": 122,
+     "fixed_eur_min": 110,
+     "fixed_eur_max": 138
+    },
+    "2027-03": {
+     "kwh_mean": 654,
+     "spot_eur_mean": 102,
+     "spot_eur_min": 99,
+     "spot_eur_max": 105,
+     "fixed_eur_mean": 103,
+     "fixed_eur_min": 100,
+     "fixed_eur_max": 106
+    },
+    "2027-04": {
+     "kwh_mean": 546,
+     "spot_eur_mean": 78,
+     "spot_eur_min": 75,
+     "spot_eur_max": 83,
+     "fixed_eur_mean": 87,
+     "fixed_eur_min": 84,
+     "fixed_eur_max": 92
+    },
+    "2027-05": {
+     "kwh_mean": 433,
+     "spot_eur_mean": 45,
+     "spot_eur_min": 43,
+     "spot_eur_max": 47,
+     "fixed_eur_mean": 70,
+     "fixed_eur_min": 67,
+     "fixed_eur_max": 73
+    },
+    "2027-06": {
+     "kwh_mean": 350,
+     "spot_eur_mean": 29,
+     "spot_eur_min": 28,
+     "spot_eur_max": 29,
+     "fixed_eur_mean": 57,
+     "fixed_eur_min": 55,
+     "fixed_eur_max": 59
+    },
+    "2027-07": {
+     "kwh_mean": 351,
+     "spot_eur_mean": 32,
+     "spot_eur_min": 31,
+     "spot_eur_max": 33,
+     "fixed_eur_mean": 57,
+     "fixed_eur_min": 56,
+     "fixed_eur_max": 58
+    },
+    "2027-08": {
+     "kwh_mean": 367,
+     "spot_eur_mean": 35,
+     "spot_eur_min": 33,
+     "spot_eur_max": 37,
+     "fixed_eur_mean": 60,
+     "fixed_eur_min": 58,
+     "fixed_eur_max": 61
+    },
+    "2027-09": {
+     "kwh_mean": 395,
+     "spot_eur_mean": 38,
+     "spot_eur_min": 37,
+     "spot_eur_max": 39,
+     "fixed_eur_mean": 64,
+     "fixed_eur_min": 62,
+     "fixed_eur_max": 67
+    },
+    "2027-10": {
+     "kwh_mean": 519,
+     "spot_eur_mean": 64,
+     "spot_eur_min": 63,
+     "spot_eur_max": 66,
+     "fixed_eur_mean": 83,
+     "fixed_eur_min": 82,
+     "fixed_eur_max": 84
+    },
+    "2027-11": {
+     "kwh_mean": 636,
+     "spot_eur_mean": 80,
+     "spot_eur_min": 77,
+     "spot_eur_max": 81,
+     "fixed_eur_mean": 100,
+     "fixed_eur_min": 98,
+     "fixed_eur_max": 102
+    }
+   },
+   "twelve_months": {
+    "3": {
+     "kwh": 6787,
+     "spot_eur": 1012,
+     "fixed_eur": 1076
+    },
+    "2": {
+     "kwh": 6534,
+     "spot_eur": 935,
+     "fixed_eur": 1038
+    },
+    "1": {
+     "kwh": 6859,
+     "spot_eur": 1000,
+     "fixed_eur": 1087
+    }
+   },
+   "seasons": {
+    "winter": {
+     "spot_eur_mean": 582,
+     "fixed_eur_mean": 489,
+     "kwh_mean": 3129,
+     "by_analog": {
+      "3": {
+       "spot_eur": 616,
+       "fixed_eur": 507,
+       "kwh": 3247
+      },
+      "2": {
+       "spot_eur": 532,
+       "fixed_eur": 456,
+       "kwh": 2909
+      },
+      "1": {
+       "spot_eur": 598,
+       "fixed_eur": 505,
+       "kwh": 3232
+      }
+     }
+    },
+    "rest": {
+     "spot_eur_mean": 401,
+     "fixed_eur_mean": 578,
+     "kwh_mean": 3597,
+     "by_analog": {
+      "3": {
+       "spot_eur": 396,
+       "fixed_eur": 569,
+       "kwh": 3540
+      },
+      "2": {
+       "spot_eur": 403,
+       "fixed_eur": 582,
+       "kwh": 3625
+      },
+      "1": {
+       "spot_eur": 403,
+       "fixed_eur": 583,
+       "kwh": 3627
+      }
+     }
+    }
+   },
+   "bad_january": {
+    "month": "2027-01",
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "spot_eur": 210,
+    "fixed_eur": 150,
+    "spot_eur_mean_of_analogs": 188
+   },
+   "worst_week": {
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "from": "2027-01-02",
+    "to": "2027-01-08",
+    "kwh": 277,
+    "spot_energy_eur": 98,
+    "spot_eur": 107,
+    "fixed_eur": 43,
+    "mean_c_kwh_spot_incl_margin": 35.51
+   },
+   "flexible_spot": {
+    "rule": "1.0 kWh from each of the 4 dearest to the 4 cheapest hours of every day",
+    "by_analog": {
+     "3": {
+      "moved_kwh": 606,
+      "saving_eur": 53
+     },
+     "2": {
+      "moved_kwh": 591,
+      "saving_eur": 54
+     },
+     "1": {
+      "moved_kwh": 611,
+      "saving_eur": 51
+     }
+    },
+    "saving_eur_mean": 53,
+    "moved_kwh_mean": 603
+   }
+  },
+  "BE02": {
+   "monthly": {
+    "2026-12": {
+     "kwh_mean": 1334,
+     "spot_eur_mean": 216,
+     "spot_eur_min": 196,
+     "spot_eur_max": 242,
+     "fixed_eur_mean": 205,
+     "fixed_eur_min": 189,
+     "fixed_eur_max": 228
+    },
+    "2027-01": {
+     "kwh_mean": 1607,
+     "spot_eur_mean": 325,
+     "spot_eur_min": 266,
+     "spot_eur_max": 366,
+     "fixed_eur_mean": 246,
+     "fixed_eur_min": 207,
+     "fixed_eur_max": 270
+    },
+    "2027-02": {
+     "kwh_mean": 1382,
+     "spot_eur_mean": 283,
+     "spot_eur_min": 248,
+     "spot_eur_max": 329,
+     "fixed_eur_mean": 213,
+     "fixed_eur_min": 189,
+     "fixed_eur_max": 247
+    },
+    "2027-03": {
+     "kwh_mean": 1098,
+     "spot_eur_mean": 167,
+     "spot_eur_min": 161,
+     "spot_eur_max": 174,
+     "fixed_eur_mean": 170,
+     "fixed_eur_min": 164,
+     "fixed_eur_max": 176
+    },
+    "2027-04": {
+     "kwh_mean": 891,
+     "spot_eur_mean": 124,
+     "spot_eur_min": 117,
+     "spot_eur_max": 134,
+     "fixed_eur_mean": 139,
+     "fixed_eur_min": 133,
+     "fixed_eur_max": 149
+    },
+    "2027-05": {
+     "kwh_mean": 644,
+     "spot_eur_mean": 64,
+     "spot_eur_min": 60,
+     "spot_eur_max": 70,
+     "fixed_eur_mean": 102,
+     "fixed_eur_min": 94,
+     "fixed_eur_max": 111
+    },
+    "2027-06": {
+     "kwh_mean": 485,
+     "spot_eur_mean": 38,
+     "spot_eur_min": 35,
+     "spot_eur_max": 39,
+     "fixed_eur_mean": 78,
+     "fixed_eur_min": 73,
+     "fixed_eur_max": 82
+    },
+    "2027-07": {
+     "kwh_mean": 472,
+     "spot_eur_mean": 42,
+     "spot_eur_min": 40,
+     "spot_eur_max": 43,
+     "fixed_eur_mean": 76,
+     "fixed_eur_min": 72,
+     "fixed_eur_max": 78
+    },
+    "2027-08": {
+     "kwh_mean": 502,
+     "spot_eur_mean": 46,
+     "spot_eur_min": 42,
+     "spot_eur_max": 50,
+     "fixed_eur_mean": 80,
+     "fixed_eur_min": 76,
+     "fixed_eur_max": 83
+    },
+    "2027-09": {
+     "kwh_mean": 562,
+     "spot_eur_mean": 51,
+     "spot_eur_min": 49,
+     "spot_eur_max": 53,
+     "fixed_eur_mean": 89,
+     "fixed_eur_min": 84,
+     "fixed_eur_max": 94
+    },
+    "2027-10": {
+     "kwh_mean": 811,
+     "spot_eur_mean": 96,
+     "spot_eur_min": 94,
+     "spot_eur_max": 98,
+     "fixed_eur_mean": 127,
+     "fixed_eur_min": 124,
+     "fixed_eur_max": 130
+    },
+    "2027-11": {
+     "kwh_mean": 1041,
+     "spot_eur_mean": 125,
+     "spot_eur_min": 122,
+     "spot_eur_max": 128,
+     "fixed_eur_mean": 161,
+     "fixed_eur_min": 159,
+     "fixed_eur_max": 164
+    }
+   },
+   "twelve_months": {
+    "3": {
+     "kwh": 10921,
+     "spot_eur": 1630,
+     "fixed_eur": 1699
+    },
+    "2": {
+     "kwh": 10469,
+     "spot_eur": 1485,
+     "fixed_eur": 1631
+    },
+    "1": {
+     "kwh": 11098,
+     "spot_eur": 1619,
+     "fixed_eur": 1725
+    }
+   },
+   "seasons": {
+    "winter": {
+     "spot_eur_mean": 991,
+     "fixed_eur_mean": 834,
+     "kwh_mean": 5421,
+     "by_analog": {
+      "3": {
+       "spot_eur": 1055,
+       "fixed_eur": 869,
+       "kwh": 5649
+      },
+      "2": {
+       "spot_eur": 889,
+       "fixed_eur": 766,
+       "kwh": 4965
+      },
+      "1": {
+       "spot_eur": 1030,
+       "fixed_eur": 869,
+       "kwh": 5650
+      }
+     }
+    },
+    "rest": {
+     "spot_eur_mean": 586,
+     "fixed_eur_mean": 851,
+     "kwh_mean": 5408,
+     "by_analog": {
+      "3": {
+       "spot_eur": 575,
+       "fixed_eur": 830,
+       "kwh": 5272
+      },
+      "2": {
+       "spot_eur": 595,
+       "fixed_eur": 865,
+       "kwh": 5504
+      },
+      "1": {
+       "spot_eur": 589,
+       "fixed_eur": 857,
+       "kwh": 5448
+      }
+     }
+    }
+   },
+   "bad_january": {
+    "month": "2027-01",
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "spot_eur": 366,
+    "fixed_eur": 263,
+    "spot_eur_mean_of_analogs": 325
+   },
+   "worst_week": {
+    "analog": "3",
+    "label": "weather of winter 2023-24",
+    "from": "2027-01-02",
+    "to": "2027-01-08",
+    "kwh": 506,
+    "spot_energy_eur": 173,
+    "spot_eur": 189,
+    "fixed_eur": 77,
+    "mean_c_kwh_spot_incl_margin": 34.29
+   },
+   "flexible_spot": {
+    "rule": "1.0 kWh from each of the 4 dearest to the 4 cheapest hours of every day",
+    "by_analog": {
+     "3": {
+      "moved_kwh": 881,
+      "saving_eur": 73
+     },
+     "2": {
+      "moved_kwh": 899,
+      "saving_eur": 81
+     },
+     "1": {
+      "moved_kwh": 906,
+      "saving_eur": 75
+     }
+    },
+    "saving_eur_mean": 76,
+    "moved_kwh_mean": 895
+   }
+  }
+ },
+ "analog_labels": {
+  "3": "weather of winter 2023-24",
+  "2": "weather of winter 2024-25",
+  "1": "weather of winter 2025-26"
+ },
+ "reset_estimate": {
+  "beta": 1.0,
+  "trade_date": "2026-11-30",
+  "quarterly": {
+   "median_now_c_kwh": 13.17,
+   "offers": 17,
+   "current_quarter_reference_eur_mwh": 85.63,
+   "next_quarter": "2027-01",
+   "next_quarter_future_eur_mwh": 115.13,
+   "change_c_kwh": 3.7,
+   "next_quarter_estimate_c_kwh": 16.87
+  },
+  "monthly_reference": {
+   "month": "2026-12",
+   "trade_date": "2026-11-30",
+   "eur_mwh": 97.29
+  },
+  "monthly_change_from_current_month_c_kwh": {
+   "2027-01": 3.59,
+   "2027-02": 4.12,
+   "2027-03": -0.81
+  },
+  "groups": {
+   "BE01": {
+    "next_quarter_kwh": 642,
+    "quarterly_extra_eur": 24,
+    "monthly_extra_eur": 16
+   },
+   "BE03": {
+    "next_quarter_kwh": 2349,
+    "quarterly_extra_eur": 87,
+    "monthly_extra_eur": 60
+   },
+   "BE02": {
+    "next_quarter_kwh": 4087,
+    "quarterly_extra_eur": 151,
+    "monthly_extra_eur": 106
+   }
+  }
+ },
+ "cheap_hours": {
+  "month": "2026-12",
+  "source_months": [
+   "2023-12",
+   "2024-12",
+   "2025-12"
+  ],
+  "c_kwh_by_local_hour": {
+   "weekday": {
+    "0": 10.12,
+    "1": 10.13,
+    "2": 9.78,
+    "3": 9.53,
+    "4": 9.51,
+    "5": 9.84,
+    "6": 11.56,
+    "7": 13.63,
+    "8": 15.69,
+    "9": 16.57,
+    "10": 15.81,
+    "11": 15.26,
+    "12": 14.88,
+    "13": 14.41,
+    "14": 14.24,
+    "15": 14.31,
+    "16": 15.04,
+    "17": 15.06,
+    "18": 14.79,
+    "19": 14.3,
+    "20": 13.53,
+    "21": 12.35,
+    "22": 11.97,
+    "23": 11.21
+   },
+   "weekend": {
+    "0": 9.59,
+    "1": 9.47,
+    "2": 9.0,
+    "3": 8.71,
+    "4": 8.58,
+    "5": 8.66,
+    "6": 8.9,
+    "7": 8.95,
+    "8": 9.44,
+    "9": 9.97,
+    "10": 10.44,
+    "11": 10.61,
+    "12": 10.74,
+    "13": 10.87,
+    "14": 10.88,
+    "15": 11.2,
+    "16": 11.43,
+    "17": 11.52,
+    "18": 11.81,
+    "19": 11.68,
+    "20": 10.78,
+    "21": 10.19,
+    "22": 9.97,
+    "23": 9.59
+   }
+  },
+  "weekday_cheapest_hours": [
+   2,
+   3,
+   4,
+   5
+  ],
+  "weekday_dearest_hours": [
+   8,
+   9,
+   10,
+   11
+  ],
+  "weekday_gap_c_kwh": 6.17,
+  "saving_eur_per_100_kwh": 6.17,
+  "weekend_vs_weekday_c_kwh": [
+   10.12,
+   13.06
+  ]
+ }
+}

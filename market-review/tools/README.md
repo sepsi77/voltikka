@@ -127,3 +127,33 @@ from frozen JSON, not from these SVGs. Write the JSON with
 (kuva-1 bill outlook, kuva-2 daily drivers, kuva-3 daily price index of the review month). The
 script refuses to overwrite existing files; `--force` only before publication.
 The SVG scripts stay for drafts and use the site token colours and Figtree.
+
+## November 2026 (edition with futures 30.11., contracts 1.12.)
+
+Data: production copy synced 2026-12-05 into the worktree's own SQLite (`laravel/.env`
+`DB_DATABASE` must point at that file; a copied `.env` points at the main checkout).
+
+```
+python3 -I compute.py ../../laravel/database/database.sqlite 2026-11 2026-12-01
+python3 -I drivers.py ../../laravel/database/database.sqlite 2026-11 2026-12-01
+python3 -I charts.py 2026-11
+python3 -I index_chart.py ../../laravel/database/database.sqlite 2026-11-30 ../editions/2026-11/chart-2026-11-price-index.svg
+python3 -I consumer_inputs.py ../../laravel/database/database.sqlite <inputs.json> --review 2026-12 --past 2026-11 --trade-date 2026-11-30
+(cd ../../laravel && CONSUMER_INPUTS=<inputs.json> CONSUMER_OUT=<rows.csv> CONSUMER_FORWARD_DATE=2026-12-01 php -d memory_limit=2G artisan tinker ../market-review/tools/run_consumer.php)
+python3 -I consumer_results.py <rows.csv> ../editions/2026-11/consumer-results-2026-12.json
+python3 -I consumer_outlook.py ../../laravel/database/database.sqlite <inputs.json> ../editions/2026-11/consumer-outlook-2026-12.json --date 2026-12-01 --trade-date 2026-11-30
+python3 -I consumer_charts.py ../editions/2026-11/consumer-outlook-2026-12.json ../editions/2026-11/chart-2026-12-bill-outlook.svg
+python3 -I contract_term.py ../../laravel/database/database.sqlite <inputs.json> ../editions/2026-11/consumer-outlook-2026-12.json BE02 0.24 3.04
+python3 -I site_payloads.py 2026-11 ../editions/2026-11/consumer-outlook-2026-12.json ../../laravel/database/database.sqlite ../../laravel/resources/market-reviews/2026-11
+```
+
+Script changes for this edition (they apply to every later month):
+- `compute.py`: contract and index changes start on the last day of the previous month
+  (decisions.md 2026-11-06), and the output has the three index families.
+- `consumer_inputs.py`: a past-month hour missing from preliminary Datahub takes the same hour
+  24 h earlier (`filled_hours`); November 2026 lacked 22 hours of 30.11.
+- `consumer_outlook.py`: the reset estimate takes the current quarter and month from `--date`
+  (it was fixed to Q4 2026 and November); "winter" is the Nov–Mar months before the window's
+  first April, so a window starting in December does not count the next November as winter.
+- `contract_term.py`: reads the futures of the inputs' trade date and the typical contract from
+  the outlook file instead of constants of 30.10.2026; it now takes the SQLite path first.

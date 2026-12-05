@@ -1,0 +1,975 @@
+{
+ "month": "2026-11",
+ "publish_date_assumed": "2026-12-01",
+ "month_boundaries": "Europe/Helsinki",
+ "wind": {
+  "2026-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "production_twh": 3.032,
+   "mean_mw": 4211.0,
+   "capacity_mw_month_end": 9581.0,
+   "capacity_factor_pct": 44.0,
+   "max_hour_mw": 7885.0,
+   "min_hour_mw": 93.0
+  },
+  "2025-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "production_twh": 2.12,
+   "mean_mw": 2944.0,
+   "capacity_mw_month_end": 9295.0,
+   "capacity_factor_pct": 31.8,
+   "max_hour_mw": 7407.0,
+   "min_hour_mw": 49.0
+  },
+  "2026-10": {
+   "hours": 745,
+   "hours_expected": 745,
+   "production_twh": 2.834,
+   "mean_mw": 3804.0,
+   "capacity_mw_month_end": 9553.0,
+   "capacity_factor_pct": 39.8,
+   "max_hour_mw": 7483.0,
+   "min_hour_mw": 92.0
+  },
+  "daily_gwh": {
+   "2026-11-01": 89.0,
+   "2026-11-02": 29.8,
+   "2026-11-03": 97.1,
+   "2026-11-04": 139.1,
+   "2026-11-05": 158.9,
+   "2026-11-06": 84.7,
+   "2026-11-07": 120.1,
+   "2026-11-08": 137.3,
+   "2026-11-09": 142.3,
+   "2026-11-10": 81.4,
+   "2026-11-11": 17.1,
+   "2026-11-12": 85.3,
+   "2026-11-13": 122.3,
+   "2026-11-14": 124.1,
+   "2026-11-15": 167.2,
+   "2026-11-16": 116.2,
+   "2026-11-17": 33.6,
+   "2026-11-18": 69.2,
+   "2026-11-19": 60.3,
+   "2026-11-20": 58.0,
+   "2026-11-21": 89.9,
+   "2026-11-22": 149.3,
+   "2026-11-23": 159.1,
+   "2026-11-24": 98.2,
+   "2026-11-25": 89.1,
+   "2026-11-26": 121.0,
+   "2026-11-27": 38.6,
+   "2026-11-28": 117.5,
+   "2026-11-29": 112.9,
+   "2026-11-30": 123.0
+  }
+ },
+ "temperature": {
+  "2026-11": {
+   "days_with_data": 28,
+   "days_in_month": 30,
+   "first_date": "2026-11-01",
+   "last_date": "2026-11-28",
+   "missing_days": [
+    "2026-11-29",
+    "2026-11-30"
+   ],
+   "mean_c": 1.9,
+   "normal_1991_2020_same_days_c": 0.4,
+   "anomaly_c": 1.5,
+   "hdd17_kd": 422.0,
+   "hdd17_normal_1991_2020_same_days_kd": 465.0,
+   "hdd17_pct_of_normal": 91.0,
+   "hdd17_normal_1991_2020_full_month_kd": 503.0,
+   "daily_anomaly_c": {
+    "2026-11-01": 3.7,
+    "2026-11-02": 2.9,
+    "2026-11-03": 0.5,
+    "2026-11-04": 2.2,
+    "2026-11-05": 4.3,
+    "2026-11-06": -0.1,
+    "2026-11-07": 2.3,
+    "2026-11-08": 3.8,
+    "2026-11-09": 3.7,
+    "2026-11-10": 3.5,
+    "2026-11-11": 0.7,
+    "2026-11-12": 1.2,
+    "2026-11-13": 0.5,
+    "2026-11-14": -0.2,
+    "2026-11-15": 3.4,
+    "2026-11-16": 4.9,
+    "2026-11-17": 3.7,
+    "2026-11-18": 3.4,
+    "2026-11-19": 2.9,
+    "2026-11-20": 3.7,
+    "2026-11-21": 2.2,
+    "2026-11-22": 1.4,
+    "2026-11-23": 0.7,
+    "2026-11-24": -1.0,
+    "2026-11-25": -1.6,
+    "2026-11-26": -3.5,
+    "2026-11-27": -5.2,
+    "2026-11-28": -1.4
+   }
+  },
+  "2025-11": {
+   "days_with_data": 30,
+   "days_in_month": 30,
+   "first_date": "2025-11-01",
+   "last_date": "2025-11-30",
+   "missing_days": [],
+   "mean_c": 2.2,
+   "normal_1991_2020_same_days_c": 0.2,
+   "anomaly_c": 2.0,
+   "hdd17_kd": 443.0,
+   "hdd17_normal_1991_2020_same_days_kd": 503.0,
+   "hdd17_pct_of_normal": 88.0,
+   "hdd17_normal_1991_2020_full_month_kd": 503.0,
+   "daily_anomaly_c": {
+    "2025-11-01": 1.7,
+    "2025-11-02": 3.4,
+    "2025-11-03": 4.6,
+    "2025-11-04": 5.4,
+    "2025-11-05": 8.9,
+    "2025-11-06": 6.7,
+    "2025-11-07": 5.0,
+    "2025-11-08": 3.6,
+    "2025-11-09": 3.8,
+    "2025-11-10": -0.1,
+    "2025-11-11": 1.0,
+    "2025-11-12": 5.6,
+    "2025-11-13": 5.3,
+    "2025-11-14": -0.4,
+    "2025-11-15": -1.6,
+    "2025-11-16": 1.4,
+    "2025-11-17": -1.3,
+    "2025-11-18": -4.9,
+    "2025-11-19": -4.0,
+    "2025-11-20": -0.8,
+    "2025-11-21": -0.9,
+    "2025-11-22": -2.2,
+    "2025-11-23": 3.7,
+    "2025-11-24": 1.3,
+    "2025-11-25": -3.1,
+    "2025-11-26": -2.4,
+    "2025-11-27": -0.2,
+    "2025-11-28": 6.5,
+    "2025-11-29": 7.9,
+    "2025-11-30": 5.2
+   }
+  },
+  "2026-10": {
+   "days_with_data": 31,
+   "days_in_month": 31,
+   "first_date": "2026-10-01",
+   "last_date": "2026-10-31",
+   "missing_days": [],
+   "mean_c": 7.7,
+   "normal_1991_2020_same_days_c": 4.8,
+   "anomaly_c": 2.9,
+   "hdd17_kd": 282.0,
+   "hdd17_normal_1991_2020_same_days_kd": 376.0,
+   "hdd17_pct_of_normal": 75.0,
+   "hdd17_normal_1991_2020_full_month_kd": 376.0,
+   "daily_anomaly_c": {
+    "2026-10-01": 1.7,
+    "2026-10-02": 4.3,
+    "2026-10-03": 4.4,
+    "2026-10-04": 3.4,
+    "2026-10-05": 2.6,
+    "2026-10-06": 4.9,
+    "2026-10-07": 1.7,
+    "2026-10-08": -0.7,
+    "2026-10-09": 0.9,
+    "2026-10-10": -2.5,
+    "2026-10-11": -2.4,
+    "2026-10-12": -1.8,
+    "2026-10-13": -2.0,
+    "2026-10-14": 2.4,
+    "2026-10-15": 5.4,
+    "2026-10-16": 6.7,
+    "2026-10-17": 3.1,
+    "2026-10-18": -1.7,
+    "2026-10-19": -0.5,
+    "2026-10-20": 1.5,
+    "2026-10-21": 2.3,
+    "2026-10-22": 4.9,
+    "2026-10-23": 5.5,
+    "2026-10-24": 5.4,
+    "2026-10-25": 5.4,
+    "2026-10-26": 6.9,
+    "2026-10-27": 6.7,
+    "2026-10-28": 6.8,
+    "2026-10-29": 6.0,
+    "2026-10-30": 5.2,
+    "2026-10-31": 3.6
+   }
+  }
+ },
+ "nuclear": {
+  "2026-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "production_twh": 2.14,
+   "mean_mw": 2972.0,
+   "installed_mw_assumed": 4394,
+   "availability_pct": 67.6
+  },
+  "2025-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "production_twh": 2.957,
+   "mean_mw": 4107.0,
+   "installed_mw_assumed": 4394,
+   "availability_pct": 93.5
+  },
+  "2026-10": {
+   "hours": 745,
+   "hours_expected": 745,
+   "production_twh": 1.522,
+   "mean_mw": 2042.0,
+   "installed_mw_assumed": 4394,
+   "availability_pct": 46.5
+  }
+ },
+ "consumption": {
+  "2026-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "consumption_twh": 7.952,
+   "mean_mw": 11045.0,
+   "peak_hour_mw": 13343.0,
+   "peak_hour_local": "2026-11-23T16:00:00+02:00"
+  },
+  "2025-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "consumption_twh": 7.616,
+   "mean_mw": 10578.0,
+   "peak_hour_mw": 13315.0,
+   "peak_hour_local": "2025-11-26T17:00:00+02:00"
+  },
+  "2026-10": {
+   "hours": 745,
+   "hours_expected": 745,
+   "consumption_twh": 7.143,
+   "mean_mw": 9588.0,
+   "peak_hour_mw": 11799.0,
+   "peak_hour_local": "2026-10-19T10:00:00+03:00"
+  }
+ },
+ "trade": {
+  "2026-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "net_export_twh": -0.255,
+   "net_import_twh": 0.255,
+   "sign_note": "Fingrid 194 is positive for net export and negative for net import.",
+   "flows_twh": {
+    "fi_to_se1": {
+     "net_twh": -0.776,
+     "export_twh": 0.071,
+     "import_twh": 0.848
+    },
+    "fi_to_se3": {
+     "net_twh": -0.143,
+     "export_twh": 0.126,
+     "import_twh": 0.268
+    },
+    "fi_to_ee": {
+     "net_twh": 0.686,
+     "export_twh": 0.69,
+     "import_twh": 0.004
+    }
+   },
+   "sign_check": {
+    "flows_55_60_61_net_twh": -0.233,
+    "net_194_same_hours_twh": -0.255,
+    "hours_same_sign_pct": 97.8,
+    "consumption_minus_production_twh": 0.255,
+    "note": "Flows 55/60/61 omit the small Norway (and Russia) borders, so the sums differ a little."
+   }
+  },
+  "2025-11": {
+   "hours": 720,
+   "hours_expected": 720,
+   "net_export_twh": -0.227,
+   "net_import_twh": 0.227,
+   "sign_note": "Fingrid 194 is positive for net export and negative for net import.",
+   "flows_twh": {
+    "fi_to_se1": {
+     "net_twh": -0.807,
+     "export_twh": 0.021,
+     "import_twh": 0.828
+    },
+    "fi_to_se3": {
+     "net_twh": -0.094,
+     "export_twh": 0.231,
+     "import_twh": 0.325
+    },
+    "fi_to_ee": {
+     "net_twh": 0.704,
+     "export_twh": 0.704,
+     "import_twh": 0.0
+    }
+   },
+   "sign_check": {
+    "flows_55_60_61_net_twh": -0.197,
+    "net_194_same_hours_twh": -0.227,
+    "hours_same_sign_pct": 99.2,
+    "consumption_minus_production_twh": 0.228,
+    "note": "Flows 55/60/61 omit the small Norway (and Russia) borders, so the sums differ a little."
+   }
+  },
+  "2026-10": {
+   "hours": 745,
+   "hours_expected": 745,
+   "net_export_twh": -0.393,
+   "net_import_twh": 0.393,
+   "sign_note": "Fingrid 194 is positive for net export and negative for net import.",
+   "flows_twh": {
+    "fi_to_se1": {
+     "net_twh": -0.431,
+     "export_twh": 0.173,
+     "import_twh": 0.603
+    },
+    "fi_to_se3": {
+     "net_twh": -0.567,
+     "export_twh": 0.03,
+     "import_twh": 0.597
+    },
+    "fi_to_ee": {
+     "net_twh": 0.643,
+     "export_twh": 0.647,
+     "import_twh": 0.004
+    }
+   },
+   "sign_check": {
+    "flows_55_60_61_net_twh": -0.356,
+    "net_194_same_hours_twh": -0.393,
+    "hours_same_sign_pct": 99.1,
+    "consumption_minus_production_twh": 0.393,
+    "note": "Flows 55/60/61 omit the small Norway (and Russia) borders, so the sums differ a little."
+   }
+  }
+ },
+ "neighbour_prices": {
+  "2026-11": {
+   "vat_basis": "VAT 0 (price_without_tax), c/kWh",
+   "hours": {
+    "FI": 720,
+    "SE1": 720,
+    "SE3": 720,
+    "EE": 720,
+    "DE-LU": 720
+   },
+   "mean_c_kwh_vat0": {
+    "FI": 8.23,
+    "SE1": 4.86,
+    "SE3": 16.69,
+    "EE": 15.73,
+    "DE-LU": 23.73
+   },
+   "hours_fi_equal_se1_pct": 2.8,
+   "hours_fi_equal_ee_pct": 5.0,
+   "hours_fi_equal_se3_pct": 0.7,
+   "quarters_fi_equal_se1_pct": 2.5,
+   "quarters_fi_equal_ee_pct": 5.9,
+   "equal_tolerance_c_kwh": 0.001
+  },
+  "2025-11": {
+   "vat_basis": "VAT 0 (price_without_tax), c/kWh",
+   "hours": {
+    "FI": 720,
+    "SE1": 720,
+    "SE3": 720,
+    "EE": 720,
+    "DE-LU": 720
+   },
+   "mean_c_kwh_vat0": {
+    "FI": 4.8,
+    "SE1": 3.36,
+    "SE3": 6.34,
+    "EE": 9.59,
+    "DE-LU": 10.19
+   },
+   "hours_fi_equal_se1_pct": 9.9,
+   "hours_fi_equal_ee_pct": 12.8,
+   "hours_fi_equal_se3_pct": 9.2,
+   "quarters_fi_equal_se1_pct": 11.1,
+   "quarters_fi_equal_ee_pct": 16.3,
+   "equal_tolerance_c_kwh": 0.001
+  },
+  "2026-10": {
+   "vat_basis": "VAT 0 (price_without_tax), c/kWh",
+   "hours": {
+    "FI": 745,
+    "SE1": 745,
+    "SE3": 745,
+    "EE": 745,
+    "DE-LU": 745
+   },
+   "mean_c_kwh_vat0": {
+    "FI": 3.8,
+    "SE1": 2.72,
+    "SE3": 7.35,
+    "EE": 8.21,
+    "DE-LU": 16.92
+   },
+   "hours_fi_equal_se1_pct": 4.6,
+   "hours_fi_equal_ee_pct": 22.1,
+   "hours_fi_equal_se3_pct": 2.6,
+   "quarters_fi_equal_se1_pct": 6.2,
+   "quarters_fi_equal_ee_pct": 23.8,
+   "equal_tolerance_c_kwh": 0.001
+  }
+ },
+ "nordic_hydro_norway": {
+  "2026-11": {
+   "iso_year": 2026,
+   "iso_week": 48,
+   "week_end_date": "2026-11-29",
+   "filling_pct": 62.8,
+   "filling_twh": 54.9,
+   "reference_years": "2006-2025",
+   "reference_min_pct": 57.6,
+   "reference_median_pct": 77.0,
+   "reference_max_pct": 94.6,
+   "vs_median_pct_points": -14.3
+  },
+  "2025-11": {
+   "iso_year": 2025,
+   "iso_week": 48,
+   "week_end_date": "2025-11-30",
+   "filling_pct": 75.8,
+   "filling_twh": 66.3,
+   "reference_years": "2006-2025",
+   "reference_min_pct": 57.6,
+   "reference_median_pct": 77.0,
+   "reference_max_pct": 94.6,
+   "vs_median_pct_points": -1.2
+  },
+  "2026-10": {
+   "iso_year": 2026,
+   "iso_week": 43,
+   "week_end_date": "2026-10-25",
+   "filling_pct": 69.5,
+   "filling_twh": 60.8,
+   "reference_years": "2006-2025",
+   "reference_min_pct": 64.2,
+   "reference_median_pct": 82.6,
+   "reference_max_pct": 92.9,
+   "vs_median_pct_points": -13.0
+  }
+ },
+ "gas_storage": {
+  "2026-11": {
+   "gas_day": "2026-11-30",
+   "eu_full_pct": 64.5,
+   "eu_storage_twh": 730.6,
+   "de_full_pct": 51.4,
+   "de_storage_twh": 127.2
+  },
+  "2025-11": {
+   "gas_day": "2025-11-30",
+   "eu_full_pct": 75.2,
+   "eu_storage_twh": 858.9,
+   "de_full_pct": 67.1,
+   "de_storage_twh": 168.6
+  },
+  "2026-10": {
+   "gas_day": "2026-10-31",
+   "eu_full_pct": 74.6,
+   "eu_storage_twh": 845.2,
+   "de_full_pct": 61.0,
+   "de_storage_twh": 150.9
+  }
+ },
+ "datahub_weighted_spot": {
+  "2026-11": {
+   "plain_mean_c_kwh_vat": 10.33,
+   "vat_basis": "incl. VAT 25.5 %, also on negative hours",
+   "preliminary": true,
+   "BE01": {
+    "label": "apartment in an apartment block",
+    "hours": 698,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 185.0,
+    "weighted_c_kwh_vat": 10.73,
+    "ratio_to_plain_mean": 1.039,
+    "energy_cost_eur_at_spot_vat": 19.84
+   },
+   "BE02": {
+    "label": "electrically heated small house",
+    "hours": 698,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 1018.0,
+    "weighted_c_kwh_vat": 10.21,
+    "ratio_to_plain_mean": 0.988,
+    "energy_cost_eur_at_spot_vat": 103.96
+   },
+   "BE03": {
+    "label": "small house without electric heating",
+    "hours": 698,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 625.0,
+    "weighted_c_kwh_vat": 10.56,
+    "ratio_to_plain_mean": 1.022,
+    "energy_cost_eur_at_spot_vat": 66.03
+   }
+  },
+  "2025-11": {
+   "plain_mean_c_kwh_vat": 6.02,
+   "vat_basis": "incl. VAT 25.5 %, also on negative hours",
+   "preliminary": false,
+   "BE01": {
+    "label": "apartment in an apartment block",
+    "hours": 720,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 188.0,
+    "weighted_c_kwh_vat": 6.46,
+    "ratio_to_plain_mean": 1.073,
+    "energy_cost_eur_at_spot_vat": 12.17
+   },
+   "BE02": {
+    "label": "electrically heated small house",
+    "hours": 720,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 1043.0,
+    "weighted_c_kwh_vat": 6.4,
+    "ratio_to_plain_mean": 1.064,
+    "energy_cost_eur_at_spot_vat": 66.8
+   },
+   "BE03": {
+    "label": "small house without electric heating",
+    "hours": 720,
+    "hours_expected": 720,
+    "kwh_per_accounting_point": 636.0,
+    "weighted_c_kwh_vat": 6.53,
+    "ratio_to_plain_mean": 1.085,
+    "energy_cost_eur_at_spot_vat": 41.57
+   }
+  },
+  "2026-10": {
+   "plain_mean_c_kwh_vat": 4.77,
+   "vat_basis": "incl. VAT 25.5 %, also on negative hours",
+   "preliminary": false,
+   "BE01": {
+    "label": "apartment in an apartment block",
+    "hours": 745,
+    "hours_expected": 745,
+    "kwh_per_accounting_point": 175.0,
+    "weighted_c_kwh_vat": 5.08,
+    "ratio_to_plain_mean": 1.066,
+    "energy_cost_eur_at_spot_vat": 8.92
+   },
+   "BE02": {
+    "label": "electrically heated small house",
+    "hours": 745,
+    "hours_expected": 745,
+    "kwh_per_accounting_point": 805.0,
+    "weighted_c_kwh_vat": 4.81,
+    "ratio_to_plain_mean": 1.009,
+    "energy_cost_eur_at_spot_vat": 38.74
+   },
+   "BE03": {
+    "label": "small house without electric heating",
+    "hours": 745,
+    "hours_expected": 745,
+    "kwh_per_accounting_point": 525.0,
+    "weighted_c_kwh_vat": 4.97,
+    "ratio_to_plain_mean": 1.043,
+    "energy_cost_eur_at_spot_vat": 26.1
+   }
+  }
+ },
+ "upcoming_outages": {
+  "window_local": [
+   "2026-12-01",
+   "2027-01-15"
+  ],
+  "known_by_utc": "2026-12-01 22:00:00",
+  "rule": "Latest revision per document_mrid + time_series_mrid created by the end of the publication day; cancelled versions dropped. Do not add A77 and A80 capacity of the same plant.",
+  "generation_fi": [
+   {
+    "type": "planned",
+    "document_type": "A80",
+    "start_local": "2026-10-15T14:15:00+03:00",
+    "end_local": "2027-04-18T18:00:00+03:00",
+    "revision": 1,
+    "revision_created_utc": "2026-10-13 10:18:51",
+    "later_revision_in_db_after_publication": null,
+    "zone": "FI",
+    "unit": "Olkiluoto 2 B2",
+    "psr_type": "B14",
+    "nuclear": true,
+    "nominal_mw": 890.0,
+    "available_mw_min_in_window": 735,
+    "unavailable_mw_max_in_window": 155.0
+   },
+   {
+    "type": "planned",
+    "document_type": "A80",
+    "start_local": "2026-11-18T01:00:00+02:00",
+    "end_local": "2026-12-12T01:00:00+02:00",
+    "revision": 2,
+    "revision_created_utc": "2026-11-27 12:03:09",
+    "later_revision_in_db_after_publication": 6,
+    "zone": "FI",
+    "unit": "Vuosaari VuB6",
+    "psr_type": "B04",
+    "nuclear": false,
+    "nominal_mw": 160.0,
+    "available_mw_min_in_window": 80,
+    "unavailable_mw_max_in_window": 80.0
+   },
+   {
+    "type": "planned",
+    "document_type": "A80",
+    "start_local": "2026-11-18T01:00:00+02:00",
+    "end_local": "2026-12-12T01:00:00+02:00",
+    "revision": 7,
+    "revision_created_utc": "2026-11-27 12:05:31",
+    "later_revision_in_db_after_publication": 11,
+    "zone": "FI",
+    "unit": "Vuosaari VuB4",
+    "psr_type": "B04",
+    "nuclear": false,
+    "nominal_mw": 160.0,
+    "available_mw_min_in_window": 0,
+    "unavailable_mw_max_in_window": 160.0
+   },
+   {
+    "type": "unplanned",
+    "document_type": "A80",
+    "start_local": "2026-11-26T16:00:00+02:00",
+    "end_local": "2026-12-07T03:00:00+02:00",
+    "revision": 6,
+    "revision_created_utc": "2026-11-28 13:51:55",
+    "later_revision_in_db_after_publication": null,
+    "zone": "FI",
+    "unit": "Olkiluoto 3 B3",
+    "psr_type": "B14",
+    "nuclear": true,
+    "nominal_mw": 1600.0,
+    "available_mw_min_in_window": 0,
+    "unavailable_mw_max_in_window": 1600.0
+   },
+   {
+    "type": "planned",
+    "document_type": "A80",
+    "start_local": "2026-11-30T09:00:00+02:00",
+    "end_local": "2026-12-01T18:00:00+02:00",
+    "revision": 2,
+    "revision_created_utc": "2026-12-01 12:44:16",
+    "later_revision_in_db_after_publication": null,
+    "zone": "FI",
+    "unit": "Olkiluoto 1 B1",
+    "psr_type": "B14",
+    "nuclear": true,
+    "nominal_mw": 890.0,
+    "available_mw_min_in_window": 465,
+    "unavailable_mw_max_in_window": 425.0
+   },
+   {
+    "type": "unplanned",
+    "document_type": "A77",
+    "start_local": "2026-12-16T07:30:00+02:00",
+    "end_local": "2026-12-16T18:00:00+02:00",
+    "revision": 1,
+    "revision_created_utc": "2026-11-30 08:41:21",
+    "later_revision_in_db_after_publication": null,
+    "zone": "FI",
+    "unit": "Loviisa 2",
+    "psr_type": "B14",
+    "nuclear": true,
+    "nominal_mw": 496.0,
+    "available_mw_min_in_window": 250,
+    "unavailable_mw_max_in_window": 246.0
+   }
+  ],
+  "transmission_fi_borders": [
+   {
+    "type": "planned",
+    "document_type": "A78",
+    "start_local": "2026-02-25T01:00:00+02:00",
+    "end_local": "2026-12-21T00:59:00+02:00",
+    "revision": 20,
+    "revision_created_utc": "2026-11-23 21:11:04",
+    "later_revision_in_db_after_publication": null,
+    "border": "FI_SE3",
+    "asset": "Operational Security SE3",
+    "available_mw_min_in_window": 200,
+    "note": "A78 gives only the remaining capacity; ENTSO-E sends no nominal value."
+   },
+   {
+    "type": "planned",
+    "document_type": "A78",
+    "start_local": "2026-12-07T08:00:00+02:00",
+    "end_local": "2026-12-07T18:00:00+02:00",
+    "revision": 3,
+    "revision_created_utc": "2026-11-23 13:34:29",
+    "later_revision_in_db_after_publication": 4,
+    "border": "FI_SE3",
+    "asset": "Hallsberg-Timmersdala",
+    "available_mw_min_in_window": 500,
+    "note": "A78 gives only the remaining capacity; ENTSO-E sends no nominal value."
+   },
+   {
+    "type": "planned",
+    "document_type": "A78",
+    "start_local": "2026-12-10T08:00:00+02:00",
+    "end_local": "2026-12-10T18:00:00+02:00",
+    "revision": 2,
+    "revision_created_utc": "2026-11-23 13:35:06",
+    "later_revision_in_db_after_publication": 4,
+    "border": "FI_SE3",
+    "asset": "Hallsberg-Timmersdala",
+    "available_mw_min_in_window": 500,
+    "note": "A78 gives only the remaining capacity; ENTSO-E sends no nominal value."
+   },
+   {
+    "type": "planned",
+    "document_type": "A78",
+    "start_local": "2026-12-11T08:00:00+02:00",
+    "end_local": "2026-12-11T18:00:00+02:00",
+    "revision": 1,
+    "revision_created_utc": "2026-11-10 11:25:36",
+    "later_revision_in_db_after_publication": 2,
+    "border": "FI_SE3",
+    "asset": "Hallsberg-Timmersdala",
+    "available_mw_min_in_window": 500,
+    "note": "A78 gives only the remaining capacity; ENTSO-E sends no nominal value."
+   }
+  ]
+ },
+ "weather_outlook": {
+  "ecmwf_ens": {
+   "product": "ecmwf_ens",
+   "model_run_at": [
+    "2026-11-30 18:00:00"
+   ],
+   "fetched_at": [
+    "2026-12-01 08:40:21",
+    "2026-12-01 08:40:22",
+    "2026-12-01 08:40:23",
+    "2026-12-01 08:40:24",
+    "2026-12-01 08:40:25",
+    "2026-12-01 08:40:26"
+   ],
+   "first_date": "2026-12-01",
+   "members": 51,
+   "weeks": {
+    "week_1": {
+     "from": "2026-12-01",
+     "to": "2026-12-07",
+     "temperature": {
+      "normal_c": -1.8,
+      "members_used": 51,
+      "prob_above_normal_pct": 100.0,
+      "ensemble_median_anomaly_c": 3.0,
+      "ensemble_p10_anomaly_c": 2.8,
+      "ensemble_p90_anomaly_c": 3.3
+     },
+     "wind_100m": {
+      "normal_ms": 6.9,
+      "members_used": 51,
+      "prob_above_normal_pct": 75.0,
+      "ensemble_median_anomaly_ms": 0.2,
+      "ensemble_p10_anomaly_ms": -0.2,
+      "ensemble_p90_anomaly_ms": 0.8
+     }
+    },
+    "week_2": {
+     "from": "2026-12-08",
+     "to": "2026-12-14",
+     "temperature": {
+      "normal_c": -1.8,
+      "members_used": 51,
+      "prob_above_normal_pct": 49.0,
+      "ensemble_median_anomaly_c": 0.0,
+      "ensemble_p10_anomaly_c": -3.6,
+      "ensemble_p90_anomaly_c": 2.1
+     },
+     "wind_100m": {
+      "normal_ms": 6.6,
+      "members_used": 51,
+      "prob_above_normal_pct": 39.0,
+      "ensemble_median_anomaly_ms": -0.4,
+      "ensemble_p10_anomaly_ms": -1.4,
+      "ensemble_p90_anomaly_ms": 1.0
+     }
+    }
+   },
+   "method": "Share of members (control + perturbed) whose 7-day mean over the 6 Finnish points is above the ERA5 1991-2020 normal of the same calendar days. No model bias correction."
+  },
+  "ecmwf_ec46": {
+   "product": "ecmwf_ec46",
+   "model_run_at": [
+    "2026-11-29 00:00:00"
+   ],
+   "fetched_at": [
+    "2026-11-30 08:50:03",
+    "2026-11-30 08:50:04",
+    "2026-11-30 08:50:05",
+    "2026-11-30 08:50:06",
+    "2026-11-30 08:50:07"
+   ],
+   "first_date": "2026-11-30",
+   "members": 51,
+   "weeks": {
+    "week_1": {
+     "from": "2026-11-30",
+     "to": "2026-12-06",
+     "temperature": {
+      "normal_c": -1.8,
+      "members_used": 51,
+      "prob_above_normal_pct": 100.0,
+      "ensemble_median_anomaly_c": 3.0,
+      "ensemble_p10_anomaly_c": 2.7,
+      "ensemble_p90_anomaly_c": 3.4
+     },
+     "wind_100m": {
+      "normal_ms": 7.0,
+      "members_used": 51,
+      "prob_above_normal_pct": 84.0,
+      "ensemble_median_anomaly_ms": 0.6,
+      "ensemble_p10_anomaly_ms": -0.3,
+      "ensemble_p90_anomaly_ms": 1.3
+     }
+    },
+    "week_2": {
+     "from": "2026-12-07",
+     "to": "2026-12-13",
+     "temperature": {
+      "normal_c": -1.6,
+      "members_used": 51,
+      "prob_above_normal_pct": 49.0,
+      "ensemble_median_anomaly_c": 0.0,
+      "ensemble_p10_anomaly_c": -4.1,
+      "ensemble_p90_anomaly_c": 2.1
+     },
+     "wind_100m": {
+      "normal_ms": 6.7,
+      "members_used": 51,
+      "prob_above_normal_pct": 37.0,
+      "ensemble_median_anomaly_ms": -0.4,
+      "ensemble_p10_anomaly_ms": -1.8,
+      "ensemble_p90_anomaly_ms": 1.9
+     }
+    },
+    "week_3": {
+     "from": "2026-12-14",
+     "to": "2026-12-20",
+     "temperature": {
+      "normal_c": -3.3,
+      "members_used": 51,
+      "prob_above_normal_pct": 57.0,
+      "ensemble_median_anomaly_c": 1.1,
+      "ensemble_p10_anomaly_c": -4.8,
+      "ensemble_p90_anomaly_c": 3.6
+     },
+     "wind_100m": {
+      "normal_ms": 6.8,
+      "members_used": 51,
+      "prob_above_normal_pct": 43.0,
+      "ensemble_median_anomaly_ms": -0.1,
+      "ensemble_p10_anomaly_ms": -1.2,
+      "ensemble_p90_anomaly_ms": 1.7
+     }
+    },
+    "week_4": {
+     "from": "2026-12-21",
+     "to": "2026-12-27",
+     "temperature": {
+      "normal_c": -5.4,
+      "members_used": 51,
+      "prob_above_normal_pct": 69.0,
+      "ensemble_median_anomaly_c": 3.0,
+      "ensemble_p10_anomaly_c": -2.6,
+      "ensemble_p90_anomaly_c": 5.9
+     },
+     "wind_100m": {
+      "normal_ms": 7.0,
+      "members_used": 51,
+      "prob_above_normal_pct": 51.0,
+      "ensemble_median_anomaly_ms": 0.0,
+      "ensemble_p10_anomaly_ms": -1.7,
+      "ensemble_p90_anomaly_ms": 1.8
+     }
+    }
+   },
+   "method": "Share of members (control + perturbed) whose 7-day mean over the 6 Finnish points is above the ERA5 1991-2020 normal of the same calendar days. No model bias correction."
+  }
+ },
+ "fixed_term_forecast": {
+  "model_version": "fixed_term_futures_only_v1",
+  "forecast_date": "2026-12-01",
+  "terms": {
+   "6_months": {
+    "horizon_days": 30,
+    "target_date": "2026-12-31",
+    "current_median_c_kwh_vat": 15.0,
+    "forecast_median_c_kwh_vat": 14.98,
+    "expected_change_c_kwh": -0.019,
+    "direction": "slightly_falling",
+    "confidence": "low",
+    "forecast_p20_c_kwh_vat": 14.63,
+    "forecast_p80_c_kwh_vat": 15.76
+   },
+   "12_months": {
+    "horizon_days": 30,
+    "target_date": "2026-12-31",
+    "current_median_c_kwh_vat": 12.13,
+    "forecast_median_c_kwh_vat": 12.13,
+    "expected_change_c_kwh": -0.005,
+    "direction": "slightly_falling",
+    "confidence": "low",
+    "forecast_p20_c_kwh_vat": 11.53,
+    "forecast_p80_c_kwh_vat": 12.8
+   },
+   "24_months": {
+    "horizon_days": 30,
+    "target_date": "2026-12-31",
+    "current_median_c_kwh_vat": 10.7,
+    "forecast_median_c_kwh_vat": 10.7,
+    "expected_change_c_kwh": 0.002,
+    "direction": "slightly_rising",
+    "confidence": "low",
+    "forecast_p20_c_kwh_vat": 10.38,
+    "forecast_p80_c_kwh_vat": 11.66
+   }
+  },
+  "note": "Median of offered fixed-term energy prices, incl. VAT. Directions with 'slightly_' are about unchanged on the public page. p20/p80 are separate quantile forecasts, not uncertainty bounds."
+ },
+ "last_outlook_vs_result": {
+  "future": "EEX FI Base month future (FNBM) 2026-11",
+  "trade_date": "2026-10-30",
+  "future_c_kwh_vat": 11.33,
+  "realised_mean_c_kwh_vat": 10.33,
+  "difference_c_kwh": -0.99,
+  "difference_pct": -8.8,
+  "note": "One single EEX value, quoted with source and date; never output EEX series."
+ },
+ "assumptions": [
+  "Temperature and outlook use the plain mean of the 6 Finnish points (no population weights).",
+  "Heating degree days: base 17 C per point and day, FMI rule (Aug-Dec days above +12 C and Jan-Jul days above +10 C count 0), then the mean over points.",
+  "Nuclear availability = mean MW of Fingrid 188 / 4394 MW (OL1 890, OL2 890, OL3 1,600, LO1 507, LO2 507).",
+  "Wind capacity factor = sum of hourly production (75) / sum of hourly capacity (268).",
+  "Spot prices incl. VAT multiply every hour by 1.255, also negative hours (site convention).",
+  "Datahub 364 weighting uses the hourly kWh of one average accounting point of the group.",
+  "Outlook probabilities compare raw ensemble values with the ERA5 normal; model bias is not corrected.",
+  "Reservoir reference: NVE 20-year reference (2006-2025) is used for every year shown."
+ ],
+ "sources": {
+  "fingrid": "Fingrid open data (CC BY 4.0): 55, 60, 61, 74, 75, 124, 188, 194, 268, 364",
+  "entsoe": "ENTSO-E Transparency Platform: day-ahead prices, outages A77/A78/A80",
+  "weather": "Weather data by Open-Meteo.com (ERA5; ECMWF ENS and EC46)",
+  "nve": "NVE magasinstatistikk",
+  "gas": "GIE AGSI",
+  "eex": "EEX (single quoted values only)",
+  "voltikka": "Voltikka fixed-term forecast"
+ }
+}
