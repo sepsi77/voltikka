@@ -20,6 +20,24 @@ MONTHS = {"01": "tammi", "02": "helmi", "03": "maalis", "04": "huhti", "05": "to
           "07": "heinä", "08": "elo", "09": "syys", "10": "loka", "11": "marras", "12": "joulu"}
 
 
+def season_labels(months):
+    """Labels for the two seasons of consumer_outlook.py: the coming winter is the first unbroken
+    Nov-Mar run of the window, and the rest is every other month."""
+    is_winter = [m[5:] in ("11", "12", "01", "02", "03") for m in months]
+    start = is_winter.index(True)
+    end = start
+    while end + 1 < len(months) and is_winter[end + 1]:
+        end += 1
+    span = lambda a, b: f"{MONTHS[months[a][5:]]}–{MONTHS[months[b][5:]]}"
+    if start == 0:
+        rest = span(end + 1, len(months) - 1)
+    elif end == len(months) - 1:
+        rest = span(0, start - 1)
+    else:
+        rest = "muut kuukaudet"
+    return span(start, end), rest
+
+
 def bill_outlook(o):
     months = o["months"]
     top = max(v["spot_eur_max"] for g, _ in GROUPS for v in o["groups"][g]["monthly"].values())
@@ -32,6 +50,7 @@ def bill_outlook(o):
         f"<rect x='{l}' y='36' width='12' height='12' rx='2' fill='{SERIES[0]}'/><text x='{l+18}' y='46' fill='{INK}'>pörssisähkö (tyypillinen marginaali ja perusmaksu); viiva = kolmen talven vaihteluväli</text>",
         f"<rect x='{l}' y='52' width='12' height='12' rx='2' fill='{SERIES[1]}'/><text x='{l+18}' y='62' fill='{INK}'>12 kk kiinteä hinta (mediaanihinta)</text>",
     ]
+    winter, rest = season_labels(months)
     slot = pw / len(months)
     bw = min(26, slot / 3)
     for gi, (g, label) in enumerate(GROUPS):
@@ -52,7 +71,7 @@ def bill_outlook(o):
             out.append(f"<line x1='{mx:.1f}' x2='{mx:.1f}' y1='{y(v['spot_eur_min']):.1f}' y2='{y(v['spot_eur_max']):.1f}' stroke='{INK}' stroke-width='1.5'/>")
             out.append(f"<text x='{cx:.1f}' y='{y(0) + 14:.1f}' text-anchor='middle' fill='{MUTED}'>{MONTHS[m[5:]]}</text>")
         sw, sr = o["groups"][g]["seasons"]["winter"], o["groups"][g]["seasons"]["rest"]
-        out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>marras–maalis: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} € · huhti–loka: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €</text>")
+        out.append(f"<text x='{w-16}' y='{y0 - 4}' text-anchor='end' fill='{MUTED}'>{winter}: pörssi {sw['spot_eur_mean']} €, kiinteä {sw['fixed_eur_mean']} € · {rest}: {sr['spot_eur_mean']} € / {sr['fixed_eur_mean']} €</text>")
     return svg(w, h, "".join(out), "Monthly bill outlook by home type")
 
 
