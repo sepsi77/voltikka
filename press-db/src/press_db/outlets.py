@@ -49,7 +49,7 @@ def _fold_host_outlets(conn, seeds: list[dict]) -> None:
         return
     index = OutletIndex([r for r in Outlets(conn).rows.values() if r["id"] not in folded])
     for old, domain in folded.items():
-        conn.execute("BEGIN")   # one host fold is all or nothing
+        conn.execute("BEGIN IMMEDIATE")   # one host fold is all or nothing; write lock before the first read
         try:
             _fold_one(conn, index, old, fallback[domain])
         except BaseException:

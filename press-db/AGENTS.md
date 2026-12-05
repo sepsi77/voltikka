@@ -59,8 +59,10 @@ personal data that must not enter the site database, its local production snapsh
   complete disallow for that origin for the run (RFC 9309), raised as `RobotsUnavailable`: a feed
   counts as failed and an article is retried later (it counts toward `max_attempts`). An explicit
   Disallow is `RobotsDisallowed`: the feed is skipped and the article is stored head-only. Other
-  4xx means no robots.txt. `Net._get` follows redirects itself and checks robots.txt before each
-  hop, so a disallowed URL is never requested.
+  4xx means no robots.txt. For direct and Decodo fetches `Net._get` follows redirects itself and
+  checks robots.txt before each hop, so a disallowed URL is never requested. Firecrawl follows
+  redirects on its own servers: `fetch_page` can only check the final URL it reports and drop the
+  page after the (paid) request.
 - **No internal addresses:** every request and redirect hop goes through `net._refuse_internal`,
   which refuses loopback, private, link-local, reserved and multicast destinations. The worker
   shares a Docker network with MySQL and Redis; do not remove the hook.

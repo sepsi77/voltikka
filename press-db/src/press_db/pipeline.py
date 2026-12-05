@@ -19,7 +19,7 @@ from .discover import _date as iso_utc
 from .enrich import build_prompt, clean
 from .extract import Extracted, extract
 from .ledger import BudgetExceeded
-from .net import FetchError, Net, RobotsDisallowed
+from .net import FetchError, Net, RobotsDisallowed, RobotsUnavailable
 from .outlets import Outlets
 from .people import link_authors
 from .text import fold, similarity
@@ -71,6 +71,12 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
             page = net.fetch_page(row["canonical_url"])
         except RobotsDisallowed:
             out.error = "robots.txt disallows"
+        except RobotsUnavailable as exc:
+            # Never fetched and never head-only: a failed attempt even at the limit, where the
+            # selector stops retrying.
+            out.error = str(exc)[:300]
+            out.retry = True
+            return out
         except FetchError as exc:
             out.error = str(exc)[:300]
             if row["attempts"] + 1 < max_attempts:

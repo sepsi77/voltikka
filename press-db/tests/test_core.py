@@ -896,3 +896,61 @@ def test_host_fold_is_atomic(conn, settings, monkeypatch):
     sync(conn, settings)
     assert conn.execute("SELECT outlet_id FROM articles WHERE id = ?", (aid,)).fetchone()[0] == yle
     assert conn.execute("SELECT COUNT(*) FROM journalists WHERE id = ?", (dup,)).fetchone()[0] == 0   # merged
+
+
+def test_sitemap_index_is_judged_by_its_children(conn, settings):
+    from press_db.discover import _ingest
+    from press_db.ledger import Ledger
+    from press_db.net import FetchError
+
+    index = ("<sitemapindex xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"
+             "<sitemap><loc>https://a.fi/child.xml</loc></sitemap></sitemapindex>")
+
+    class FakeNet:
+        def get_text(self, url):
+            if url == "https://a.fi/child.xml":
+                raise FetchError("HTTP 503")
+            return index
+
+    ledger = Ledger(conn, "discover", None)
+    _ingest(conn, settings, ledger, FakeNet(), "https://a.fi/index.xml", "sitemap", since=None)
+    assert ledger.outcomes["feed"] == [0, 1]   # the index itself is no success
+
+
+def test_merge_keeps_reviews_with_other_journalists_open(conn):
+    for jid, name in ((1, "Anna A"), (2, "Anna A"), (3, "Anna A")):
+        conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                     "VALUES (?, ?, ?, 1, 'active', '2026-01-01', '2026-01-01')", (jid, name, f"anna a {jid}"))
+    conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) VALUES (1, 3, 'x', 'now')")
+    conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) VALUES (2, 3, 'x', 'now')")
+    conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) VALUES (1, 2, 'x', 'now')")
+    people.merge(conn, 1, 2)
+    open_reviews = conn.execute("SELECT journalist_id, other_journalist_id FROM journalist_reviews WHERE resolved_at IS NULL").fetchall()
+    assert [tuple(r) for r in open_reviews] == [(1, 3)]
+
+
+def test_suppress_by_name_blocks_the_person(conn, settings):
+    from press_db import cli
+
+    assert cli.main(["--settings", str(settings.path), "suppress", "--name", "Liisa Virtanen", "--reason", "erasure replay"]) == 0
+    assert conn.execute("SELECT COUNT(*) FROM suppressed_names WHERE name_hash = ?",
+                        (people.name_hash("Liisa Virtanen"),)).fetchone()[0] == 1
+
+
+def test_migration_005_reaches_a_database_already_at_version_4(tmp_path):
+    import sqlite3
+
+    from press_db.db import MIGRATIONS, migrate
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path, isolation_level=None)
+    old.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT)")
+    for file in sorted(MIGRATIONS.glob("*.sql")):
+        version = int(file.name.split("_", 1)[0])
+        if version <= 4:
+            for statement in file.read_text().split(";\n"):
+                if statement.strip():
+                    old.execute(statement)
+            old.execute("INSERT INTO schema_version VALUES (?, 'x')", (version,))
+    migrate(old)
+    assert "resolve_failed_at" in {r[1] for r in old.execute("PRAGMA table_info(discoveries)")}

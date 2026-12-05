@@ -231,14 +231,16 @@ def _ingest(conn, settings, ledger, net: Net, url: str, source: str, since: date
         ledger.outcome("feed", False)
         ledger.error(f"{source} {url}: {error}")
         return
-    ledger.outcome("feed", True)   # a valid feed with no items is still a success
     children = sitemap_children(root)
     if children and depth < 2:
+        # A sitemap index is judged by its child feeds, which record their own outcomes: an index
+        # whose every child fails must not count as a working feed.
         for child, lastmod in children[:500]:
             if since and lastmod and _date(lastmod) and _date(lastmod)[:10] < since.isoformat():
                 continue
             _ingest(conn, settings, ledger, net, child, source, since, depth + 1)
         return
+    ledger.outcome("feed", True)   # a valid feed with no items is still a success
     items = parse_feed(root)
     topic = settings.topic
     ledger.count(f"{source}_items_seen", len(items))

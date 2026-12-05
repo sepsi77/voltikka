@@ -113,8 +113,9 @@ def main(argv=None) -> int:
     d.add_argument("journalist_id", type=int)
     d.add_argument("--reason", required=True)
     d.add_argument("--no-suppress", action="store_true", help="for data clean-up only, e.g. a misparsed name")
-    s = sub.add_parser("suppress", help="add an email address to the suppression list")
-    s.add_argument("email")
+    s = sub.add_parser("suppress", help="add an email address (or with --name a person's name) to the suppression lists")
+    s.add_argument("email", nargs="?")
+    s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
     s.add_argument("--reason", required=True)
     m = sub.add_parser("merge-journalists", help="merge a reviewed possible_move duplicate into another row")
     m.add_argument("keep_id", type=int)
@@ -170,9 +171,16 @@ def main(argv=None) -> int:
         result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
         print(f"deleted journalist {args.journalist_id}: {result}")
     elif args.cmd == "suppress":
-        conn.execute("INSERT OR REPLACE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
-                     (args.email.strip().lower(), args.reason, now()))
-        print(f"suppressed {args.email}")
+        if not (args.email or args.name):
+            p.error("suppress needs an email address, --name, or both")
+        if args.email:
+            conn.execute("INSERT OR REPLACE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+                         (args.email.strip().lower(), args.reason, now()))
+            print(f"suppressed {args.email}")
+        if args.name:
+            conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
+                         (people.name_hash(args.name), args.reason, now()))
+            print("suppressed the name (stored as a hash)")
     elif args.cmd == "merge-journalists":
         people.merge(conn, args.keep_id, args.drop_id)
         print(f"merged {args.drop_id} into {args.keep_id}")

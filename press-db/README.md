@@ -83,9 +83,13 @@ uv run press-db --settings config/test/settings.yaml run-all
   existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
   ones for 8 weeks, monthly ones for 4 months and yearly ones for 2 years
   (`laravel/config/backup.php`), and GCS keeps a deleted archive for 30 more days (soft delete).
-  After restoring a backup, run `delete-journalist` again for every erasure made after it, and
-  `suppress` again, with its original `--reason`, for every address suppressed after it: the
-  suppression list in the restored file is as old as the backup.
+  After restoring a backup, replay every erasure and suppression made after it: the suppression
+  lists in the restored file are as old as the backup, and journalist ids can differ (a later
+  merge or a reused id), so never replay by id alone. For each erasure, find the person in the
+  restored file by name and outlet (`report`, or `SELECT id, full_name FROM journalists WHERE
+  full_name = ?`), check it is the same person, then `delete-journalist <that id>`. If the person
+  has no row there, run `suppress <email> --name "<full name>" --reason "<original reason>"` so
+  future bylines cannot re-create them. Replay each standalone suppression with `suppress`.
 - **First load (2026-12-05):** the local database with the 12-month backfill is copied to the
   volume once with `scripts/push-to-production.sh --apply` (without `--apply` it only shows the
   plan), so production does not repeat the research. It refuses to overwrite an existing database.

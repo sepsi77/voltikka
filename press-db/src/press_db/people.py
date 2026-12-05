@@ -76,9 +76,14 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
         "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",
         (keep_id, drop_id, keep_id, drop_id, keep_id))
+    # Open reviews between drop_id and other journalists move to keep_id: the merge settles only
+    # the pair being merged, never keep_id's reviews with someone else. The pair's own review
+    # goes with drop_id (ON DELETE CASCADE).
+    conn.execute("UPDATE OR IGNORE journalist_reviews SET journalist_id = ? WHERE journalist_id = ? "
+                 "AND other_journalist_id != ?", (keep_id, drop_id, keep_id))
+    conn.execute("UPDATE OR IGNORE journalist_reviews SET other_journalist_id = ? WHERE other_journalist_id = ? "
+                 "AND journalist_id != ?", (keep_id, drop_id, keep_id))
     conn.execute("DELETE FROM journalists WHERE id = ?", (drop_id,))
-    conn.execute("UPDATE journalist_reviews SET resolved_at = ? WHERE journalist_id = ? OR other_journalist_id = ?",
-                 (now(), keep_id, keep_id))
     if own_transaction:
         conn.execute("COMMIT")
 
