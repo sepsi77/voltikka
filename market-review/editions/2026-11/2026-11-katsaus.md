@@ -23,7 +23,8 @@ Kalleimmat kuukaudet ovat vielä edessä: tammi- ja helmikuun futuurit ovat 15,8
 Talvesta tulee kallis. Odotamme joulu–maaliskuun pörssisähkön maksavan 11–16 c/kWh, kun
 huhti–marraskuun odotus on 3–10 c/kWh. Syitä on kolme: Norjan vesialtaat ovat 14
 prosenttiyksikköä tavallista vajaammat, Euroopan kaasuvarastot ovat selvästi vajaammat kuin vuosi
-sitten (65 % ja 75 %). Olkiluoto 3 on venttiilivian vuoksi pois verkosta, ja TVO:n ilmoituksen mukaan se palaa vasta 7.12.
+sitten (65 % ja 75 %), ja Olkiluoto 3 on venttiilivian vuoksi pois verkosta. TVO:n ilmoituksen
+mukaan se palaa vasta 7.12.
 
 Marraskuu näytti, miten nopeasti hinta nousee. Arkipäivinä pörssisähkö maksoi keskimäärin
 13,1 c/kWh, viikonloppuina vain 3,8 c/kWh. Kun pakkanen kiristyi ja Olkiluoto 3 pysähtyi,
