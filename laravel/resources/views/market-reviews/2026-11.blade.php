@@ -71,7 +71,7 @@
             <ol class="mr-reasons">
                 <li>Norjan vesialtaat ovat 14 prosenttiyksikköä tavallista vajaammat.</li>
                 <li>Euroopan kaasuvarastot ovat selvästi vajaammat kuin vuosi sitten (65&nbsp;% ja 75&nbsp;%).</li>
-                <li>Olkiluoto 3 on venttiilivian vuoksi pois verkosta 7.12. asti.</li>
+                <li>Olkiluoto 3 on venttiilivian vuoksi pois verkosta, ja TVO:n ilmoituksen mukaan se palaa vasta 7.12.</li>
             </ol>
             <p class="vk-lr-text">Marraskuu näytti, miten nopeasti hinta nousee. Arkipäivinä pörssisähkö maksoi keskimäärin 13,1&nbsp;c/kWh, viikonloppuina vain 3,8&nbsp;c/kWh. Kun pakkanen kiristyi ja Olkiluoto 3 pysähtyi, 26.11. pörssisähkö maksoi keskimäärin 32,6&nbsp;c/kWh. Pahin riski on kylmä ja tyyni viikko, kuten tammikuussa 2024: silloin pörssisähkö maksaa viikon ajan noin 34&nbsp;c/kWh.</p>
             <x-market-review.figure number="1" caption="Arvioitu energia ja sähkövero kuukaudessa, joulukuu 2026 – marraskuu 2027. Viiksi näyttää kolmen menneen talven säävaihtelun.">
@@ -438,7 +438,7 @@
             <div class="mr-forecast">
                 <p class="mr-caps">Tulossa</p>
                 <ul class="mr-events">
-                    <li><span class="mr-event-date">7.12.</span> <span>Olkiluoto 3:n on määrä palata verkkoon.</span></li>
+                    <li><span class="mr-event-date">7.12.</span> <span>TVO:n ilmoituksen mukaan Olkiluoto 3 palaa verkkoon.</span></li>
                     <li><span class="mr-event-date">1.1.2027</span> <span>Kvartaalisopimukset saavat uudet hinnat.</span></li>
                     <li><span class="mr-event-date">huhti 2027</span> <span>Olkiluoto 2:n teho on rajoitettu siihen asti.</span></li>
                 </ul>
