@@ -1,7 +1,7 @@
 ﻿"# Voltikka — Sähkömarkkinakatsaus, marraskuu 2026"
 # Lähde: https://voltikka.fi/markkinakatsaus/2026-11
 # Lisenssi: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.fi). Lähde mainittava: Voltikka.
-"# Luvut on jäädytetty ⟦julkaisupäivä⟧. Hinnat sisältävät arvonlisäveron 25,5 %, ellei toisin mainita. Laskut: energia ja sähkövero, ei siirtoa."
+"# Luvut on jäädytetty 5.12.2026. Hinnat sisältävät arvonlisäveron 25,5 %, ellei toisin mainita. Laskut: energia ja sähkövero, ei siirtoa."
 # Marraskuun Datahub-kulutus on alustava noin 11.12.2026 asti.
 tunnus,kuvaus,arvo,yksikko,lisatieto
 spot_mean,Pörssisähkön keskihinta marraskuussa,10.33,c/kWh,ENTSO-E

@@ -1,18 +1,10 @@
 # Sähkömarkkinakatsaus: marraskuu 2026 ja näkymät talveen
 
-*Luonnos 5.12.2026, ei julkaistu. Luvut: `metrics-2026-11.json`, `drivers-2026-11.json`,
-`consumer-results-2026-12.json`, `consumer-outlook-2026-12.json`; futuurit 30.11.2026,
-sopimukset 1.12.2026. ⟦TARKISTA⟧ = tarkista ennen julkaisua.*
-
-⟦TARKISTA⟧ ennen julkaisua: (1) jos julkaisu on 7.12. tai myöhemmin: palasiko Olkiluoto 3 verkkoon
-7.12. (talven syy 3, Tapahtumat; TVO:n viimeisin ilmoitus 28.11. sanoo 7.12.). Tarkistus: Fingridin
-aineisto 188 (ydinvoima, 3 min) on ilman OL3:a noin 2 600 MW ja OL3:n kanssa noin 4 200 MW;
-ENTSO-E A73 näyttää yksikön tuotannon noin viiden päivän viiveellä; (2) joulukuun alun
-keskihinta (1.–5.12. 5,4 c/kWh) päivitetään julkaisupäivään; (3) julkaisupäivä sivulle, CSV:hen ja
-configiin. Tarkistettu 5.12.: nimetyt sopimukset (Herrfors Spot+, Korpela Kesto Kiinteä 24 kk,
-Cheap 36 kk, Fortum Kesto) ovat myynnissä samoin ehdoin kuin 1.12., eikä halvempaa
-normaalihintaista sopimusta ole tullut (uudet halvemmat 24 kk ovat kulutusvaikutteisia, Helenin
-0 c marginaali on 12 kk kampanja). Datahubin marraskuu on alustava, ERA5 päättyy 28.11.
+*Julkaistu 5.12.2026: voltikka.fi/markkinakatsaus/2026-11 (sivun teksti:
+`laravel/resources/views/market-reviews/2026-11.blade.php`). Luvut: `metrics-2026-11.json`,
+`drivers-2026-11.json`, `consumer-results-2026-12.json`, `consumer-outlook-2026-12.json`; futuurit
+30.11.2026, sopimukset 1.12.2026. Nimetyt sopimukset tarkistettu 5.12. Datahubin marraskuu on
+alustava, ERA5 päättyy 28.11. Video tulee myöhemmin.*
 
 Pörssisähkö maksoi marraskuussa keskimäärin 10,33 c/kWh, yli kaksi kertaa lokakuun verran.
 Kalleimmat kuukaudet ovat vielä edessä: tammi- ja helmikuun futuurit ovat 15,8 ja 16,3 c/kWh
@@ -131,8 +123,8 @@ sentistä 10,70 senttiin, koska vuoden 2028 futuuri laski 6 %.
 **Pörssisähkö.** Futuurit 30.11.2026 (EEX, alv 25,5 %): joulukuu 12,21 c/kWh, tammi–maaliskuu
 14,45 c/kWh ja vuosi 2027 8,33 c/kWh. Marraskuulle futuuri odotti 30.10. hintaa 11,33 c/kWh, ja
 toteutunut hinta oli 9 % halvempi. Joulukuu alkoi halpana: 1.–5.12. pörssisähkö maksoi
-keskimäärin 5,4 c/kWh, ja ensimmäinen viikko on normaalia lämpimämpi (ECMWF 30.11., kaikki
-jäsenet). Toinen viikko on tavallinen. Joulukuu jää futuuria halvemmaksi, mutta
+keskimäärin 5,4 c/kWh, ja sääennusteen mukaan ensimmäinen viikko on normaalia lämpimämpi ja
+toinen tavallinen. Joulukuu jää futuuria halvemmaksi, mutta
 tammi–helmikuun riski ei pienene.
 
 **Sopimushinnat.** Määräaikaisten sopimusten hinnat pysyvät ennallaan vuodenvaihteeseen (Voltikan

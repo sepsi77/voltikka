@@ -25,10 +25,9 @@ return [
             'description' => 'Pörssisähkö maksoi marraskuussa 10,33 c/kWh, ja tammi–helmikuu on vielä edessä. Katso, paljonko sähkö maksaa talvella ja kannattaako pörssisähkö vai kiinteä hinta.',
             // One line for the home page row ("Uusin sähkömarkkinakatsaus").
             'teaser' => 'Miksi sähkö kallistui marraskuussa, ja kannattaako nyt pörssisähkö vai kiinteä hinta.',
-            'published_on' => '2026-12-08',
-            'next_on' => '2027-01-08',
-            // Draft until Seppo approves the text; published_on and next_on are placeholders.
-            'draft' => true,
+            'published_on' => '2026-12-05',
+            'next_on' => '2027-01-07',
+            'draft' => false,
         ],
         '2026-10' => [
             'label' => 'Lokakuu 2026',

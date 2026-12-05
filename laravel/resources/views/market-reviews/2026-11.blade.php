@@ -417,7 +417,7 @@
                     <div><dt>Tammi–maaliskuu</dt><dd class="mr-num--high">14,45&nbsp;c</dd></div>
                     <div><dt>Vuosi 2027</dt><dd>8,33&nbsp;c</dd></div>
                 </dl>
-                <p class="mr-case-text">Marraskuulle futuuri odotti 30.10. hintaa 11,33&nbsp;c/kWh, ja toteutunut hinta oli 9&nbsp;% halvempi. Joulukuu alkoi halpana: 1.–5.12. pörssisähkö maksoi keskimäärin 5,4&nbsp;c/kWh, ja ensimmäinen viikko on normaalia lämpimämpi (ECMWF 30.11., kaikki jäsenet). Toinen viikko on tavallinen. Joulukuu jää futuuria halvemmaksi, mutta tammi–helmikuun riski ei pienene.</p>
+                <p class="mr-case-text">Marraskuulle futuuri odotti 30.10. hintaa 11,33&nbsp;c/kWh, ja toteutunut hinta oli 9&nbsp;% halvempi. Joulukuu alkoi halpana: 1.–5.12. pörssisähkö maksoi keskimäärin 5,4&nbsp;c/kWh, ja sääennusteen mukaan ensimmäinen viikko on normaalia lämpimämpi ja toinen tavallinen. Joulukuu jää futuuria halvemmaksi, mutta tammi–helmikuun riski ei pienene.</p>
             </div>
             <div class="mr-forecast">
                 <p class="mr-caps mr-caps--fixed">Sopimushinnat</p>
@@ -459,7 +459,7 @@
                 <div><dt>Voltikan hintaindeksi</dt><dd>Koko maassa tarjolla olevien kiinteiden, toistaiseksi voimassa olevien sekä kvartaali- ja kuukausihintaisten sopimusten energiahintojen painotettu keskiarvo. Kukin myyjän sopimusryhmä on mukana yhdellä hinnalla, ja ryhmien painot ovat kiinteät. Pörssisähkö ei ole mukana.</dd></div>
             </dl>
             <p class="mr-caps mr-sources-title">Lähteet</p>
-            <p class="mr-sources">Pörssisähkö ja ydinvoiman häiriöilmoitukset: ENTSO-E Transparency Platform ja TVO. Kulutus: Fingrid Datahub (aineisto 364) ja Fingridin avoin data (CC BY 4.0); marraskuun Datahub-luvut ovat alustavia noin 11.12. asti. Sää: <a href="https://open-meteo.com/" class="vk-focus" rel="noopener">Weather data by Open-Meteo.com</a> (ERA5, ECMWF); marraskuun lämpötila 1.–28.11. Vesi ja kaasu: NVE, GIE AGSI. Sopimukset: Voltikan päivittäin keräämät kotitaloussopimusten hinnat. Futuurit: EEX, Finnish Power Base -päätöskurssit, alv 25,5&nbsp;%. Sähkövero: Verohallinto. Julkaistut luvut on jäädytetty ⟦julkaisupäivä⟧.</p>
+            <p class="mr-sources">Pörssisähkö ja ydinvoiman häiriöilmoitukset: ENTSO-E Transparency Platform ja TVO. Kulutus: Fingrid Datahub (aineisto 364) ja Fingridin avoin data (CC BY 4.0); marraskuun Datahub-luvut ovat alustavia noin 11.12. asti. Sää: <a href="https://open-meteo.com/" class="vk-focus" rel="noopener">Weather data by Open-Meteo.com</a> (ERA5, ECMWF); marraskuun lämpötila 1.–28.11. Vesi ja kaasu: NVE, GIE AGSI. Sopimukset: Voltikan päivittäin keräämät kotitaloussopimusten hinnat. Futuurit: EEX, Finnish Power Base -päätöskurssit, alv 25,5&nbsp;%. Sähkövero: Verohallinto. Julkaistut luvut on jäädytetty 5.12.2026.</p>
         </section>
     </article>
 </div>
