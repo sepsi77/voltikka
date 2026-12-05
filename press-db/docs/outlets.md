@@ -40,8 +40,26 @@ and the contact page. `config/outlets.yaml` holds the result; this file keeps th
 
 ## Email patterns
 
-Published or followed by every listed address: `{first}.{last}@` hs.fi, yle.fi, mt.fi, aamulehti.fi,
-sanoma.com (Satakunnan Kansa), ts.fi, kaleva.fi, ilkkapohjalainen.fi. Not verified: IS,
-Iltalehti, MTV, HBL, Alma Talent, Keskisuomalainen group (their `oma.media.fi` contact pages return
-403). Named journalists with addresses or phones: ts.fi/yhteystiedot, Ilkka-Pohjalainen and MT
-staff pages.
+All `{first}.{last}@`, with Finnish letters folded to ASCII:
+
+| Outlet | Domain | Source |
+|---|---|---|
+| HS | hs.fi | https://www.hs.fi/yhteystiedot/ |
+| Yle, Svenska Yle | yle.fi | https://yle.fi/uutiset/yhteystiedot |
+| Maaseudun Tulevaisuus | mt.fi | https://viestimedia.fi/yhteystiedot/mt/toimitus/ |
+| Aamulehti | aamulehti.fi | https://www.aamulehti.fi/info/art-2000007612516.html |
+| Satakunnan Kansa | sanoma.com | https://www.satakunnankansa.fi/info/art-2000007614648.html |
+| Turun Sanomat | ts.fi | https://www.ts.fi/yhteystiedot/ |
+| Kaleva | kaleva.fi | https://asiakaspalvelu.kalevamedia.fi/kaleva/yhteystiedot/ |
+| Ilkka-Pohjalainen | ilkkapohjalainen.fi | https://asiakaspalvelu.kalevamedia.fi/ilkkapohjalainen/yhteystiedot/ |
+| Iltalehti | iltalehti.fi | https://www.iltalehti.fi/info |
+| Ilta-Sanomat | iltasanomat.fi | contact page, quoted to VOL-51 on 2026-12-05 |
+| MTV Uutiset | mtv.fi | contact page, quoted to VOL-51 on 2026-12-05 |
+| HBL | bonniernews.fi | contact page (`fornamn.efternamn@bonniernews.fi`), quoted to VOL-51 on 2026-12-05 |
+| Keskisuomalainen | keskisuomalainen.fi | contact page, quoted to VOL-51 on 2026-12-05 |
+
+No pattern: Uusi Suomi, Alma Talent (Kauppalehti, Talouselämä, Tekniikka & Talous, Arvopaperi),
+Savon Sanomat, ESS and Karjalainen (their `oma.media.fi` contact pages return 403). The IS, MTV and
+Keskisuomalainen contact pages render with JavaScript, so a plain fetch does not show the format.
+Named journalists with addresses or phones: ts.fi/yhteystiedot, Ilkka-Pohjalainen and MT staff
+pages.

@@ -72,7 +72,8 @@ outlets:
     rss_urls: []
     news_sitemap_urls: [https://www.is.fi/rss/custom/news-sitemap.xml]
     archive: []
-    email_pattern: null
+    email_pattern: "{first}.{last}@iltasanomat.fi"
+    email_pattern_source: "Ilta-Sanomat outlet contact page, quoted to VOL-51 on 2026-12-05"
     staff_pages: []
 
   - key: iltalehti
@@ -86,7 +87,8 @@ outlets:
     news_sitemap_urls: []
     archive:
       - {kind: monthly, url: "https://www.iltalehti.fi/sitemap/iltalehti/{yyyy}{mm}.xml"}
-    email_pattern: null
+    email_pattern: "{first}.{last}@iltalehti.fi"
+    email_pattern_source: "https://www.iltalehti.fi/info"
     staff_pages: []
 
   - key: uusisuomi
@@ -114,7 +116,8 @@ outlets:
     news_sitemap_urls: [https://www.mtvuutiset.fi/newssitemap]
     archive: []
     byline_selector: '[class*="author"]'
-    email_pattern: null
+    email_pattern: "{first}.{last}@mtv.fi"
+    email_pattern_source: "MTV Uutiset outlet contact page, quoted to VOL-51 on 2026-12-05"
     staff_pages: []
 
   - key: hbl
@@ -127,7 +130,8 @@ outlets:
     rss_urls: []
     news_sitemap_urls: []
     archive: []
-    email_pattern: null
+    email_pattern: "{first}.{last}@bonniernews.fi"
+    email_pattern_source: "HBL outlet contact page, quoted to VOL-51 on 2026-12-05 (fornamn.efternamn@bonniernews.fi)"
     staff_pages: []
 
   - key: kauppalehti
@@ -300,7 +304,8 @@ outlets:
     news_sitemap_urls: []
     archive: []
     byline_selector: .diks-byline__author
-    email_pattern: null
+    email_pattern: "{first}.{last}@keskisuomalainen.fi"
+    email_pattern_source: "Keskisuomalainen outlet contact page, quoted to VOL-51 on 2026-12-05"
     staff_pages: []
 
   - key: savonsanomat

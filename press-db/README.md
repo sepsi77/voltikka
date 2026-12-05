@@ -23,8 +23,8 @@ The database is SQLite at `data/press.db` (gitignored, never committed). It hold
 |---|---|
 | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Google News and Google organic search (discovery, backfill) |
 | `OPENROUTER_API_KEY` | LLM: headline screening, article enrichment, staff-page reading |
-| `FIRECRAWL_API_KEY` | First fallback fetcher for pages that fail directly. Optional |
-| `DECODO_PROXY_USER`, `DECODO_PROXY_PASSWORD` | Second fallback fetcher (Finnish residential proxy) and Google-link fallback. Optional |
+| `FIRECRAWL_API_KEY` | First fallback fetcher for pages that fail directly. Uses the Firecrawl CLI login key (Hobby plan, 5,000 credits a month). Optional |
+| `DECODO_PROXY_USER`, `DECODO_PROXY_PASSWORD` | Second fallback fetcher (Finnish residential proxy). Never used for Google links. Optional |
 | `PRESS_DB_SETTINGS` | Optional path to a settings file instead of `config/settings.yaml` |
 
 A fallback with a missing or rejected key is skipped for the rest of the run.
