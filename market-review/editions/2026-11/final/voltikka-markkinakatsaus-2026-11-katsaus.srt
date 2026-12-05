@@ -1,0 +1,255 @@
+1
+00:00:00,800 --> 00:00:04,907
+Tämä on Voltikan sähkömarkkinakatsaus marraskuulta 2026.
+
+2
+00:00:05,707 --> 00:00:09,807
+Sähkö kallistui marraskuussa. Kalleimmat kuukaudet ovat vielä edessä.
+
+3
+00:00:10,707 --> 00:00:15,500
+Kerromme, miksi talvesta tulee kallis ja mikä sähkösopimus kannattaa nyt valita.
+
+4
+00:00:17,100 --> 00:00:19,940
+Talven kallein aika alkaa vasta tammikuussa.
+
+5
+00:00:20,840 --> 00:00:25,776
+Sähköpörssissä tammi- ja helmikuun sähkö maksaa nyt noin 16 senttiä kilowattitunnilta.
+
+6
+00:00:25,776 --> 00:00:28,187
+Se on puolitoista kertaa marraskuun hinta.
+
+7
+00:00:29,087 --> 00:00:34,292
+Odotamme, että pörssisähkö maksaa joulukuusta maaliskuuhun 11–16 senttiä.
+
+8
+00:00:35,492 --> 00:00:36,438
+Syitä on kolme.
+
+9
+00:00:36,938 --> 00:00:41,254
+Norjan vesialtaissa on 14 prosenttiyksikköä tavallista vähemmän vettä.
+
+10
+00:00:41,954 --> 00:00:45,368
+Euroopan kaasuvarastot ovat selvästi vajaammat kuin vuosi sitten.
+
+11
+00:00:46,068 --> 00:00:49,979
+Ja Olkiluoto 3 on venttiilivian vuoksi pois verkosta.
+
+12
+00:00:49,979 --> 00:00:53,079
+TVO:n mukaan se palaa vasta 7. joulukuuta.
+
+13
+00:00:54,379 --> 00:00:57,827
+Marraskuun lopussa näimme, mitä tämä tarkoittaa.
+
+14
+00:00:57,827 --> 00:01:07,094
+Kun pakkanen kiristyi ja Olkiluoto 3 pysähtyi, pörssisähkö maksoi 26. marraskuuta keskimäärin lähes 33 senttiä kilowattitunnilta.
+
+15
+00:01:08,294 --> 00:01:12,921
+Pahin riski on kylmä ja tyyni viikko, kuten tammikuussa 2024.
+
+16
+00:01:12,921 --> 00:01:17,093
+Silloin pörssisähkö maksaa viikon ajan noin 34 senttiä.
+
+17
+00:01:18,693 --> 00:01:21,766
+Laskimme talven sähkölaskun kolmelle tavalliselle kodille.
+
+18
+00:01:22,466 --> 00:01:26,347
+Mukana ovat sähköenergia ja sähkövero. Siirtomaksut eivät ole mukana.
+
+19
+00:01:27,647 --> 00:01:32,211
+Sähkölämmitteinen pientalo käyttää noin 11 000 kilowattituntia vuodessa.
+
+20
+00:01:32,911 --> 00:01:40,649
+Joulukuusta maaliskuuhun pörssisähkö maksaa sille noin 155 euroa enemmän kuin tavallinen kiinteä hinta.
+
+21
+00:01:40,649 --> 00:01:43,504
+Kylmänä talvena ero on noin 185 euroa.
+
+22
+00:01:44,404 --> 00:01:46,160
+Kesällä tilanne kääntyy.
+
+23
+00:01:46,160 --> 00:01:51,207
+Huhtikuusta marraskuuhun kiinteä hinta maksaa noin 265 euroa enemmän.
+
+24
+00:01:51,207 --> 00:01:54,937
+Koko vuonna pörssisähkö on noin 105 euroa halvempi.
+
+25
+00:01:55,837 --> 00:02:01,945
+Siksi neuvomme: pörssisähkö on pitkällä aikavälillä halvempi, mutta tuleva talvi on sille riski.
+
+26
+00:02:01,945 --> 00:02:06,654
+Kiinteä hinta antaa varmuuden talven laskusta, mutta siitä maksat kesällä.
+
+27
+00:02:07,954 --> 00:02:11,233
+Jos haluat kiinteän hinnan, valitse 24 kuukautta.
+
+28
+00:02:11,233 --> 00:02:13,977
+Se on halvempi kuin 12 kuukauden sopimus.
+
+29
+00:02:14,677 --> 00:02:21,182
+Edullisin on Korpelan Energian Kesto Kiinteä. Ensimmäinen vuosi maksaa noin 1 440 euroa.
+
+30
+00:02:21,182 --> 00:02:25,987
+Edullisin pörssisähkö, Herrforsin Spot+, maksaa noin 1 540 euroa.
+
+31
+00:02:26,887 --> 00:02:34,795
+Toisena vuonna pörssisähkö on noin 165 euroa halvempi, joten kahdessa vuodessa se on noin 70 euroa edullisempi.
+
+32
+00:02:34,795 --> 00:02:40,993
+Kolmen vuoden sopimus maksaa kolmessa vuodessa noin 360 euroa enemmän kuin pörssisähkö.
+
+33
+00:02:41,893 --> 00:02:49,004
+Jos siirrät kulutusta automatiikalla halvoille tunneille, säästät pörssisähköllä vielä noin 76 euroa vuodessa.
+
+34
+00:02:50,604 --> 00:02:54,831
+Pientalo ilman sähkölämmitystä käyttää vajaat 7 000 kilowattituntia vuodessa.
+
+35
+00:02:55,531 --> 00:03:05,076
+Talvella pörssisähkö maksaa sille noin 95 euroa enemmän kuin kiinteä hinta, mutta huhtikuusta marraskuuhun noin 175 euroa vähemmän.
+
+36
+00:03:05,076 --> 00:03:07,845
+Vuodessa se on noin 85 euroa halvempi.
+
+37
+00:03:08,745 --> 00:03:11,074
+Siksi neuvomme: pysy pörssisähkössä.
+
+38
+00:03:11,074 --> 00:03:17,156
+Edullisin kahden vuoden kiinteä hinta on toisena vuonna noin 115 euroa pörssisähköä kalliimpi.
+
+39
+00:03:18,756 --> 00:03:22,731
+Kerrostaloasunnossa sähköä kuluu noin 2 000 kilowattituntia vuodessa.
+
+40
+00:03:23,431 --> 00:03:24,809
+Pysy pörssisähkössä.
+
+41
+00:03:24,809 --> 00:03:31,700
+Se on vuodessa noin 45 euroa kiinteää halvempi, ja kalleinkin talviviikko maksaa vain noin 30 euroa.
+
+42
+00:03:31,700 --> 00:03:33,767
+Edullisin on Herrforsin Spot+.
+
+43
+00:03:35,367 --> 00:03:40,069
+Kvartaalisopimusten hinta nousee vuodenvaihteessa lähes neljä senttiä kilowattitunnilta.
+
+44
+00:03:40,769 --> 00:03:47,550
+Sähkölämmitteisessä pientalossa tammikuusta maaliskuuhun maksaa silloin noin 150 euroa enemmän kuin nyt.
+
+45
+00:03:47,550 --> 00:03:52,635
+Vaihda ennen vuodenvaihdetta pörssisähköön tai 24 kuukauden kiinteään hintaan.
+
+46
+00:03:54,235 --> 00:03:55,640
+Sitten sopimusmarkkina.
+
+47
+00:03:56,340 --> 00:04:00,013
+Kiinteät hinnat pysyivät paikallaan, vaikka pörssisähkö kallistui.
+
+48
+00:04:00,913 --> 00:04:06,925
+Voltikan hintaindeksi, joka seuraa myyjien energiahintoja, nousi marraskuussa vajaat kaksi prosenttia.
+
+49
+00:04:06,925 --> 00:04:14,411
+Selvin muutos oli Fortumin: se nosti toistaiseksi voimassa olevien Kesto-sopimustensa hintaa uusille asiakkaille viisi senttiä.
+
+50
+00:04:15,611 --> 00:04:18,185
+Pitkät sopimukset ovat yhä lyhyitä halvempia.
+
+51
+00:04:18,185 --> 00:04:25,963
+Kahden vuoden sopimus maksaa keskimäärin alle 11 senttiä ja puolen vuoden sopimus noin 15 senttiä, koska se kattaa lähes pelkkää talvea.
+
+52
+00:04:27,563 --> 00:04:29,399
+Lopuksi lyhyesti marraskuusta.
+
+53
+00:04:30,199 --> 00:04:34,533
+Pörssisähkö maksoi marraskuussa keskimäärin vähän yli 10 senttiä kilowattitunnilta.
+
+54
+00:04:35,333 --> 00:04:40,350
+Se on yli kaksi kertaa lokakuun hinta ja noin 70 prosenttia enemmän kuin vuotta aiemmin.
+
+55
+00:04:41,550 --> 00:04:42,991
+Tuuli piti hinnan kurissa.
+
+56
+00:04:43,491 --> 00:04:51,448
+Tuulivoimaa tuotettiin 43 prosenttia enemmän kuin vuotta aiemmin, ja tuulisimpina päivinä sähkö maksoi alle kaksi senttiä.
+
+57
+00:04:52,248 --> 00:04:55,663
+Hintaa nostivat puuttuva ydinvoima ja kalliit naapurimaat.
+
+58
+00:04:56,563 --> 00:05:01,872
+Arkipäivinä pörssisähkö maksoi keskimäärin 13 senttiä, viikonloppuina alle neljä.
+
+59
+00:05:03,172 --> 00:05:07,680
+Joulukuu alkoi halpana, ja sen ensimmäinen viikko on tavallista lämpimämpi.
+
+60
+00:05:07,680 --> 00:05:12,368
+Joulukuu jää futuuria halvemmaksi, mutta tammi- ja helmikuun riski ei pienene.
+
+61
+00:05:13,268 --> 00:05:18,215
+Syys- ja lokakuussa pörssisähkö jäi selvästi futuurien alle, marraskuussa enää vähän.
+
+62
+00:05:18,215 --> 00:05:21,008
+Talvea ei kannata laskea lämpimän syksyn varaan.
+
+63
+00:05:22,608 --> 00:05:27,269
+Laske sopimusten hinnat omalla kulutuksellasi Voltikassa: voltikka.fi.
+
+64
+00:05:28,169 --> 00:05:30,511
+Seuraava katsaus ilmestyy tammikuun alussa.

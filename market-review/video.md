@@ -83,3 +83,22 @@ Entries before 2026-11-08 name the old paths in `videos/monthly-market-review/`:
 ## Output (2026-11-06)
 
 `videos/monthly-market-review/final/` (ignored by git): `voltikka-markkinakatsaus-2026-10-<variant>.mp4` (1920×1080, −14.0 LUFS), `.srt`, `-description.txt` (YouTube chapters) and `-thumbnail.jpg` (frame 0, 1280×720) for katsaus (5:29), kotia (3:32), numerot (3:33) and saa (3:17). Each voice line was transcribed; a sample minute of each mix was transcribed to check that the voice is clear over the music.
+
+## November 2026 (agent, 2026-12-05)
+
+- Same concept, voice (Gemini Kore), music and order as the October Katsaus; lines rewritten from the
+  published November review (`editions/2026-11/2026-11-katsaus.md`). "Lokakuu lyhyesti" became
+  "Marraskuu lyhyesti"; the Monday 2.11. scene became Thursday 26.11. (the month's dearest day:
+  −3,5 °C, Olkiluoto 3 stopped, 32,6 c/kWh). Length 5:34 after three cuts (details stay on screen):
+  `k_nov5` keeps only the cause, `k_mkt4` is out, `k_be03_3` is shorter.
+- OL3 line: "Teollisuuden Voiman mukaan se palaa vasta 7. joulukuuta" states TVO's notice, so it stays
+  true if the restart slips (user 2026-12-05: assume OL3 is off until TVO reports otherwise).
+- Shorts: the same three topics as October (talvi 0:42, sähkölämmitys 1:04, kvartaali 0:29).
+  **Portrait plates** (user 2026-11-08 instruction): two new 9:16 plates made with the image-gen skill
+  (Codex, ChatGPT plan), `design/scenes/shorts/short-plate-village-9x16-v1.png` and
+  `short-plate-house-9x16-v1.png` (941×1672, scaled 15 % to 1080×1920). The plate fills the frame
+  behind every scene; the hook title sits on the calm sky, the content on a paper sheet in the
+  content zone, the captions on the calm snow. No band, and the end card has no band either
+  (`shortEnd({ plate: null })`). User to compare with the October band layout.
+- Transcripts: every line clear in the final Katsaus mix. Two takes were accepted with transcription
+  artefacts only ("kestokiinteä" written as one word; "Voltican" for Voltikan).

@@ -130,7 +130,9 @@ function chrome(t0, t1, chapters = [], { title = 'Sähkömarkkinakatsaus · loka
 // 'winter' (Nov–Mar) or 'rest' (Apr–Oct).
 const COL = { spot: '#1C7A5E', fixed: '#535D68', ink: '#16202E', muted: '#5E6876', edge: '#D9DFDC', fox: '#C4501C', lake: '#2B5F8C' };
 // labels: optional shorter month labels for a narrow chart (default: the site labels).
-function billChart(group, { w = 1000, h = 520, labels = null } = {}) {
+// winterMonths: how many months from the start of the window are the coming winter (5 for a window that
+// starts in November, 4 for one that starts in December).
+function billChart(group, { w = 1000, h = 520, labels = null, winterMonths = 5 } = {}) {
     const k = D.site.kuva1, home = k.homes.find((x) => x.key === group);
     const months = labels ?? k.labels;
     const max = Math.max(...home.spot_high, ...home.fixed);
@@ -141,8 +143,8 @@ function billChart(group, { w = 1000, h = 520, labels = null } = {}) {
     const y = (v) => pt + (h - pt - pb) * (1 - v / top);
     let s = `<svg class="chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
     for (let v = 0; v <= top; v += step) s += `<line x1="${pl}" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="${COL.edge}" stroke-width="2"/><text class="axis-label" x="${pl - 14}" y="${y(v) + 7}" text-anchor="end">${v} €</text>`;
-    s += `<g class="season winter" opacity="0"><rect x="${pl}" y="${pt - 10}" width="${cw * 5}" height="${h - pt - pb + 10}" fill="#2B5F8C" fill-opacity="0.07"/></g>`;
-    s += `<g class="season rest" opacity="0"><rect x="${pl + cw * 5}" y="${pt - 10}" width="${cw * 7}" height="${h - pt - pb + 10}" fill="#E0A21B" fill-opacity="0.09"/></g>`;
+    s += `<g class="season winter" opacity="0"><rect x="${pl}" y="${pt - 10}" width="${cw * winterMonths}" height="${h - pt - pb + 10}" fill="#2B5F8C" fill-opacity="0.07"/></g>`;
+    s += `<g class="season rest" opacity="0"><rect x="${pl + cw * winterMonths}" y="${pt - 10}" width="${cw * (months.length - winterMonths)}" height="${h - pt - pb + 10}" fill="#E0A21B" fill-opacity="0.09"/></g>`;
     home.spot.forEach((v, i) => {
         const x = pl + cw * i + cw * 0.14;
         s += `<rect class="bar spot" data-i="${i}" x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" fill="${COL.spot}" rx="4"/>`;
