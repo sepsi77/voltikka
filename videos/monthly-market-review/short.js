@@ -53,10 +53,11 @@ function captions({ max = 30, strong = [], skip = [] } = {}) {
 }
 
 // The end card: a painted band, the card with the address, and the fox (end cards only: brand rule).
-// head: the line above the address.
+// head: the line above the address. plate: null when the scene already has a full-height 9:16 plate
+// behind it (November 2026 Shorts), so no band is drawn.
 function shortEnd(id, t0, end, { plate, head = 'Laske hinnat omalla kulutuksellasi', sub = 'Seuraava katsaus joulukuun alussa.' }) {
     const s = document.getElementById(id);
-    s.innerHTML = `<img class="band" src="${plate}" alt="" style="top:200px">
+    s.innerHTML = `${plate ? `<img class="band" src="${plate}" alt="" style="top:200px">` : ''}
       <div class="abs" id="${id}-card" style="left:90px; top:780px; width:900px; padding:44px 60px 48px; background:var(--paper); clip-path:polygon(10% 0, 90% 0, 100% 7%, 100% 100%, 0 100%, 0 7%)">
         <div style="display:flex; align-items:center; gap:16px">${LOGO(64)}<span style="font:800 72px/1 var(--font-display); letter-spacing:-0.02em">Voltikka</span></div>
         <div class="h-2" style="margin-top:36px; font-size:56px">${head}</div>
@@ -64,7 +65,7 @@ function shortEnd(id, t0, end, { plate, head = 'Laske hinnat omalla kulutuksella
         <div class="label" style="margin-top:28px">${sub}</div>
       </div>
       <img class="abs" id="${id}-fox" src="../../../../design/mascot/fox-sit-skyward-v1.png" alt="" style="left:690px; top:460px; width:340px">`;
-    drift($('.band', s), t0, end, { from: 1.08, to: 1.0, oy: '60%' });
+    if (plate) drift($('.band', s), t0, end, { from: 1.08, to: 1.0, oy: '60%' });
     dropIn($(`#${id}-card`), t0 + 0.2);
     show($(`#${id}-fox`), t0 + 1.0, { dx: 60, dy: 30, dur: 0.9 });
     tick((t) => { s.style.opacity = 1 - P(t, end - 0.6, 0.6, 'lin'); });
