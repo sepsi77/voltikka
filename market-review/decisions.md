@@ -559,3 +559,11 @@ Replaces the shape decision above where they conflict ("Review shape", same date
 - Olkiluoto 3 returned from maintenance 17.11. (October said 11.11.); a valve fault limited it
   from 25.11. and took it off the grid 28.11. until 7.12. (ENTSO-E A80, latest revision 28.11.).
   The review states the October forecast miss in one sentence.
+- (same day, after review comments) Checked on the production copy of 5.12. (today's import):
+  the named contracts have the same terms as on 1.12.; the new cheaper 24 kk offers (Kokkola
+  Aalto 24 kk, Helen Välkkysähkö, Oomi Jousto, Fortum Duo) are Hybrids with a consumption effect,
+  so they cannot win; Helen Pörssisähkö's 0 c margin is a 12-month promotion (normal 0.49 c), so
+  Herrfors Spot+ stays the spot winner. TVO's release of 17.11. gives the cause of the longer OL3
+  outage (repairs after inspection findings, including worn valves); the text states it and cites
+  TVO. User: publish as soon as the text is ready and approved; the video can follow (a review
+  without a YouTube ID shows no video block, and the home row falls back to the fox art).

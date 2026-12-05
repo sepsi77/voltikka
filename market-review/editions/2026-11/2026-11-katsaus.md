@@ -4,10 +4,13 @@
 `consumer-results-2026-12.json`, `consumer-outlook-2026-12.json`; futuurit 30.11.2026,
 sopimukset 1.12.2026. ⟦TARKISTA⟧ = tarkista ennen julkaisua.*
 
-⟦TARKISTA⟧ ennen julkaisua: (1) palasiko Olkiluoto 3 verkkoon 7.12. (talven syy 3, Tapahtumat);
-(2) Herrfors Spot+ ja Korpela Kesto Kiinteä 24 kk yhä myynnissä samaan hintaan; (3) joulukuun
-alun keskihinta (1.–5.12. 5,4 c/kWh) päivitetään julkaisupäivään; (4) julkaisupäivä sivulle ja
-CSV:hen; (5) Datahubin marraskuu on alustava, ERA5 päättyy 28.11.
+⟦TARKISTA⟧ ennen julkaisua: (1) jos julkaisu on 7.12. tai myöhemmin: palasiko Olkiluoto 3 verkkoon
+7.12. (talven syy 3, Tapahtumat; TVO:n viimeisin ilmoitus 28.11. sanoo 7.12.); (2) joulukuun alun
+keskihinta (1.–5.12. 5,4 c/kWh) päivitetään julkaisupäivään; (3) julkaisupäivä sivulle, CSV:hen ja
+configiin. Tarkistettu 5.12.: nimetyt sopimukset (Herrfors Spot+, Korpela Kesto Kiinteä 24 kk,
+Cheap 36 kk, Fortum Kesto) ovat myynnissä samoin ehdoin kuin 1.12., eikä halvempaa
+normaalihintaista sopimusta ole tullut (uudet halvemmat 24 kk ovat kulutusvaikutteisia, Helenin
+0 c marginaali on 12 kk kampanja). Datahubin marraskuu on alustava, ERA5 päättyy 28.11.
 
 Pörssisähkö maksoi marraskuussa keskimäärin 10,33 c/kWh, yli kaksi kertaa lokakuun verran.
 Kalleimmat kuukaudet ovat vielä edessä: tammi- ja helmikuun futuurit ovat 15,8 ja 16,3 c/kWh
@@ -92,7 +95,7 @@ perusteet ovat sivun lopussa.
 | Tekijä | Vaikutus | Selitys |
 |---|---|---|
 | Tuulivoima | laski | Tuotanto oli 3,03 TWh, 43 % enemmän kuin vuotta aiemmin (kapasiteetti 9 581 MW). Tuulisimpina päivinä sähkö maksoi alle 2 c/kWh. |
-| Ydinvoima | nosti | Käytettävyys oli 67,6 % (vuotta aiemmin 93,5 %). Olkiluoto 3:n vuosihuolto venyi 17.11. asti, ja 25.11. alkaen venttiilivika ensin rajoitti sen tehoa ja pysäytti sen sitten. |
+| Ydinvoima | nosti | Käytettävyys oli 67,6 % (vuotta aiemmin 93,5 %). Olkiluoto 3:n vuosihuolto venyi tarkastuksissa löytyneiden korjausten vuoksi 17.11. asti, ja 25.11. alkaen venttiilivika ensin rajoitti sen tehoa ja pysäytti sen sitten. |
 | Naapurimaiden hinnat | nosti | Etelä-Ruotsin SE3:ssa sähkö maksoi ilman veroa 16,69 c/kWh, Virossa 15,73 ja Saksassa 23,73. Etelä-Ruotsissa ja Saksassa hinta oli yli kaksinkertainen vuodentakaiseen verrattuna. Suomen hinta (8,23) oli Pohjois-Ruotsin SE1:n (4,86) ja näiden välissä. |
 | Lämpötila | vähäinen | Marraskuu oli 1,5 astetta normaalia (1991–2020) lämpimämpi, ja lämmitystarve oli 91 % normaalista. Kylmä jakso alkoi vasta 24.11. |
 
@@ -187,7 +190,7 @@ Pörssisähkö ei ole mukana.
 - **Sää:** Weather data by Open-Meteo.com (ERA5, ECMWF); marraskuun lämpötila 1.–28.11.
   **Vesi ja kaasu:** NVE, GIE AGSI.
 - **Ydinvoiman häiriöt:** ENTSO-E Transparency Platform (tuotantoyksiköiden
-  käytettävyysilmoitukset).
+  käytettävyysilmoitukset) ja TVO:n tiedote 17.11.2026 Olkiluoto 3:n vuosihuollon päättymisestä.
 - **Sopimukset:** Voltikan päivittäin keräämät kotitaloussopimusten hinnat (tarjolla olevien
   sopimusten mediaanit).
 - **Futuurit:** EEX, Finnish Power Base -päätöskurssit, muunnettu senteiksi kilowattitunnilta ja
