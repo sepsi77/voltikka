@@ -1,0 +1,249 @@
+"""Gmail client for journalist outreach (VOL-58): the outreach mailbox over the Gmail REST API.
+
+One Workspace user, OAuth refresh token with scope gmail.modify (no domain-wide delegation).
+Errors raise apis.ApiError (NotFound for 404); a send whose outcome is unknown raises
+apis.Uncertain and is never repeated: the caller looks the message up by its Message-ID.
+No ledger rows: the calls cost nothing.
+"""
+
+from __future__ import annotations
+
+import base64
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email import policy
+from email.header import decode_header, make_header
+from email.headerregistry import Address
+from email.message import EmailMessage
+from email.utils import format_datetime, getaddresses, parseaddr, parsedate_to_datetime
+
+import httpx
+from bs4 import BeautifulSoup
+
+from .apis import ApiError, NotFound, request_with_retry
+
+REQUIRED_ENV = ("OUTREACH_GMAIL_CLIENT_ID", "OUTREACH_GMAIL_CLIENT_SECRET", "OUTREACH_GMAIL_REFRESH_TOKEN",
+                "OUTREACH_SENDER")
+
+
+def compose(sender: str, sender_name: str, to: str, subject: str, body: str, message_id: str,
+            in_reply_to: str | None = None, references: str | list[str] | None = None) -> bytes:
+    """One RFC 5322 plain-text UTF-8 message. The subject is used as given ("Re:" is the caller's)."""
+    msg = EmailMessage(policy=policy.SMTP)
+    msg["From"] = Address(display_name=sender_name, addr_spec=sender)
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = format_datetime(datetime.now(UTC))
+    msg["Message-ID"] = _angle(message_id)
+    if in_reply_to:
+        msg["In-Reply-To"] = _angle(in_reply_to)
+    if references:
+        refs = references.split() if isinstance(references, str) else references
+        msg["References"] = " ".join(_angle(r) for r in refs)
+    msg.set_content(body, charset="utf-8", cte="quoted-printable")
+    return msg.as_bytes()
+
+
+def _angle(message_id: str) -> str:
+    return "<" + message_id.strip().strip("<>") + ">"
+
+
+@dataclass
+class Message:
+    id: str
+    thread_id: str
+    rfc_message_id: str | None      # with angle brackets, as in the header
+    from_addr: str                  # lowercased address only
+    to_addrs: list[str]
+    subject: str
+    date: str                       # UTC, YYYY-MM-DDTHH:MM:SSZ (Gmail's internal date)
+    headers: dict[str, str] = field(default_factory=dict)
+    label_ids: list[str] = field(default_factory=list)
+    text: str = ""
+
+    def header(self, name: str, default: str | None = None) -> str | None:
+        """Case-insensitive header lookup (the first occurrence)."""
+        name = name.lower()
+        return next((v for k, v in self.headers.items() if k.lower() == name), default)
+
+
+class Gmail:
+    # Seconds between retries (times the attempt number); tests set it to 0.
+    backoff = 2.0
+    attempts = 4
+
+    def __init__(self, settings):
+        values = {name: settings.secret(name) for name in REQUIRED_ENV}
+        missing = [name for name, value in values.items() if not value]
+        if missing:
+            raise ApiError(f"Gmail not configured: {', '.join(missing)}")
+        self.client_id = values["OUTREACH_GMAIL_CLIENT_ID"]
+        self.client_secret = values["OUTREACH_GMAIL_CLIENT_SECRET"]
+        self.refresh_token = values["OUTREACH_GMAIL_REFRESH_TOKEN"]
+        self.sender = values["OUTREACH_SENDER"]
+        self.sender_name = settings.get("outreach.sender_name")
+        self.api = settings.get("outreach.gmail.api_base").rstrip("/") + "/gmail/v1/users/me"
+        self.token_url = settings.get("outreach.gmail.token_url")
+        self.http = httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
+        self._token: str | None = None
+        self._token_expires = 0.0
+
+    # -- API ------------------------------------------------------------------------------
+    def send(self, raw: bytes, thread_id: str | None = None) -> dict:
+        """Send one composed message; {id, threadId}. Raises Uncertain when Gmail may have sent it."""
+        body = {"raw": base64.urlsafe_b64encode(raw).decode()}
+        if thread_id:
+            body["threadId"] = thread_id
+        data = self._request("POST", "/messages/send", "Gmail send", idempotent=False, json=body)
+        return {"id": data["id"], "threadId": data["threadId"]}
+
+    def list_ids(self, q: str, max_results: int = 500) -> list[str]:
+        """Message ids matching a Gmail search, newest first, following nextPageToken."""
+        ids: list[str] = []
+        token = None
+        while len(ids) < max_results:
+            params = {"q": q, "maxResults": min(500, max_results - len(ids))}
+            if token:
+                params["pageToken"] = token
+            data = self._request("GET", "/messages", "Gmail list", params=params)
+            ids += [m["id"] for m in data.get("messages") or []]
+            token = data.get("nextPageToken")
+            if not token:
+                break
+        return ids[:max_results]
+
+    def get(self, message_id: str) -> Message:
+        data = self._request("GET", f"/messages/{message_id}", "Gmail get", params={"format": "full"})
+        return parse_message(data)
+
+    def find_by_rfc_message_id(self, rfc_message_id: str) -> Message | None:
+        """The message with this Message-ID header (sent or received), or None."""
+        ids = self.list_ids(f"rfc822msgid:{rfc_message_id.strip().strip('<>')}", max_results=1)
+        return self.get(ids[0]) if ids else None
+
+    def trash_thread(self, thread_id: str) -> None:
+        self._request("POST", f"/threads/{thread_id}/trash", "Gmail trash")
+
+    # -- plumbing -------------------------------------------------------------------------
+    def _access_token(self) -> str:
+        if self._token and time.monotonic() < self._token_expires:
+            return self._token
+        r = request_with_retry(lambda: self.http.post(self.token_url, data={
+            "grant_type": "refresh_token",
+            "client_id": self.client_id,
+            "client_secret": self.client_secret,
+            "refresh_token": self.refresh_token,
+        }), "Gmail token", idempotent=True, attempts=self.attempts, backoff=self.backoff)
+        if r.status_code != 200:
+            # Google's error code (invalid_grant, invalid_client) is safe to show; the body is not echoed.
+            code = _json(r).get("error")
+            raise ApiError(f"Gmail token: HTTP {r.status_code} {code if isinstance(code, str) else ''}".strip(),
+                           r.status_code)
+        data = _json(r)
+        self._token = data["access_token"]
+        # A minute early, so a token never expires between this check and the call.
+        self._token_expires = time.monotonic() + max(0, int(data.get("expires_in", 3600)) - 60)
+        return self._token
+
+    def _request(self, method: str, path: str, name: str, idempotent: bool = True, **kwargs) -> dict:
+        for retry_auth in (True, False):
+            token = self._access_token()
+            r = request_with_retry(
+                lambda: self.http.request(method, self.api + path, headers={"Authorization": f"Bearer {token}"},
+                                          **kwargs),
+                name, idempotent, attempts=self.attempts, backoff=self.backoff)
+            # 401: the token was revoked or expired early. Gmail did nothing, so one new token is safe.
+            if r.status_code == 401 and retry_auth:
+                self._token = None
+                continue
+            break
+        if r.status_code == 404:
+            raise NotFound(f"{name}: HTTP 404", 404)
+        if r.status_code >= 400:
+            message = (_json(r).get("error") or {})
+            message = message.get("message", "") if isinstance(message, dict) else ""
+            raise ApiError(f"{name}: HTTP {r.status_code} {message[:200]}".strip(), r.status_code)
+        return _json(r)
+
+
+def _json(r: httpx.Response) -> dict:
+    try:
+        data = r.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# -- parsing ------------------------------------------------------------------------------
+def parse_message(data: dict) -> Message:
+    """A Gmail messages.get?format=full resource as a Message."""
+    payload = data.get("payload") or {}
+    headers: dict[str, str] = {}
+    for h in payload.get("headers") or []:
+        headers.setdefault(h["name"], _decode(h.get("value", "")))
+    lookup = {k.lower(): v for k, v in reversed(list(headers.items()))}
+    if data.get("internalDate"):
+        date = datetime.fromtimestamp(int(data["internalDate"]) / 1000, UTC)
+    else:
+        try:
+            date = parsedate_to_datetime(lookup.get("date", "")).astimezone(UTC)
+        except (TypeError, ValueError):
+            date = datetime.now(UTC)
+    plain, html = [], []
+    _walk(payload, plain, html)
+    if plain:
+        text = "\n".join(plain)
+    elif html:
+        text = BeautifulSoup("\n".join(html), "lxml").get_text("\n")
+    else:
+        text = ""
+    return Message(
+        id=data["id"],
+        thread_id=data.get("threadId", ""),
+        rfc_message_id=lookup.get("message-id"),
+        from_addr=parseaddr(lookup.get("from", ""))[1].lower(),
+        to_addrs=[a.lower() for _, a in getaddresses([lookup.get("to", "")]) if a],
+        subject=lookup.get("subject", ""),
+        date=date.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        headers=headers,
+        label_ids=list(data.get("labelIds") or []),
+        text=text.strip(),
+    )
+
+
+def _walk(part: dict, plain: list[str], html: list[str]) -> None:
+    """Collect text parts in order. Attachments are skipped; a delivery report's text/rfc822-headers
+    part counts as text, so the bounced message's Message-ID is in Message.text."""
+    mime = (part.get("mimeType") or "").lower()
+    if part.get("parts"):
+        for child in part["parts"]:
+            _walk(child, plain, html)
+        return
+    if part.get("filename"):
+        return
+    data = (part.get("body") or {}).get("data")
+    if not data:
+        return
+    content = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+    charset = "utf-8"
+    for h in part.get("headers") or []:
+        if h["name"].lower() == "content-type" and "charset=" in h["value"].lower():
+            charset = h["value"].lower().split("charset=", 1)[1].split(";")[0].strip().strip('"') or "utf-8"
+    try:
+        value = content.decode(charset, errors="replace")
+    except LookupError:
+        value = content.decode("utf-8", errors="replace")
+    value = value.replace("\r\n", "\n")
+    if mime in ("text/plain", "text/rfc822-headers"):
+        plain.append(value)
+    elif mime == "text/html":
+        html.append(value)
+
+
+def _decode(value: str) -> str:
+    """Header text with any RFC 2047 encoded words decoded."""
+    try:
+        return str(make_header(decode_header(value)))
+    except (ValueError, LookupError):
+        return value

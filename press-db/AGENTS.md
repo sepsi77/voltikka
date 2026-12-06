@@ -64,6 +64,12 @@ personal data that must not enter the site database, its local production snapsh
 - `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, syndication linking.
 - `people.py`: journalist resolution, manual merge, GDPR delete.
 - `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
+- Journalist outreach (VOL-58; plan and cross-slice contracts in Task Buddy `tasks/VOL-58/`):
+  `mail.py` (Gmail REST client for the outreach mailbox: OAuth refresh token, `send`, `list_ids`,
+  `get` → `Message`, `find_by_rfc_message_id`, `trash_thread`; `compose` builds the MIME),
+  `taskbuddy.py` (Task Buddy RPC client, `find_by_marker`, draft documents), migration
+  `007_outreach.sql` (`outreach_threads`, `outreach_messages`, `articles.links_voltikka`).
+  `tests/fakes.py` holds HTTP fakes of both services (fixtures in `tests/conftest.py`).
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
 ## Decisions and constraints (do not change casually)
@@ -108,5 +114,13 @@ personal data that must not enter the site database, its local production snapsh
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
+- **Outreach writes are never repeated blindly** (`apis.request_with_retry`): a Gmail send,
+  `tasks.create` or `tasks.comment` is retried only after 429 or a failed connection; a timeout,
+  dropped answer or 5xx raises `apis.Uncertain`, and the caller looks the result up (Gmail by
+  Message-ID, Task Buddy by the marker line). Reads and idempotent writes retry 429/5xx.
+  404 is `apis.NotFound` ("gone"), distinct from a service that is down.
+- **Outreach rows have no foreign key to journalists or outlets** (migration 007): a GDPR delete
+  anonymises them and keeps kind, dates and outcome for the tally; a cascade would drop them and a
+  plain key would block the delete (and outlet folds).
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the
   token budget and return no JSON.

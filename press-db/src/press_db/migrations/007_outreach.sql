@@ -1,0 +1,53 @@
+-- Journalist outreach (VOL-58). One thread row per conversation, one message row per mail in it.
+-- press.db stores no message bodies or subjects: the text lives in Gmail and in the Task Buddy task.
+--
+-- journalist_id and outlet_id are plain INTEGER columns without a foreign key, on purpose.
+-- people.delete anonymises a conversation (journalist_id, recipient_email, tb_task_key and
+-- gmail_thread_id set to NULL) and keeps kind, dates and outcome for the monthly tally: a cascade
+-- would drop those rows, and a plain foreign key would refuse the delete. Outlet folds in
+-- outlets.sync drop outlet rows the same way.
+-- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
+-- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | deleted.
+-- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
+CREATE TABLE outreach_threads (
+    id INTEGER PRIMARY KEY,
+    journalist_id INTEGER,
+    batch_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    recipient_email TEXT,
+    outlet_id INTEGER,
+    tb_task_key TEXT,
+    gmail_thread_id TEXT,
+    opened_at TEXT NOT NULL,
+    closed_at TEXT,
+    close_reason TEXT,
+    UNIQUE (batch_key, journalist_id)
+);
+CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);
+CREATE INDEX outreach_threads_task ON outreach_threads(tb_task_key);
+CREATE INDEX outreach_threads_gmail ON outreach_threads(gmail_thread_id);
+
+-- direction: out | in. kind: first | follow_up | answer | reply | auto | bounce | opt_out | manual.
+-- draft_slot: N of the task document draft-N.md that was sent (out rows from a draft).
+-- angle: the draft's one-line Angle. state: sending | sent | uncertain | received.
+-- The partial unique index is the send claim: one out row per draft slot, so a lost run never
+-- sends the same draft twice. Manual Gmail answers have no slot (NULL is distinct).
+CREATE TABLE outreach_messages (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES outreach_threads(id) ON DELETE CASCADE,
+    direction TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    draft_slot INTEGER,
+    angle TEXT,
+    rfc_message_id TEXT,
+    gmail_message_id TEXT UNIQUE,
+    state TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX outreach_messages_out_slot ON outreach_messages(thread_id, draft_slot) WHERE direction = 'out';
+CREATE INDEX outreach_messages_thread ON outreach_messages(thread_id, at);
+CREATE INDEX outreach_messages_rfc ON outreach_messages(rfc_message_id);
+
+-- 1 = the article's content root links to voltikka.fi, 0 = it does not, NULL = unknown (head only
+-- or not yet read).
+ALTER TABLE articles ADD COLUMN links_voltikka INTEGER;

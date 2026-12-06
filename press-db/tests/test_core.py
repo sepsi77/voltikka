@@ -21,32 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENCIES = ["STT", "Lännen Media", "Helsingin Sanomat", "Kaleva"]
 
 
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    # config honours PRESS_DB_DATABASE (production); tests must never reach a real database.
-    monkeypatch.setenv("PRESS_DB_DATABASE", str(tmp_path / "test.db"))
-    # Paid services: an empty variable wins over the local .env (load_dotenv never overrides), so
-    # no test can spend real credits. Tests that need a client mock it.
-    for key in ("BOUNCER_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "OPENROUTER_API_KEY",
-                "FIRECRAWL_API_KEY", "DECODO_PROXY_USER", "DECODO_PROXY_PASSWORD"):
-        monkeypatch.setenv(key, "")
-    cfg = tmp_path / "settings.yaml"
-    cfg.write_text(
-        f"extends: {ROOT / 'config' / 'settings.yaml'}\n"
-        f"database: {tmp_path / 'test.db'}\n"
-        f"topic: {ROOT / 'config' / 'topics' / 'electricity_prices.yaml'}\n"
-        f"outlets: {ROOT / 'config' / 'outlets.yaml'}\n"
-        "contacts:\n  email_verification: null\n")
-    return load_settings(cfg)
-
-
-@pytest.fixture
-def conn(settings):
-    c = connect(settings.database)
-    sync(c, settings)
-    return c
-
-
 # -- URLs and text ------------------------------------------------------------------------
 def test_normalize_url_strips_tracking_amp_and_www():
     assert normalize_url("http://www.Kaleva.fi/sahkon-hinta/123/amp/?utm_source=x#top") == "https://kaleva.fi/sahkon-hinta/123"
