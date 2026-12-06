@@ -36,7 +36,8 @@ def _fold_host_outlets(conn, seeds: list[dict]) -> None:
     the host. After every seed is upserted, each article of such a row is re-mapped by the full
     outlet index (path prefixes respected: yle.fi/a/7- is Svenska Yle), its journalists move to the
     outlet most of their articles now map to, and the row is dropped. A journalist that already
-    exists at the target outlet is merged into that row. Each host fold is one transaction."""
+    exists at the target outlet is merged into that row; outreach conversations follow (Greptile
+    #7). Each host fold is one transaction."""
     fallback: dict[str, int] = {}   # domain -> first seed (config order) that lists it
     for seed in seeds:
         seed_id = conn.execute("SELECT id FROM outlets WHERE key = ?", (seed["key"],)).fetchone()[0]
@@ -72,12 +73,19 @@ def _fold_one(conn, index: OutletIndex, old: int, default: int) -> None:
             "SELECT a.outlet_id, COUNT(*) AS n FROM article_authors aa JOIN articles a ON a.id = aa.article_id "
             "WHERE aa.journalist_id = ? GROUP BY a.outlet_id ORDER BY n DESC, a.outlet_id", (jid,)).fetchall()
         target = next((r[0] for r in counts if r[0] in targets), default)
+        # The journalist's conversations at this outlet go with them (Greptile #7: the outlet's
+        # weekly first-message limit reads outreach_threads.outlet_id). Before a merge moves them.
+        conn.execute("UPDATE outreach_threads SET outlet_id = ? WHERE outlet_id = ? AND journalist_id = ?",
+                     (target, old, jid))
         twin = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
                             (key, target)).fetchone()
         if twin:
             merge(conn, twin[0], jid, own_transaction=False)
         else:
             conn.execute("UPDATE journalists SET primary_outlet_id = ? WHERE id = ?", (target, jid))
+    # Any other conversation at the outlet (an erased person's, or a journalist who moved before)
+    # goes to the host's default outlet, so no row points to a dropped outlet.
+    conn.execute("UPDATE outreach_threads SET outlet_id = ? WHERE outlet_id = ?", (default, old))
     conn.execute("DELETE FROM outlets WHERE id = ?", (old,))
 
 

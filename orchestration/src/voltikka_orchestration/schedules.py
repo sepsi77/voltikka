@@ -34,13 +34,15 @@ TIMEZONE = "Europe/Helsinki"
 
 
 def at(hours: list[int] | None = None, minute: int = 0, *, weekday: int | None = None,
-       day: int | None = None) -> ScheduleCalendarSpec:
-    """Helsinki wall-clock times. hours=None = every hour; weekday 0 = Sunday (cron)."""
+       day: int | list[int] | None = None) -> ScheduleCalendarSpec:
+    """Helsinki wall-clock times. hours=None = every hour; weekday 0 = Sunday (cron); day is one
+    day of the month or a list of them."""
+    days = [day] if isinstance(day, int) else day
     return ScheduleCalendarSpec(
         hour=[ScheduleRange(h) for h in hours] if hours is not None else [ScheduleRange(0, 23)],
         minute=[ScheduleRange(minute)],
         day_of_week=[ScheduleRange(weekday)] if weekday is not None else [ScheduleRange(0, 6)],
-        day_of_month=[ScheduleRange(day)] if day is not None else [ScheduleRange(1, 31)],
+        day_of_month=[ScheduleRange(d) for d in days] if days is not None else [ScheduleRange(1, 31)],
     )
 
 
@@ -119,6 +121,29 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
         Step(["freshness"], 10, always=True, kind="press-db"),
         # After freshness: pattern emails follow the primary outlet that freshness may have changed.
         Step(["contacts"], 60, always=True, kind="press-db"),
+        # Journalist outreach (VOL-58): this ISO week's pitch tasks, after contacts verified the
+        # addresses. Every `outreach` command is a quiet no-op (exit 0) until the outreach
+        # secrets are set (press-db AGENTS.md, agent decision D3).
+        Step(["outreach", "plan", "--pitches"], 20, always=True, kind="press-db"),
+    )),
+    # Outreach mailbox: one command, `outreach mail`, reads replies (sync) and then sends what Seppo
+    # approved, in one process on one worker (VOL-58 review M10): a failed sync sends nothing,
+    # because sync takes `approved` off a task when a reply arrived. Send is claim-based (one
+    # `sending` row per draft slot), so the step finishes during a deploy drain instead of leaving
+    # a claim for the next tick to look up.
+    "outreach-mail": ("press-db", [at([9, 13, 17], 0)], job(
+        Step(["outreach", "mail"], 30, interruptible=False, kind="press-db"),
+    )),
+    # Review notice: opens the batch on the first of days 1-10 when last month's edition answers 200.
+    "outreach-reviews": ("press-db", [at([8], 30, day=list(range(1, 11)))], job(
+        Step(["outreach", "plan", "--reviews"], 20, kind="press-db"),
+    )),
+    # Last month's tally comment (and any month a failed run missed), days 1-10 at 10:00: a month
+    # waits (exit 0) until an ok `outreach mail` sync, an ok `discover` and a later ok article fetch
+    # without failed items all started after it ended (VOL-58 M9, V5); on day 10 it posts anyway
+    # with an `Incomplete:` line.
+    "outreach-tally": ("press-db", [at([10], 0, day=list(range(1, 11)))], job(
+        Step(["outreach", "tally"], 10, kind="press-db"),
     )),
 }
 

@@ -55,18 +55,29 @@ scheduler would run its `contracts:complete-import`).
   `report_issue` sends exactly one event. Not covered: a nondeterminism error raised by the SDK
   outside workflow code (it fails the workflow, visible only in the Temporal UI).
 - Command kind `press-db` (`Step.kind`, `activities._argv`): `python -m press_db.cli <args>`, the
-  journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its only job is
-  `press-db-weekly` in group `press-db`, which has no `console.php` counterpart (never ran in the
+  journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its jobs, all in group
+  `press-db`: `press-db-weekly` (Monday 13:00; its last step `outreach plan --pitches`) and the
+  journalist outreach jobs of VOL-58: `outreach-mail` (09:00, 13:00, 17:00: one step `outreach
+  mail`, which runs sync and then send in one process on one worker and sends nothing after a
+  failed sync (VOL-58 review M10); not interruptible, because send is claim-based),
+  `outreach-reviews` (08:30 on days 1–10; `at(day=[...])` takes a list of days)
+  and `outreach-tally` (10:00 on days 1–10; the command waits, exit 0, until a sync and an article
+  fetch ran after the month ended: VOL-58 review M9). The outreach commands exit 0 as a no-op until the
+  worker's outreach secrets are set. The group has no `console.php` counterpart (never ran in the
   web scheduler), so `test_console_groups.py` compares artisan steps only and the group is not in
-  `TEMPORAL_SCHEDULE_GROUPS`. Apply it with `--apply --group press-db`.
+  `TEMPORAL_SCHEDULE_GROUPS`. **The cut-over procedure below does not apply to it:** deploy the
+  worker role, then `--apply --group press-db` (both need the user's approval); no web change.
+  Rollback: pause or delete its schedules with the `temporal` CLI. See `../press-db/AGENTS.md`,
+  "Release procedure for the press-db group".
 - `schedules.py`: creates or updates the Temporal Schedules; prints the plan without `--apply`.
   `JOBS` is the table of every phase 2 job (Helsinki times, steps, group); `--group
-  collectors|maintenance|spot|morning|s-forecast` or `--only <id>` selects schedules for the
+  collectors|maintenance|spot|morning|s-forecast|press-db` or `--only <id>` selects schedules for the
   read-only plan; `--apply` takes whole groups only (`--group`), because `console.php` skips whole
   groups. Overlap
   policy SKIP replaces `withoutOverlapping`; one schedule start replaces `onOneServer`. Applying a
-  production schedule is a production change and needs user approval. A group's Schedules and its
-  `laravel/routes/console.php` entries must never both run: list the group in
+  production schedule is a production change and needs user approval. For a group that also has
+  `laravel/routes/console.php` entries (collectors, maintenance, spot, morning), its Schedules and
+  those entries must never both run: list the group in
   `TEMPORAL_SCHEDULE_GROUPS` of the web role, deploy the web role, confirm with `schedule:list` in
   the new container that the group is absent, and only then `--apply --group` it. Remove the group
   only after its Schedules are paused and their running workflows ended. `--apply` creates or

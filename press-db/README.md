@@ -66,19 +66,31 @@ uv run press-db --settings config/test/settings.yaml run-all
 - **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`). Schedule
   `press-db-weekly` (group `press-db`, `orchestration/src/voltikka_orchestration/schedules.py`)
   runs `discover`, `enrich`, `freshness` and `contacts` every Monday at 13:00 Helsinki (freshness
-  before contacts, so pattern emails follow a changed primary outlet). A failed step sends one
-  Sentry Issue; the later steps still run.
+  before contacts, so pattern emails follow a changed primary outlet), then `outreach plan
+  --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
+  same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
+  17:00; no send after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
+  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync, an article discovery
+  and a clean article fetch ran after it ended, and on day 10 posts anyway, marked incomplete). Mail goes out only after Seppo's `approved` label. `press-db` is a
+  Temporal-only schedule group, not a `TEMPORAL_SCHEDULE_GROUPS` group of the web role: releasing
+  it means deploying the worker role and applying the group (AGENTS.md, "Release procedure").
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
   includes it.
 - **Keys:** `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY` (worker role, GCP Secret
-  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo.
+  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo. Outreach: the variables of
+  "Outreach setup" below (worker role); names and secrets in AGENTS.md, "Outreach mailbox".
 - **Run a command there** (report, export, delete, suppress):
 
   ```bash
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli report'
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli delete-journalist 123 --reason "erasure request"'
+  kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli erasure-cleanup'
   ```
+
+  If `delete-journalist` is refused (exit 2) because an outreach run is in progress, run it again
+  when the run has finished. Run `erasure-cleanup` once more after the next `outreach-mail` tick,
+  and again until it exits 0 (see "Delete a person").
 
   A write (delete, suppress, merge) is a production data change. A deletion does not reach
   existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
@@ -151,7 +163,10 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
   Readers' letters and guest columns (`non_journalist_sections`) create no journalist.
 - **Journalists.** Same name at the same outlet is one person. Same name at another outlet of the
   same owner group (syndication) is the same person. Same name at an unrelated outlet becomes a
-  separate `possible_move` row with a review entry; nothing merges automatically.
+  separate `possible_move` row with a review entry; nothing merges automatically. `reclassify`
+  removes journalists left without articles or with a name that no longer passes the name rules,
+  except one with an outreach conversation: that row stays with status `orphan` or `invalid_name`
+  and gets no message, so its id is never given to a new journalist.
 - **Duplicates.** URLs are normalised (https, no www/m/amp, no query string or fragment, no AMP
   suffix) and the page's canonical URL is followed. Syndicated copies (titles ≥ 90 % similar,
   dates ≤ 1 day apart, same byline) keep their own URL and outlet and point to one canonical
@@ -228,7 +243,209 @@ uv run press-db delete-journalist 123 --reason "erasure request 2026-12-05"
 This removes the journalist, their contacts, author links and review flags. Their articles stay,
 anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored bylines). Their email
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
-future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
+future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request:
+it neither suppresses the addresses nor sweeps them from Gmail (the conversations' own tasks and
+Gmail threads still go).
+
+**The erasure refuses while outreach runs (VOL-58 D22).** If any outreach run (plan, mail, sync,
+send, tally) is in progress, or the person has a send Gmail never confirmed (`sending` or
+`uncertain`), `delete-journalist` changes nothing, says what blocks it (with the send's
+Message-ID) and exits 2. For a run: wait for it to finish (or pause the press-db schedules
+`press-db-weekly`, `outreach-mail`, `outreach-reviews` and `outreach-tally`, as in AGENTS.md,
+"Release procedure for the press-db group") and run the command again. A run that crashed stays
+"running" in `runs`. Before any `--force`, pause the same schedules, check that no outreach process
+is running, then add `--force`; keep the schedules paused until the command exits.
+
+Known limits (D22/D24/D25):
+
+- `--force` skips both checks (D24). Before it, find each unconfirmed send the refusal names in
+  Gmail Sent by its Message-ID and trash it by hand: after the erasure nothing points at it.
+- A shared desk address (one another journalist still has) is not swept (D24): the clean-up does
+  not trash its threads, `outreach sync` does not trash later mail from it, and an unconfirmed send
+  to it stays in Gmail Sent. Find the erased person's messages there and trash them by hand.
+- Mail from an erased address that Gmail puts in Spam after the erasure is not trashed; Gmail
+  deletes spam after 30 days, and the erasure's sweep covers spam that was already there.
+- A Task Buddy task created after the client timed out is missed by the clean-up, and a later
+  run does not search for it again. The clean-up prints each marker whose search found nothing; after the next
+  tick, search Task Buddy for that marker and delete a task found there by hand.
+- Run one erasure or clean-up at a time.
+
+Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to
+the suppression list and their conversations are anonymised (no person, address, task, Gmail or
+Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally; an open
+conversation closes `deleted`, a send in doubt becomes `uncertain`). From that commit on no new
+send, task or reply handoff starts for the person, and `outreach sync` trashes each later message
+from the erased addresses (that message only, not its Gmail thread), also when an opt-out had
+suppressed the address first; a shared desk address is the exception (see the D24 limit above). The transaction also records what is left to do outside press.db
+(`erasure_leftovers`): the conversation tasks, their Gmail threads, and the person's addresses.
+The command then does that work: each task is renamed `Outreach: poistettu` and deleted, each
+Gmail thread goes to the trash (Gmail empties it after 30 days), and every thread from or to the
+person's addresses, spam included, goes there too (an address another journalist also has, such
+as a desk address, is left out). It prints what failed and exits 1 while anything is left. Then
+run
+
+```bash
+uv run press-db erasure-cleanup
+```
+
+once more after the next `outreach-mail` tick (it catches mail that arrived or was sent
+meanwhile), and again until it exits 0. Where outreach is not configured, the press.db part is
+done and the rest waits for `erasure-cleanup` on the production worker.
+
+## Journalist outreach (VOL-58)
+
+Plan and cross-slice contracts: Task Buddy `tasks/VOL-58/`. One Task Buddy task per conversation
+(Space `voltikka`, label `outreach`) carries a dossier (with `Last outbound angle:`, the angle of
+the newest message we sent the journalist, which the agent must not repeat); the agent `press-outreach` drafts the email
+and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
+
+```bash
+uv run press-db outreach plan --reviews   # notice of last month's market review
+uv run press-db outreach plan --pitches   # this ISO week's pitches
+uv run press-db outreach mail             # sync, then send (the schedule's command; no send after a failed sync)
+uv run press-db outreach sync             # read replies, opt-outs, bounces; follow-ups and closing
+uv run press-db outreach send             # mail the approved drafts from the outreach mailbox
+uv run press-db outreach tally            # monthly tally comment on the task "Outreach tally"
+```
+
+- `--reviews` runs on Helsinki days 1–10 only, and only once
+  `<site_url>/markkinakatsaus/<last month>` answers 200 itself (no redirect). It selects up to 25
+  eligible journalists by `topic_score_90d`. Batch `review:YYYY-MM`.
+- `--pitches` selects up to 8 journalists with a relevant article published from 7 Helsinki days
+  before today through today (eight Helsinki dates; nothing dated later), newest article first.
+  Batch `pitch:YYYY-Www`.
+- A batch is selected once: later runs only finish its tasks (a declined task still counts).
+  Every run first settles the earlier batches of its kind that a failed run left without tasks:
+  a task that was created after all is linked, any other row closes `expired`. At
+  most one journalist per outlet, and none at an outlet that already had a first message this
+  ISO week. The first-message rules (verified address, not suppressed or bounced, active, no open
+  conversation, 30 days since the last first message for an engaged journalist and 90 days
+  otherwise, no review notice after 2 unanswered first messages) are in
+  `outreach.first_message_block`.
+- `send` mails the newest `draft-N.md` of every task labelled `outreach` + `approved` and assigned
+  to `OUTREACH_OWNER`, with the text as it is at send time. Right before sending, the task is read
+  again: if `approved` is gone or the task is no longer Seppo's, or a journalist's message has
+  arrived meanwhile, nothing is sent and nothing is commented (the next run decides again). An approval is for the draft Seppo saw: if a newer draft
+  exists or the draft was edited after it was read, nothing is sent, `approved` is removed and one
+  comment says `Approval removed (draft-N): the draft changed after approval; approve again to
+  send.` Seppo adds `approved`; the worker
+  removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
+  the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
+  second follow-up (Seppo's own Gmail message after a first message counts as the follow-up), a
+  first message or follow-up without the exact opt-out line (`outreach.opt_out_line`, with the
+  full privacy URL), or a first-message rule that now
+  blocks (that also closes the conversation), or a follow-up or answer to an address that is
+  suppressed or bounced (that closes it too). Deferred, with one comment, and sent by a later run:
+  the daily cap (15 sends per Helsinki day, Seppo's own Gmail messages included) or the outlet's
+  first message of the ISO week, both counted on the date and week of the moment of the send. A journalist's message that is not answered yet makes the draft an
+  answer, also when the journalist wrote first. Follow-ups and answers go in the Gmail thread with
+  "Re: " and the subject of the message they reply to, read from Gmail (Gmail threads a message
+  only when the subject matches), not the draft's `Subject:` line. If that message was deleted
+  from Gmail, cannot be read from it or has a blank subject, an earlier one of the thread gives the
+  subject; if none can,
+  the send waits with a `Deferred (draft-N): the Gmail thread's subject could not be read` comment.
+  A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
+  next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
+  check Gmail). It comments either way, but moves the task only when nothing newer happened (the
+  sent draft is still the newest one, the label still on, no newer message, the conversation open); the run that finishes
+  a trail an earlier run left open checks the same. A run that stops
+  (Gmail or Task Buddy down, a send in doubt) exits non-zero. A task labelled `declined` closes
+  its conversation when nothing was exchanged yet; after a sent message or a journalist's message,
+  only the task goes done and the timing rules below close the conversation.
+- `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
+  last ok run, minus a 2-day overlap). Replies are matched by any Gmail thread of the conversation, delivery failures by the original Message-ID.
+  The answer goes to the Gmail thread of the journalist's newest message. Mail to a conversation
+  a merge closed goes to the one it was merged into. DMARC reports (the RFC 7489 subject, or a
+  `dmarc` sender with a zip, gzip or XML attachment) are left in Gmail and never read as replies.
+  An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
+  (quotes excluded, also the quoted history of an HTML-only reply from Gmail or Outlook)
+  suppresses the address and closes the conversation; a delivery failure (a report with
+  `Action: failed`) marks the address invalid and closes it; a delay or success report and an
+  out-of-office are recorded and change nothing. Any other
+  reply, or a new message from a journalist we wrote to, takes `approved` off and goes to the
+  agent with the reply's text in a comment (an `@name` in it notifies nobody). If a handoff that
+  stopped halfway is finished later and the reply is no longer in Gmail, the comment says so and
+  names the press.db message, and the task goes to Seppo instead. Seppo's own answers
+  in Gmail are recorded as sent; after an opt-out the conversation stays closed as an opt-out. Every Gmail list is read to its last page. The agent's `opt-out`
+  label is applied again by the next run when Task Buddy failed halfway.
+  Seven days after a first message without a reply the task gets one `Follow-up request` comment
+  and goes to the agent; a run that stops halfway is finished by the next one, without a second
+  comment, and without taking the task back when the agent already wrote a newer draft. Conversations close 21 days after a silent first message (or 14 days after a
+  follow-up), and 14 days after the last message of a replied one (also one the journalist started); a later
+  reply reopens them.
+  A conversation whose first draft was not approved within 14 days of opening closes as
+  `expired` (an approved draft waiting on a send limit stays).
+  Mail from unknown senders stays in Gmail unrecorded.
+- `tally` posts one comment per complete Helsinki month (from the month of the first conversation
+  through last month) on the standing task "Outreach tally" (label `outreach-tally`, assigned to
+  `OUTREACH_OWNER`, created once): first messages, follow-ups, replies, opt-outs, bounces, and
+  stories. A story is an article published that month by a journalist who got a first message in
+  the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
+  copies count once. A month is posted only after an ok sync and an ok article discovery that
+  started after the month ended, and an ok article fetch without failed articles after that
+  discovery (until then it waits, exit 0). On day 10 of the next month it is posted anyway, with
+  an `Incomplete: <reason>` line. Every comment says its counts are what press-db found when it
+  was posted; later finds are not added. A month is posted once; a month
+  missed while Task Buddy was down is posted by the next run.
+- "Engaged" and the tally trust only what the text shows: `articles.voltikka_alias_match` (the
+  `own_brand` alias in the text the model saw) or `articles.links_voltikka` (an `<a href>` to
+  voltikka.fi or a subdomain in the article's content root; NULL when only the page head was
+  read). The model's `mentions_voltikka` flag alone does not count.
+- Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
+  `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and
+  `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.
+- Task Buddy down: the run stops, the job ends `failed` (one Sentry Issue in production) and the
+  next run continues where it stopped.
+- `merge-journalists` moves the dropped person's conversations to the kept one; a batch both were
+  in keeps both rows, the moved one as `<batch_key>#merged-t<its conversation id>` (task texts and
+  edition links keep the original batch key). Each conversation keeps the task
+  marker stored when it was opened, so its task is still found. When both had an open
+  conversation, the newer stays open and the older closes `merged` (it records which one it was
+  merged into, and mail in its Gmail thread goes there); the next sync comments on its task which
+  task it was merged into and sets it done.
+- A draft is a task document `draft-N.md` at the task's root (N = 1, 2, …, no leading zeros); copies
+  in subfolders and names like `draft-02.md` are ignored.
+
+### Outreach setup (U1, Seppo with the lead)
+
+The press-db schedules run once the worker role is deployed and the group is applied (step 5),
+and skip quietly while any variable is empty. Steps 1–4 were done on 2026-12-06 (AGENTS.md,
+"Outreach mailbox"); they are kept here for a rebuild. To turn outreach on:
+
+1. **Mailbox:** a Google Workspace user on `voltikka.fi` for outreach (for example
+   `seppo.puusa@voltikka.fi`). DKIM on in the Workspace admin and its DNS TXT record published;
+   a DMARC record `p=none` with reports to the mailbox. Check: a test mail's "Show original" says
+   SPF, DKIM and DMARC PASS.
+2. **Gmail OAuth:** an internal OAuth client (Google Cloud, consent screen "Internal") and a
+   refresh token for that one user with scope `https://www.googleapis.com/auth/gmail.modify`.
+3. **Task Buddy:** the runner `voltikka-outreach-worker` (Space `voltikka` only, read+write, not
+   admin) and its token; the agent `press-outreach` and its skill exist.
+4. **GCP secrets** (project `breezily-infra`, readable by `vps-deploy`), created with Seppo's own
+   login:
+
+   | Variable | Source |
+   |---|---|
+   | `OUTREACH_GMAIL_CLIENT_ID` | secret `voltikka-outreach-gmail-client-id` |
+   | `OUTREACH_GMAIL_CLIENT_SECRET` | secret `voltikka-outreach-gmail-client-secret` |
+   | `OUTREACH_GMAIL_REFRESH_TOKEN` | secret `voltikka-outreach-gmail-refresh-token` |
+   | `TASKBUDDY_TOKEN` | secret `voltikka-taskbuddy-token` (runner `voltikka-outreach-worker`) |
+   | `OUTREACH_SENDER` | plain env in `config/deploy.yml` (the mailbox address) |
+   | `OUTREACH_OWNER` | plain env in `config/deploy.yml` (`seppo-puusa`) |
+   | `TASKBUDDY_URL` | plain env in `config/deploy.yml` (`https://tasks.breezily.net`) |
+
+   `.kamal/secrets` fetches the four secrets with all the others, so a missing one stops the deploy.
+5. **Deploy the worker role** (a production deploy: the user's approval), then apply the schedules
+   (a production schedule change: the user's approval), also again after a release that changes
+   one: `python -m voltikka_orchestration.schedules --apply --group press-db`. The web role needs
+   nothing: `press-db` is not a `TEMPORAL_SCHEDULE_GROUPS` group. Rollback: pause or delete the
+   group's schedules with the `temporal` CLI (AGENTS.md, "Release procedure").
+
+**Check it is configured:** `kamal app exec --roles worker --reuse
+'/opt/orchestration/.venv/bin/python -m press_db.cli outreach sync'` prints `outreach sync:
+skipped (not configured: <names>)` while any variable is empty. Once all are set it reads the
+mailbox and prints a job line: `outreach_sync: ok …` means the Gmail token works. Before the first
+conversation it changes nothing (mail from unknown senders is left alone). The first `outreach
+plan` run shows that the Task Buddy token works.
 
 ## Tests
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -23,6 +23,7 @@ META_AUTHOR = [
     ("property", "article:author"), ("property", "og:article:author"), ("name", "author"),
     ("name", "byl"), ("name", "parsely-author"), ("name", "sailthru.author"), ("name", "dc.creator"),
 ]
+OWN_DOMAIN = "voltikka.fi"
 GENERIC_BYLINE = [
     '[itemprop="author"] [itemprop="name"]', '[rel="author"]', ".byline", '[class*="byline"]',
     '[class*="author-name"]', '[class*="authorName"]', '[class*="author__name"]',
@@ -43,6 +44,9 @@ class Extracted:
     author_urls: dict[str, str] = field(default_factory=dict)   # person name -> author page URL
     alt_titles: list[str] = field(default_factory=list)          # og:title and <title>, for content typing
     text: str = ""                       # body text, kept in memory only
+    # An <a href> in the content root points to voltikka.fi or a subdomain. Meaningful only when
+    # the body text was used (pipeline stores NULL for a head-only enrichment).
+    links_voltikka: bool = False
 
 
 def extract(html: str, page_url: str, agency_names: list[str], byline_selector: str | None = None,
@@ -127,14 +131,34 @@ def extract(html: str, page_url: str, agency_names: list[str], byline_selector: 
     if sources:
         out.author_source = person_source or sources[0]
     out.byline_raw = " / ".join(dict.fromkeys(r for r in raws if r)) or None
-    out.text = body_text(soup, max_text)
+    root = content_root(soup)
+    out.text = _root_text(root, max_text)
+    out.links_voltikka = links_to(root, page_url, OWN_DOMAIN)
     return out
 
 
-def body_text(soup: BeautifulSoup, max_chars: int) -> str:
+def content_root(soup: BeautifulSoup):
+    """The element the body text comes from (page chrome removed): <article>, else <main>, else <body>."""
     for tag in soup(["script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg"]):
         tag.decompose()
-    root = soup.find("article") or soup.find("main") or soup.body or soup
+    return soup.find("article") or soup.find("main") or soup.body or soup
+
+
+def links_to(root, page_url: str, domain: str) -> bool:
+    """True when an http(s) <a href> under root, resolved against the page URL, has the host domain
+    or a subdomain of it. The host is parsed: "voltikka.fi.evil.com" is not voltikka.fi."""
+    for a in root.find_all("a", href=True):
+        try:
+            parts = urlsplit(urljoin(page_url, a["href"].strip()))
+            host = (parts.hostname or "").rstrip(".")
+        except ValueError:
+            continue
+        if parts.scheme in ("http", "https") and (host == domain or host.endswith("." + domain)):
+            return True
+    return False
+
+
+def _root_text(root, max_chars: int) -> str:
     paragraphs = [p.get_text(" ", strip=True) for p in root.find_all(["h1", "h2", "p", "li"])]
     text = "\n".join(p for p in paragraphs if len(p) > 2)
     if len(text) < 200:
