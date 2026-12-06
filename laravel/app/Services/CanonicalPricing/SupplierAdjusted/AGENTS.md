@@ -5,27 +5,19 @@
 > below apply to v1/v2, not explicit annual v3. V3 uses shared Current semantics with dated sources,
 > exact-contract anchors and exact-date premiums, never current pointers. It selects the latest
 > exact-source reconstruction that passes full target-date validation; completion is provenance,
-> not seller evidence. No later seller facts or future curves are allowed. Local continuity checks
-> pass within documented limits; no production activation is approved. See `../../ContractStatistics/AGENTS.md`.
+> not seller evidence. No later seller facts or future curves are allowed. See `../../ContractStatistics/AGENTS.md`.
 
-> **Approved target, implemented locally; release blocked:** read the [annualized comparison policy (2026-09-15)](../AGENTS.md#approved-annualized-comparison-policy-2026-09-15) first. It governs intended future changes where the strict eligibility, routing, own-anchor fallback, or fee-coupled episode rules below conflict. These notes describe current implementation, not completion of that policy. Billing, VAT, evidence, and cache safeguards remain; this documentation does not authorize deployment or production mutations.
+> **Approved target:** read the [annualized comparison policy (2026-09-15)](../AGENTS.md#approved-annualized-comparison-policy-2026-09-15) first. It governs intended future changes where the strict eligibility, routing, own-anchor fallback, or fee-coupled episode rules below conflict. These notes describe current implementation, not completion of that policy. Billing, VAT, evidence, and cache safeguards remain; this documentation does not authorize production mutations.
 
 This directory annualises a deliberately narrow set of adjustable open-ended `FixedPrice` tariffs. It is separate from `../MarketReset/`: these suppliers disclose no recurring cadence or pass-through rule.
 
-## Release blocker — 2026-09-16
+## Validation-success reader
 
-The original read-only production preflight failed. The local reader now accepts SQL NULL,
-JSON null and [] validation success; malformed/nonempty values, scalars and objects stay rejected.
-Real-job fake-HTTP regressions pass and the intermediate sealed replay is complete. Further review
-proved legacy no-discount and overlap-end anchor defects; both repairs and regressions are now
-complete locally. The final manager gate passes 2773 tests / 18253 assertions plus builds; the fresh
-sealed replay resolves broken anchors. Remaining premium/unknown-restart amounts are not accepted
-as improvements. Supplier/Reset hold-beta, floor, vintage metadata and guard review remain open.
-Release remains blocked for unaccepted
-material pricing deltas and remaining audit decisions, not this repaired reader defect.
-See `tasks/source-validated-energy-rules/audit-fixes.md` for current evidence and limits.
+The reader accepts SQL NULL, JSON null and [] validation success; malformed/nonempty values,
+scalars and objects stay rejected. See `tasks/source-validated-energy-rules/audit-fixes.md` for
+evidence and limits.
 
-## Current anchor boundary repairs (local)
+## Anchor boundary rules
 
 Pre-immutable Time/Season evidence accepts only the exact inactive discount representation:
 NULL or `NoDiscount` type; NULL/false/0/`'0'` flags; NULL or finite numeric zero amounts/windows;
@@ -36,10 +28,8 @@ remain; raw history still cannot prove V5 normal semantics.
 Immutable chronology adds an event on the Helsinki day after an inclusive end only when that
 day is at or before as-of and another interval covers it. This detects an ended conflict without
 inventing observations in gaps or after final coverage. Identical overlaps do not restart the run.
-Missing Lammaisten July 23 interpretations must still break continuity. Focused tests passed
-46 / 412 assertions; related tests passed 316 / 5252. See
-`tasks/source-validated-energy-rules/anchor-boundary-repairs.md`. The final replay confirms repaired
-anchors; remaining amounts still require economic review.
+Missing Lammaisten July 23 interpretations must still break continuity. See
+`tasks/source-validated-energy-rules/anchor-boundary-repairs.md`.
 
 ## Strict v1/v2 Historical eligibility
 

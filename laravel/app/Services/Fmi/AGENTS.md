@@ -89,7 +89,7 @@ the value describes, like `spot_prices_hour`.
   unchanged forecast inserts nothing; a fetch in a later hour always gives a new row, because the
   first hour moves.
 - A configured point without values fails the product (exit 1); the other points are stored.
-- ECMWF at every point (local change 2026-11-02, not deployed): the S model is trained on
+- ECMWF at every point: the S model is trained on
   historical ECMWF IFS forecasts (Open-Meteo Previous Runs API), because FMI keeps no forecast
   archive. FMI's ECMWF copy gives the same model family live and free, so it is the candidate
   production weather source; the edited forecast is collected beside it for a comparison (user

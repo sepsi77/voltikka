@@ -8,13 +8,9 @@ the deterministic deceptive-pricing label. It is gated behind `config('canonical
 
 ## Approved annualized comparison policy (2026-09-15)
 
-**Status: implemented locally, not deployed; release remains blocked.** The original
-2026-09-15 proposal below records the approved target, not production acceptance.
 This section governs intended future changes where older estimator or ranking rules conflict,
 including the narrower routing and fallback rules in `SupplierAdjusted/` and `MarketReset/`.
-The implementation and historical notes below remain a record of current or earlier behavior;
-they are not proof that this policy is deployed. This approval does not authorize production
-mutations. Existing billing, data, VAT, cache, and historical-evidence safety rules remain in force.
+This approval does not authorize production mutations. Existing billing, data, VAT, cache, and historical-evidence safety rules remain in force.
 Review decisions and dated source examples: `tasks/annualized-pricing-policy/decisions.md`
 (repository-root path).
 
@@ -96,10 +92,9 @@ not imply energy repricing. Compare full tariff rates, not only a representative
 gaps remain explicitly uncertain; never fabricate a known repricing event. Do not reuse raw
 price-history display values as canonical current rates.
 
-Prior implementation gap, now resolved locally: history had a separate predecessor CTE, while
-supplier episodes read only current IDs and included fees. Both now use the model's shared
+History and supplier episodes both use the model's shared
 `ElectricityContract::getReplacementLineageIdsByContractIds()` batch API; premium identities use
-`getLineageIdentitiesByContractIds()`. See [current local status](#current-local-status).
+`getLineageIdentitiesByContractIds()`. See [source-backed financial and public behavior](#source-backed-financial-and-public-behavior).
 
 ### 6. Accepted projection approximations
 
@@ -110,9 +105,8 @@ not actual known seller schedules. This policy makes no promise of model accurac
 
 ### Future implementation regression checklist
 
-This is the full-policy regression checklist. Completed LOCAL PHP acceptance and remaining release
-checks are separated in [current local status](#current-local-status).
-Redundant-phase and fully disclosed fee-only-promotion equivalence are now implemented locally for ordinary unchanged-energy supplier tariffs. Source-proved energy promotions and known future spans are now integrated locally; the fresh combined manager LOCAL PHP gate passed.
+This is the full-policy regression checklist.
+Redundant-phase and fully disclosed fee-only-promotion equivalence are implemented for ordinary unchanged-energy supplier tariffs. Source-proved energy promotions and known future spans are integrated.
 
 - Same energy terms give the same projection with redundant phases or a fee-only promotion.
 - Six-month costs use the same annualized horizon with or without continuation, for Hybrid and
@@ -137,59 +131,34 @@ Historical. Neither current-pointer loader is used by historical computation. Th
 `CurrentSourcePromotionEvidence::campaignRatesFromPayload` extraction is now shared with the dated
 evidence resolver; current source validation is unchanged. V3 passes only the exact selected source
 payload. V5/known-rule evidence fails closed until full dated validation exists; parsing remains
-disabled. This is not full V5 parity or release approval. See `../ContractStatistics/AGENTS.md` for
+disabled. This is not full V5 parity. See `../ContractStatistics/AGENTS.md` for
 exact-date donor, conservative lineage, dedicated evidence and audit limits. V3 selects the latest
 exact-source reconstruction that passes full stored-profile validation at the target date, not the
-latest timely or first later interpretation. Local validation covers 242 dates at all three
-consumptions; July's processing seam is repaired, with 11 documented real reference/membership
-transitions retained. Same-input fixtures and endpoint dominance are not full-store amount parity
-or proof of forecast improvement. Production explicitly activated v3 on 2026-09-22 after the
-approved 242-date apply through September 20. Code defaults are unchanged. Separately approved
-catch-up is complete through September 22: 222,132 annual rows, 7,335 aggregates and 244 evidence
-dates (February 12 absent). The original 242-date history is unchanged. The manually invoked standard
-current producer is verified, not scheduler execution. All retained v1/v2 annual financial/aggregate
-rows, earlier v3 rows and earlier snapshots retain exact full-column hashes. Today's snapshots and
-unit statistics were deliberately replaced; old current-day provenance snapshot IDs are not preserved.
-Public HTTP/CSV checks pass through September 22, not browser interaction. No automatic rebuild is added.
-See `../../../../tasks/annual-statistics-history-continuity/production-rollout.md` for the manager's
-final checkpoint, backup and scoped preservation proof, and public HTTP/CSV checks.
+latest timely or first later interpretation. Same-input fixtures and endpoint dominance are not full-store amount
+parity or proof of forecast improvement. Production explicitly selects v3; code defaults are
+unchanged. No automatic rebuild is added. See
+`../../../../tasks/annual-statistics-history-continuity/production-rollout.md` for the rollout's
+backup and scoped preservation proof.
 
-History parity (2026-10-16, local, not deployed): v3 anchors now use the current episode resolver's
+History parity: v3 anchors now use the current episode resolver's
 event model with dated inputs, and v3 target validation accepts year proofs that come from the
 observed target date (cited recurring window, same-year range, in-observation analysis date, relative
 months). History trusts a replacement link only from its `replaced_by_linked_on` date (user decision
-2026-10-16). On the 22 current-writer dates 2026-09-22..2026-10-15 only 2026-10-02 differs (late EEX
-import, one stale interpretation). See
+2026-10-16). See
 `../ContractStatistics/AGENTS.md` ("V3 history parity") and `tasks/annual-v3-history-parity/`.
 
-Historical-policy statements below apply to v1/v2, not explicit annual v3. Dated release records
-remain records of those releases. V3 still lacks dated V5 validation and older absent donor
+Historical-policy statements below apply to v1/v2, not explicit annual v3. V3 still lacks dated V5 validation and older absent donor
 carry-forward. Source-backed temporal and short-duration proof limits stay
-explicit; see the statistics context for losses, bounded preview resources and release approvals.
+explicit; see the statistics context for losses, bounded preview resources and production apply rules.
 
-## Current local status
+## Source-backed financial and public behavior
 
-**Default-V4 technically ready for user deployment approval (2026-09-16):** runtime repairs, independent review and the fresh
-strict-transport replay are complete. All 27 numeric changes are accepted as policy-conformant,
-not empirically better forecasts. The fresh candidate has 366 listed outcomes; the additional
-Kerava exclusion rejects ambiguous same-phase fixed energy plus Spot margin. Final network-denied
-PHP gate passes (2812 tests / 21214 assertions), as do smoke/UI checks. The manager accepts bounded
-technical readiness. Final Pint, context/mirror and snapshot/loaded-source-hash checks all passed;
-user deployment approval remains required.
-No runtime blockers remain; no full HTTP/live-cache/ranking replay is claimed. See
-`tasks/source-validated-energy-rules/release-readiness.md` for current evidence and limits.
-Original failed reports remain dated historical evidence; no deployment or V5 activation is approved.
-
-The approved rules above are unchanged. The source-backed financial and public behavior is **implemented and accepted locally**, not deployed. Manager acceptance is complete for the bounded local slices, including unchanged-energy
-fees, reset premiums and mandatory base-effect Hybrid projections. The final Hybrid correction
+The approved rules above are implemented by the following behavior. The final Hybrid correction
 supports active FixedTerm resets, not locked prices; supplier Hybrid remains OpenEnded-only.
-The earlier 2773-test gate remains historical evidence, not verification of the final tree.
-Current estimator guards, floor disclosure and serialization repairs are complete. Full synthetic
-video/template review and final UI checks pass within their explicit limits; real-feed, physical
-phone and social-compression checks are not claimed. This is not production acceptance. Current evidence is in
-`tasks/source-validated-energy-rules/final-verification.md`; parent and earlier bounded records remain
-in `tasks/annualized-pricing-implementation/final-verification.md`. Detailed progress:
-`tasks/annualized-pricing-implementation/` (repository-root path).
+No full HTTP/live-cache/ranking replay, real-feed, physical phone or social-compression check is
+claimed. Evidence and limits: `tasks/source-validated-energy-rules/final-verification.md` and
+`release-readiness.md`; earlier records in
+`tasks/annualized-pricing-implementation/final-verification.md` (repository-root paths).
 
 - Six-month comparisons annualize the actual term, regardless of continuation or Hybrid. The
   incomplete-promotion guard uses exact source proof, including explicit Spot-margin campaigns
@@ -282,11 +251,9 @@ in `tasks/annualized-pricing-implementation/final-verification.md`. Detailed pro
   premium anchor or measured offer benefit. See `tasks/source-validated-energy-rules/service-integration.md`
   and `source-language-completion.md` in that task folder. Oomi, Voima, Iin, Tyyni and Hehku
   remain Unknown for material source limits; this is not support for every seller sentence.
-  Financial/public integration, including `energy_price_guaranteed`, is complete locally; the new
-  combined manager LOCAL PHP acceptance gate passed historically. The September 16 production-data
-  gate FAILED; repair/replay/performance review and Remotion visual checks remain open. Defaults stay V4/v19/v17/parser-v1.
-  Producer activation requires a separately approved five-key current-profile switch and
-  reinterpretation; Historical stays pinned. See that task's `current-integration-plan.md` and
+  Financial/public integration includes `energy_price_guaranteed`. Defaults stay V4/v19/v17/parser-v1.
+  Producer activation is a five-key current-profile switch plus reinterpretation (a production
+  config change); Historical stays pinned. See that task's `current-integration-plan.md` and
   `release-plan.md` for tests, fresh production review prerequisites and compatible rollback limits.
 
 ## Why this exists

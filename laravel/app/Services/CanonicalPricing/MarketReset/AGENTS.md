@@ -5,10 +5,9 @@
 > below apply to v1/v2, not explicit annual v3. V3 uses shared Current semantics on dated sources
 > and exact-date premiums, never current pointers. It selects the latest exact-source reconstruction
 > that passes full target-date validation; completion is provenance, not seller evidence. No later
-> seller facts or future curves are allowed. Local continuity checks pass within documented limits;
-> no production activation is approved. See `../../ContractStatistics/AGENTS.md`.
+> seller facts or future curves are allowed. See `../../ContractStatistics/AGENTS.md`.
 
-> **Approved target, implemented locally; release blocked:** read the [annualized comparison policy (2026-09-15)](../AGENTS.md#approved-annualized-comparison-policy-2026-09-15) first. It governs intended future changes where older routing, own-reference fallback, or calibration constraints below conflict. The implementation and dated rollout notes below do not establish deployment of the new policy. Known-period, VAT, dated-evidence, billing, and cache safeguards remain; no production mutation is authorized by this documentation.
+> **Approved target:** read the [annualized comparison policy (2026-09-15)](../AGENTS.md#approved-annualized-comparison-policy-2026-09-15) first. It governs intended future changes where older routing, own-reference fallback, or calibration constraints below conflict. Known-period, VAT, dated-evidence, billing, and cache safeguards remain; no production mutation is authorized by this documentation.
 
 Explicit annual AsOf v3 now uses the shared Current estimator policy with an explicit historical
 date and supplied reset premiums from exact-date v3 evidence. Its adapter uses dated historical
@@ -406,12 +405,9 @@ caller-specific state.
 
 ## Flag and rollout
 
-> **STATUS: LIVE.** `RESET_FORWARD_SHIFT_ENABLED=true` was set in production on **2026-07-25** and the
-> page cache was cleared. These estimates are what visitors see and what rankings use. The config
-> *default* below is still false, which only means a fresh environment starts disabled — do not read
-> it as "not yet rolled out". Production effect at 5000 kWh: 38 reset lineages, 36 shifted, 2 fell
-> back to hold flat, mean **+153 €/yr**, max **+255 €/yr**, every delta positive (the expected sign in
-> July).
+> **Production has `RESET_FORWARD_SHIFT_ENABLED=true`** (`config/deploy.yml`). These estimates are
+> what visitors see and what rankings use. The config *default* below is still false, which only
+> means a fresh environment starts disabled — do not read it as "not rolled out".
 
 `RESET_FORWARD_SHIFT_ENABLED`, default **false**, in `config/canonical_pricing.php` under
 `reset_forward_shift`.

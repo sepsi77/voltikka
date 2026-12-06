@@ -1,6 +1,6 @@
 # Offline forecast direction sensitivity
 
-All work belongs to this folder. Do not change application files, config, databases, production, existing task artifacts or exports. No new fit, dependency, commit, push or trial starts here.
+All work belongs to this folder. Do not change application files, config, databases, production, existing task artifacts or exports. No new fit, dependency or trial starts here.
 
 - `spec.md` and `spec.sha256` are frozen before metrics. Do not edit them to match results. Prediction grid is 0.15/0.10/0.05; the actual outcome threshold stays 0.15. Lambda stays 0.30.
 - `analyze.py` reads published v3 expected changes from original replay JSON. V2 uses exported expected change. Learned/intercept signals subtract original unrounded price and current with Decimal. Older/secondary gap lacks an expected-change field and uses four-decimal published price minus current. Actual changes are rounded half away from zero to four decimals.
