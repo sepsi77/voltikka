@@ -56,6 +56,7 @@ Write scenes with normal CSS keyframes and `animation-delay`. Do not use `setTim
 | `spike/` | 3 s technical test (plate drift, fox entry, word stagger, ink draw-on) |
 | `youtube-brand-video/` | 15 s YouTube brand ads for rotation: Hintalappu, Oma lasku and Haku; see its `AGENTS.md` |
 | `monthly-market-review/` | Engine of the monthly market review videos and Shorts; sources and outputs per edition in `market-review/editions/<month>/`; see its `AGENTS.md` |
+| `vartti-kerrallaan/` | Test music video (VOL-60): Suno song and a dynamic ink-cartoon video drawn on canvas; see its `AGENTS.md` |
 
 ## Media files
 

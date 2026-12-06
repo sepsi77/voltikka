@@ -280,7 +280,7 @@ function starShape(ctx, cx, cy, r, t, seed, fill) {
 function drawSa(ctx, x, y, w, h, t, o = {}) {
     const { price = null, face = 'happy', bob = 0, squash = 0, armsUp = 0, crown = false, legs = true, arms = true, look = 0, sweat = false } = o;
     const color = o.color ?? (price != null ? priceColor(price) : C.mid);
-    const label = o.label ?? (price != null ? `${formatPrice(price)} snt` : null);
+    const label = o.label !== undefined ? o.label : (price != null ? `${formatPrice(price)} snt` : null); // null = no tag
     const sx = 1 + squash * 0.18, sy = 1 - squash * 0.18;
     ctx.save();
     ctx.translate(x, y - bob);
