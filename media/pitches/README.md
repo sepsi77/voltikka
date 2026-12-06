@@ -1,5 +1,7 @@
 # Pitches to journalists
 
+Agent-drafted outreach (press-db conversation tasks, VOL-58) follows the Task Buddy Space skill `press-outreach` (`tb skill press-outreach --space voltikka`). It carries the rules below in self-contained form; keep the two in step. This file stays the source for hand-written pitches.
+
 One file for each pitch: `YYYY-MM-DD-firstname-lastname-outlet.md`. The date is the planned send date.
 
 ## Format
