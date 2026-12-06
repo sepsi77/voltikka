@@ -201,8 +201,8 @@ can remain current after midnight. First observation and publication completion 
 than the as-of boundary; exact source/publication proof and no-lookahead checks remain required.
 Premium provenance records the actual last-observed date, bounded by as-of, not a fabricated today
 date. Malformed proven canonical peers are caught and excluded without losing valid alternatives;
-`CurrentSupplierPremiumIntegrationTest` covers this boundary. Current reset integration is also
-implemented locally; neither integration implies deployment or V5 producer activation.
+`CurrentSupplierPremiumIntegrationTest` covers this boundary. Current reset integration uses the
+same boundary; neither integration activates the V5 producer.
 
 The optional calculator `premium` argument follows `ComparisonPolicy`; Historical ignores it.
 The supplier request adds exact `energyRates`, an optional typed premium, and actual profile

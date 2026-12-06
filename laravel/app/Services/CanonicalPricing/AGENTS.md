@@ -229,7 +229,7 @@ claimed. Evidence and limits: `tasks/source-validated-energy-rules/final-verific
   Normal evidence is now connected to the current service and premium loader. Strict public
   transport supports nullable actual-only short-term facts, signed benefits and separate actual/
   normal certainty. Schema 19 safely regenerates calculated-cost caches for this integration.
-- Current financial service integration is implemented locally. All four service paths require
+- Current financial service integration is implemented. All four service paths require
   exact batched V5 source proof; required but failed proof excludes instead of downgrading to
   legacy fixed-price math. A hypothetical past bill start is not today's offer-publication cutoff.
   Factual periods use published source-rule rates on their own bounds, with no annual projection.
