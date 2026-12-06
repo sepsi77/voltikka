@@ -94,7 +94,7 @@ def test_the_draft_seppo_edited_is_sent_once_with_our_headers_and_ids_recorded(c
     [msg] = fake_gmail.sent()
     assert _text(msg) == edited
     assert msg["Subject"] == f"{SUBJECT} (muokattu)" and msg["To"] == email
-    assert msg["From"].addresses[0].display_name == "Seppo Puusa, Voltikka"
+    assert msg["From"].addresses[0].display_name == "Seppo Puusa | Voltikka"
     assert msg["From"].addresses[0].addr_spec == "outreach@voltikka.fi"
     assert re.fullmatch(rf"<outreach\.{tid}\.1\.[0-9a-f]{{16}}@voltikka\.fi>", msg["Message-ID"])
     assert msg["In-Reply-To"] is None and msg["References"] is None

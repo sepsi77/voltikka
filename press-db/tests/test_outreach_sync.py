@@ -236,6 +236,49 @@ def test_unknown_senders_and_journalists_without_a_thread_are_left_in_gmail(conn
     assert conn.execute("SELECT COUNT(*) FROM outreach_messages").fetchone()[0] == rows
 
 
+def _dmarc_report(to: str, at, subject: str | None = None) -> bytes:
+    """A Google DMARC aggregate report: the RFC 7489 subject and a zipped XML attachment."""
+    import io
+    import zipfile
+    from email.message import EmailMessage
+    from email.utils import format_datetime, make_msgid
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("google.com!voltikka.fi!1765065600!1765151999.xml",
+                   "<?xml version='1.0'?><feedback><policy_published><domain>voltikka.fi</domain>"
+                   "<p>none</p></policy_published></feedback>")
+    msg = EmailMessage()
+    msg["From"] = "noreply-dmarc-support@google.com"
+    msg["To"] = to
+    msg["Subject"] = subject or "Report domain: voltikka.fi Submitter: google.com Report-ID: 1234567890"
+    msg["Date"] = format_datetime(at)
+    msg["Message-ID"] = make_msgid(domain="google.com")
+    msg.set_content("This is an aggregate report from google.com. ei kiitos")
+    msg.add_attachment(buf.getvalue(), maintype="application", subtype="zip",
+                       filename="google.com!voltikka.fi!1765065600!1765151999.zip")
+    return msg.as_bytes()
+
+
+def test_dmarc_reports_are_never_journalist_mail(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """User decision 2026-12-06: DMARC aggregate reports come to the sender mailbox on purpose. They
+    are not matched to a conversation, not a reply or opt-out, and stay in Gmail untouched; even one
+    landing in the conversation's own Gmail thread, with an opt-out word in its text."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    own = fake_gmail.deliver(_dmarc_report(fake_gmail.mailbox, NOW + DAY), at=NOW + DAY)
+    inside = fake_gmail.deliver(_dmarc_report(fake_gmail.mailbox, NOW + DAY), gthread, at=NOW + DAY)
+    comments = len(_comments(fake_taskbuddy, key))
+
+    ledger = _sync(conn, outreach_settings, NOW + 2 * DAY)
+
+    assert ledger.counts["ignored: dmarc report"] == 2
+    assert _inbound(conn, tid) == []
+    assert _thread(conn, tid)["closed_at"] is None
+    assert len(_comments(fake_taskbuddy, key)) == comments
+    assert conn.execute("SELECT COUNT(*) FROM suppression_list").fetchone()[0] == 0
+    assert own in fake_gmail.messages and inside in fake_gmail.messages
+    assert "TRASH" not in fake_gmail.messages[own]["labelIds"] + fake_gmail.messages[inside]["labelIds"]
+
+
 def test_overlapping_windows_skip_known_gmail_ids(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
     fake_gmail.reply(gthread, email, "Kiitos, palaan asiaan.", at=NOW + DAY)

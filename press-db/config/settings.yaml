@@ -90,12 +90,12 @@ schedule:
   freshness: "0 8 1 * *"
 
 # Journalist outreach (VOL-58). Task Buddy tasks per conversation, sends from the outreach mailbox.
-# Secrets (worker only): OUTREACH_GMAIL_CLIENT_ID, OUTREACH_GMAIL_CLIENT_SECRET,
+# Env (worker only; AGENTS.md "Outreach mailbox"): OUTREACH_GMAIL_CLIENT_ID, OUTREACH_GMAIL_CLIENT_SECRET,
 # OUTREACH_GMAIL_REFRESH_TOKEN, OUTREACH_SENDER, TASKBUDDY_URL, TASKBUDDY_TOKEN, OUTREACH_OWNER.
 outreach:
   space: voltikka                 # Task Buddy Space of the conversation tasks
   agent: press-outreach           # drafting agent slug (assignee)
-  sender_name: "Seppo Puusa, Voltikka"
+  sender_name: "Seppo Puusa | Voltikka"
   site_url: https://voltikka.fi
   privacy_url: https://voltikka.fi/tietosuoja#toimittajat
   review: {max_journalists: 25, check_days: 10}     # first 10 days of a month

@@ -60,6 +60,11 @@ servers:
         TEMPORAL_NAMESPACE: voltikka-prod-vps.lw6f1
         # Own S model files on the storage volume, not in the production voltikka-forecast bucket.
         FORECAST_STORE_DIR: /app/storage/app/forecast-models
+        # Journalist outreach (VOL-58): the sending mailbox, the Task Buddy handle of the person who
+        # approves each message, and the Task Buddy API.
+        OUTREACH_SENDER: seppo.puusa@voltikka.fi
+        OUTREACH_OWNER: seppo-puusa
+        TASKBUDDY_URL: https://tasks.breezily.net
       secret:
         - TEMPORAL_API_KEY
         # press-db (VOL-51) runs in this role only. OPENROUTER_API_KEY comes from the shared env.
@@ -67,14 +72,10 @@ servers:
         - DATAFORSEO_PASSWORD
         - FIRECRAWL_API_KEY
         - BOUNCER_API_KEY
-        # Journalist outreach (VOL-58, press-db). Empty until the outreach setup: then every
-        # `outreach` command skips (.kamal/secrets, tolerant fetch). Never on the web role.
+        # Journalist outreach (VOL-58, press-db). Never on the web role.
         - OUTREACH_GMAIL_CLIENT_ID
         - OUTREACH_GMAIL_CLIENT_SECRET
         - OUTREACH_GMAIL_REFRESH_TOKEN
-        - OUTREACH_SENDER
-        - OUTREACH_OWNER
-        - TASKBUDDY_URL
         - TASKBUDDY_TOKEN
 
 ssh:

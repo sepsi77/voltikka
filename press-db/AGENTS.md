@@ -51,17 +51,8 @@ personal data that must not enter the site database, its local production snapsh
   `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
   (`temporal schedule delete --schedule-id <id>`), then deploy the earlier worker image if needed.
   `schedules.py` has no delete; an apply of the earlier code recreates the earlier schedules.
-- **Outreach secrets (worker role only, never web):** `OUTREACH_GMAIL_CLIENT_ID`,
-  `OUTREACH_GMAIL_CLIENT_SECRET`, `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`,
-  `OUTREACH_OWNER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` ← GCP secrets
-  `voltikka-outreach-gmail-client-id`, `-gmail-client-secret`, `-gmail-refresh-token`,
-  `voltikka-outreach-sender`, `voltikka-outreach-owner`, `voltikka-outreach-taskbuddy-url`,
-  `voltikka-taskbuddy-token`. **Agent decision D14:** `.kamal/secrets` reads them one by one with
-  `gcloud secrets versions access … || true`, apart from the main `kamal secrets fetch`, which
-  fails as a whole on a missing secret and would block every deploy until the user's setup (U1).
-  Kamal runs a `kamal secrets …` line in process without a shell, so it cannot be made tolerant.
-  A missing secret is an empty variable, and any empty one makes every `outreach` command skip
-  (D3). Setup steps: README "Outreach setup".
+- **Outreach secrets and env (worker role only, never web):** see "Outreach mailbox" below. Any
+  empty variable makes every `outreach` command skip (D3). Setup steps: README "Outreach setup".
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
   invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
   unchanged. Suppressed addresses are never sent to Bouncer. Domains with at least
@@ -80,6 +71,38 @@ personal data that must not enter the site database, its local production snapsh
   Bouncer charge is flushed to `api_calls` before the check is stored.
   Tests blank every paid key in the `settings` fixture: a test must never spend credits (it did
   once: 4 Bouncer credits, 2026-12-06).
+
+## Outreach mailbox (VOL-58, set up 2026-12-06)
+
+Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Task Buddy memory
+`memory/outreach-mailbox.md` in Space voltikka mirrors it). Names only, never values.
+
+- **Mailbox:** `seppo.puusa@voltikka.fi`, a Google Workspace user (not an admin), display name
+  "Seppo Puusa | Voltikka" (`outreach.sender_name` in `config/settings.yaml`).
+- **Secrets** (GCP project `breezily-infra`) → worker env, fetched with the others by
+  `kamal secrets fetch` in `.kamal/secrets`:
+  - `voltikka-outreach-gmail-client-id` → `OUTREACH_GMAIL_CLIENT_ID`
+  - `voltikka-outreach-gmail-client-secret` → `OUTREACH_GMAIL_CLIENT_SECRET`
+  - `voltikka-outreach-gmail-refresh-token` → `OUTREACH_GMAIL_REFRESH_TOKEN`
+  - `voltikka-taskbuddy-token` → `TASKBUDDY_TOKEN`: the token of the Task Buddy runner
+    `voltikka-outreach-worker` (kind vps, Space voltikka only, read+write, not admin; user
+    decision 2026-12-06)
+  - `voltikka-outreach-mailbox-password`: for signing in by hand only; not readable by
+    `vps-deploy` and not in any env.
+  Plain worker env in `config/deploy.yml`: `OUTREACH_SENDER` (the mailbox), `OUTREACH_OWNER`
+  (`seppo-puusa`, who approves) and `TASKBUDDY_URL` (`https://tasks.breezily.net`; RPC
+  `POST /api/ops/<op>` with a Bearer token).
+- **OAuth client** "outreach-worker": Desktop type, consent screen Internal, GCP project
+  `voltikka`, scope `gmail.modify`; token endpoint `https://oauth2.googleapis.com/token` with
+  `grant_type=refresh_token`. It exists only in the Cloud console (gcloud cannot create it). When
+  minting a new refresh token, set `authorization_prompt_message=""` so the prompt line does not
+  end up in the secret.
+- **Browser access for manual checks:** the T3 Code preview profile `Voltikka` (`preview_open` with
+  profileId "Voltikka"). It cannot open admin.google.com.
+- **DMARC** `p=none`, aggregate reports to this mailbox on purpose (agents may read them).
+  `outreach sync` skips them before any matching: never journalist mail, never a reply, opt-out or
+  bounce, left in Gmail (`outreach_sync._is_dmarc_report`).
+- **Mail authentication test 2026-12-06:** SPF, DKIM (`d=voltikka.fi`) and DMARC pass.
 
 ## Files
 

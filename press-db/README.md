@@ -78,8 +78,8 @@ uv run press-db --settings config/test/settings.yaml run-all
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
   includes it.
 - **Keys:** `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY` (worker role, GCP Secret
-  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo. Outreach: the seven variables of
-  "Outreach setup" below (worker role; empty until the setup).
+  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo. Outreach: the variables of
+  "Outreach setup" below (worker role); names and secrets in AGENTS.md, "Outreach mailbox".
 - **Run a command there** (report, export, delete, suppress):
 
   ```bash
@@ -349,7 +349,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 ### Outreach setup (U1, Seppo with the lead)
 
 The press-db schedules run once the worker role is deployed and the group is applied (step 5),
-and skip quietly until all seven variables are set. To turn outreach on:
+and skip quietly while any variable is empty. Steps 1–4 were done on 2026-12-06 (AGENTS.md,
+"Outreach mailbox"); they are kept here for a rebuild. To turn outreach on:
 
 1. **Mailbox:** a Google Workspace user on `voltikka.fi` for outreach (for example
    `seppo.puusa@voltikka.fi`). DKIM on in the Workspace admin and its DNS TXT record published;
@@ -357,23 +358,22 @@ and skip quietly until all seven variables are set. To turn outreach on:
    SPF, DKIM and DMARC PASS.
 2. **Gmail OAuth:** an internal OAuth client (Google Cloud, consent screen "Internal") and a
    refresh token for that one user with scope `https://www.googleapis.com/auth/gmail.modify`.
-3. **Task Buddy:** a Space-scoped token with write access to Space `voltikka`; the agent
-   `press-outreach` and its skill exist.
+3. **Task Buddy:** the runner `voltikka-outreach-worker` (Space `voltikka` only, read+write, not
+   admin) and its token; the agent `press-outreach` and its skill exist.
 4. **GCP secrets** (project `breezily-infra`, readable by `vps-deploy`), created with Seppo's own
    login:
 
-   | Variable | GCP secret |
+   | Variable | Source |
    |---|---|
-   | `OUTREACH_GMAIL_CLIENT_ID` | `voltikka-outreach-gmail-client-id` |
-   | `OUTREACH_GMAIL_CLIENT_SECRET` | `voltikka-outreach-gmail-client-secret` |
-   | `OUTREACH_GMAIL_REFRESH_TOKEN` | `voltikka-outreach-gmail-refresh-token` |
-   | `OUTREACH_SENDER` | `voltikka-outreach-sender` (the mailbox address) |
-   | `OUTREACH_OWNER` | `voltikka-outreach-owner` (`seppo-puusa`) |
-   | `TASKBUDDY_URL` | `voltikka-outreach-taskbuddy-url` |
-   | `TASKBUDDY_TOKEN` | `voltikka-taskbuddy-token` |
+   | `OUTREACH_GMAIL_CLIENT_ID` | secret `voltikka-outreach-gmail-client-id` |
+   | `OUTREACH_GMAIL_CLIENT_SECRET` | secret `voltikka-outreach-gmail-client-secret` |
+   | `OUTREACH_GMAIL_REFRESH_TOKEN` | secret `voltikka-outreach-gmail-refresh-token` |
+   | `TASKBUDDY_TOKEN` | secret `voltikka-taskbuddy-token` (runner `voltikka-outreach-worker`) |
+   | `OUTREACH_SENDER` | plain env in `config/deploy.yml` (the mailbox address) |
+   | `OUTREACH_OWNER` | plain env in `config/deploy.yml` (`seppo-puusa`) |
+   | `TASKBUDDY_URL` | plain env in `config/deploy.yml` (`https://tasks.breezily.net`) |
 
-   `.kamal/secrets` reads each one with its own tolerant gcloud call, so a missing secret leaves
-   its variable empty instead of stopping the deploy.
+   `.kamal/secrets` fetches the four secrets with all the others, so a missing one stops the deploy.
 5. **Deploy the worker role** (a production deploy: the user's approval), then apply the schedules
    (a production schedule change: the user's approval), also again after a release that changes
    one: `python -m voltikka_orchestration.schedules --apply --group press-db`. The web role needs

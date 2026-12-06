@@ -15,7 +15,9 @@ delivery report by the original Message-ID in its text; an unmatched message fro
 journalist's address goes to that journalist's newest thread (agent decision D8).
 Classification order: bounce (a delivery report whose Action is failed; other reports are
 auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
-unknown senders stays in Gmail unrecorded.
+unknown senders stays in Gmail unrecorded. DMARC aggregate reports come to this mailbox on purpose
+(user decision 2026-12-06): they are skipped before any matching, so they are never a reply,
+opt-out or bounce of a conversation, and they stay in Gmail.
 
 A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
 the message unknown, and the next run (whose window has not moved, since the run did not end ok)
@@ -88,6 +90,15 @@ def opt_out_word(text: str, words) -> str | None:
         if re.search(rf"(?<!\w){pattern}(?!\w)", text, re.I):
             return str(word)
     return None
+
+
+_DMARC_SUBJECT = re.compile(r"^\s*report\s+domain:", re.IGNORECASE)
+
+
+def _is_dmarc_report(msg) -> bool:
+    """A DMARC aggregate report (RFC 7489 7.2.1.1: subject "Report Domain: <d> Submitter: <s>
+    Report-ID: <id>", zipped XML attached), or any mail from a sender's dmarc reporting address."""
+    return bool(_DMARC_SUBJECT.match(msg.subject or "")) or "dmarc" in msg.from_addr.partition("@")[0]
 
 
 def _is_report(msg) -> bool:
@@ -173,6 +184,8 @@ class _Sync(_Run):
                 self._inbound(msg)
 
     def _inbound(self, msg) -> None:
+        if _is_dmarc_report(msg):
+            return self.ledger.count("ignored: dmarc report")
         thread = self._gmail_thread(msg.thread_id)
         if _is_report(msg):
             thread = self._bounced_thread(msg) or thread

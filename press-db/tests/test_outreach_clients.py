@@ -92,11 +92,11 @@ def test_outreach_rows_survive_the_journalist_and_claim_one_send_per_slot(conn):
 
 # -- compose -------------------------------------------------------------------------------
 def test_compose_sets_threading_headers_and_keeps_the_subject():
-    raw = compose("outreach@voltikka.fi", "Seppo Puusa, Voltikka", "maija@yle.fi", "Re: Sähkön hinta",
+    raw = compose("outreach@voltikka.fi", "Seppo Puusa | Voltikka", "maija@yle.fi", "Re: Sähkön hinta",
                   "Hei Maija,\n\nkiitos vastauksesta. Äöå €.\n", "outreach.3.2.abc@voltikka.fi",
                   in_reply_to="<reply-1@yle.fi>", references=["<outreach.3.1.x@voltikka.fi>", "reply-1@yle.fi"])
     msg = BytesParser(policy=policy.default).parsebytes(raw)
-    assert msg["From"].addresses[0].display_name == "Seppo Puusa, Voltikka"
+    assert msg["From"].addresses[0].display_name == "Seppo Puusa | Voltikka"
     assert msg["From"].addresses[0].addr_spec == "outreach@voltikka.fi"
     assert msg["To"] == "maija@yle.fi"
     assert msg["Subject"] == "Re: Sähkön hinta"
@@ -109,7 +109,7 @@ def test_compose_sets_threading_headers_and_keeps_the_subject():
     assert b"\r\n" in raw and all(b < 128 for b in raw)    # RFC 5322: CRLF, 7-bit on the wire
 
     first = BytesParser(policy=policy.default).parsebytes(
-        compose("outreach@voltikka.fi", "Seppo Puusa, Voltikka", "maija@yle.fi", "Sähkön hinta", "x", "<m@voltikka.fi>"))
+        compose("outreach@voltikka.fi", "Seppo Puusa | Voltikka", "maija@yle.fi", "Sähkön hinta", "x", "<m@voltikka.fi>"))
     assert first["Subject"] == "Sähkön hinta" and first["In-Reply-To"] is None and first["References"] is None
 
 

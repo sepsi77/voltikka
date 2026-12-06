@@ -64,7 +64,7 @@ User decisions 2026-11-06; they apply to all writing on the site (pages, article
 | Accessory `redis` | `voltikka-redis` | shared cache (`CACHE_STORE=redis` on both roles); append-only persistence on, so keys survive a restart |
 | Secrets | GCP Secret Manager, project `breezily-infra` | `.kamal/secrets` reads them with the service account `vps-deploy` (key `~/.config/breezily/vps-deploy.json`), never with a personal login |
 
-Journalist outreach (VOL-58, press-db in the worker role, group `press-db`): it sends mail only for a Task Buddy task that Seppo labelled `approved`. Its seven worker secrets (`OUTREACH_*`, `TASKBUDDY_*`) are optional until set: `.kamal/secrets` reads them tolerantly, and while any is empty every `outreach` command is a no-op. See `press-db/AGENTS.md` ("Production").
+Journalist outreach (VOL-58, press-db in the worker role, group `press-db`): it sends mail only for a Task Buddy task that Seppo labelled `approved`. Mailbox `seppo.puusa@voltikka.fi`, its secrets, OAuth client, Task Buddy runner token and DMARC handling: `press-db/AGENTS.md` ("Outreach mailbox"); release steps: "Production" there.
 
 The server installs updates by itself and reboots at 02:00 Helsinki when an update needs it. `breezily-app-containers.service` (breezily-infra `server/app-stop-order.sh`) stops the app containers before Docker at shutdown and starts them again at boot, and `docker-entrypoint.sh` waits up to 60 s for MySQL and Redis before `migrate`. Before these fixes (2026-11-16), every reboot left a scheduler overlap lock in Redis for about 33 minutes.
 
