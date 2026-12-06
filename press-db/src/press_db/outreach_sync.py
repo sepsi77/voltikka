@@ -1,8 +1,9 @@
 """Journalist outreach (VOL-58 U7): `outreach sync`, the reading side of the outreach mailbox.
 
-One run: (1) read inbox and sent mail newer than the last ok run's start minus
-`sync_overlap_days` (first run: 30 days), skipping Gmail ids press.db already has, oldest first;
-(2) apply the agent's `opt-out` label; (3) the timing rules (follow-up request, closing).
+One run: (1) read inbound mail (anything not sent, draft, trash or spam, so archived replies count:
+D10) and sent mail newer than the last ok run's start minus `sync_overlap_days` (first run: 30
+days), skipping Gmail ids press.db already has, oldest first; (2) apply the agent's `opt-out`
+label; (3) the timing rules (follow-up request, closing, expiry of never-approved first drafts).
 
 Inbound mail is matched by Gmail thread id; a delivery report by the original Message-ID in its
 text; an unmatched message from a known journalist's address goes to that journalist's newest
@@ -118,13 +119,14 @@ class _Sync(_Run):
     def read_mail(self) -> None:
         after = f"after:{int(self.window_start().timestamp())}"
         try:
-            inbox = self.gmail.list_ids(f"in:inbox {after}")
+            # D10: inbound mail by what it is not, so a reply Seppo archived (INBOX label gone) is read.
+            inbound = self.gmail.list_ids(f"{after} -in:sent -in:drafts -in:trash -in:spam")
             sent = self.gmail.list_ids(f"in:sent {after}")
         except ApiError as exc:
             raise self._down("gmail", exc) from None
         self.ledger.outcome("gmail", True)
         lists: dict[str, set[str]] = {}
-        for name, ids in (("inbox", inbox), ("sent", sent)):
+        for name, ids in (("inbound", inbound), ("sent", sent)):
             for i in ids:
                 lists.setdefault(i, set()).add(name)
         messages = []
@@ -142,7 +144,7 @@ class _Sync(_Run):
                 # Our own mail is read from the sent list only.
                 if "sent" in where:
                     self._sent(msg)
-            elif "inbox" in where:
+            elif "inbound" in where:
                 self._inbound(msg)
 
     def _inbound(self, msg) -> None:
@@ -264,6 +266,8 @@ class _Sync(_Run):
             out = [r for r in rows if r["direction"] == "out" and r["state"] in _COUNTED]
             firsts = [_parse(r["at"]) for r in out if r["kind"] == "first"]
             if not firsts:
+                if self.now - _parse(thread["opened_at"]) >= close_days:
+                    self._expire(thread, close_days.days)
                 continue
             if any(r["direction"] == "in" and r["kind"] in ("reply", "manual") for r in rows):
                 newest = max(_parse(r["at"]) for r in rows if r["kind"] not in ("auto", "bounce"))
@@ -293,6 +297,17 @@ class _Sync(_Run):
         except NotFound:
             return self.ledger.count("task missing")
         self.ledger.count("follow-up requested")
+
+    def _expire(self, thread, days: int) -> None:
+        """D11: no first message went out within `days` of opening. An approved draft (deferred by a
+        send limit) waits; otherwise the conversation closes `expired`."""
+        try:
+            task = self._tb(self.tb.get_task, thread["tb_task_key"])["task"]
+        except NotFound:
+            task = {}
+        if "approved" in (task.get("labels") or []):
+            return
+        self._close_timed(thread, "expired", f"no first message was approved within {days} days")
 
     def _close_timed(self, thread, reason: str, why: str) -> None:
         self._end_task(thread, f"Closed ({self.today}): {why}.")

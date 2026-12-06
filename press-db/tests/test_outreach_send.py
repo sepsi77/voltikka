@@ -345,6 +345,33 @@ def test_task_buddy_failing_after_the_send_is_finished_by_the_next_run(conn, out
     assert _comments(fake_taskbuddy, key) == ["Sent first (draft-1) 2026-12-07T08:00:00Z"]   # not twice
 
 
+def test_follow_up_and_answer_are_refused_for_a_suppressed_or_invalid_address(conn, outreach_settings, fake_gmail,
+                                                                             fake_taskbuddy):
+    from press_db import contacts
+
+    tid, key, _, email = _conversation(conn, fake_taskbuddy, name="Kielletty Osoite")
+    tid2, key2, _, email2 = _conversation(conn, fake_taskbuddy, name="Kimmonnut Osoite")
+    _draft(fake_taskbuddy, key)
+    _draft(fake_taskbuddy, key2)
+    _send(conn, outreach_settings)                                      # two outlets: both first messages go
+    assert fake_gmail.count("send") == 2
+    conn.execute("INSERT INTO suppression_list (email, reason, added_at) VALUES (?, 'by hand', ?)", (email, db_now()))
+    contacts.record_check(conn, email2, "invalid", "bounced", "test", "manual")
+    _draft(fake_taskbuddy, key, body="Hei,\n\npalaan vielä.\n")      # approved follow-ups (D12)
+    _draft(fake_taskbuddy, key2, body="Hei,\n\npalaan vielä.\n")
+
+    ledger = _send(conn, outreach_settings, NOW + timedelta(days=8))
+    assert fake_gmail.count("send") == 2
+    assert ledger.counts["not sent: address opt_out"] == 1 and ledger.counts["not sent: address bounce"] == 1
+    for t, k, reason, why in ((tid, key, "opt_out", f"{email} is on the suppression list"),
+                              (tid2, key2, "bounce", f"{email2} is invalid (bounced or failed a check)")):
+        assert conn.execute("SELECT close_reason FROM outreach_threads WHERE id = ?", (t,)).fetchone()[0] == reason
+        task = fake_taskbuddy.task(k)
+        assert task["status"] == "done" and "approved" not in task["labels"]
+        assert _comments(fake_taskbuddy, k)[-1] == f"Not sent: {why}. The conversation is closed."
+        assert [r["kind"] for r in _out(conn, t)] == ["first"]
+
+
 # -- declined, CLI ----------------------------------------------------------------------------
 def test_the_declined_label_closes_the_conversation(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     tid, key, _, _ = _conversation(conn, fake_taskbuddy, kind="pitch", batch="pitch:2026-W50")

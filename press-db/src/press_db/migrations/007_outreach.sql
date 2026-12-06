@@ -7,7 +7,7 @@
 -- would drop those rows, and a plain foreign key would refuse the delete. Outlet folds in
 -- outlets.sync drop outlet rows the same way.
 -- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
--- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | deleted.
+-- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
 CREATE TABLE outreach_threads (
     id INTEGER PRIMARY KEY,

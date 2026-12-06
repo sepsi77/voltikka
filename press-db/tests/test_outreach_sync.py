@@ -92,6 +92,19 @@ def test_reply_goes_to_the_agent_with_its_own_text_and_approval_off(conn, outrea
                                             "direction = 'out' ORDER BY id", (tid,))] == ["first", "answer"]
 
 
+def test_a_reply_archived_before_sync_is_still_read(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    gid = fake_gmail.reply(gthread, email, "Luin jo, kiitos! Saisinko CSV:n?", at=NOW + DAY)
+    fake_gmail.archive(gid)                                              # Seppo archived it in Gmail (D10)
+    assert "INBOX" not in fake_gmail.messages[gid]["labelIds"]
+
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    assert ledger.counts["inbound: reply"] == 1
+    assert _inbound(conn, tid) == [("reply", "received")]
+    assert _assignee(fake_taskbuddy, key) == "press-outreach"
+    assert "sent: manual" not in ledger.counts                           # our own first message is not inbound
+
+
 def test_opt_out_reply_suppresses_closes_and_nothing_is_sent(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
     _draft(fake_taskbuddy, key, body="Hei,\n\npalaan vielä.\n")          # approved follow-up
@@ -359,6 +372,31 @@ def test_a_declined_follow_up_only_ends_the_task_and_the_timing_closes_the_threa
 
     _sync(conn, outreach_settings, NOW + 21 * DAY)
     assert _thread(conn, tid)["close_reason"] == "no_reply"
+
+
+def test_a_first_draft_never_approved_expires_after_14_days(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)                # opened at NOW - 1 day
+    _draft(fake_taskbuddy, key, approve=False)                          # Seppo never approves it
+    _sync(conn, outreach_settings, NOW + 13 * DAY - timedelta(minutes=1))
+    assert _thread(conn, tid)["closed_at"] is None
+
+    ledger = _sync(conn, outreach_settings, NOW + 13 * DAY)
+    assert ledger.counts["closed: expired"] == 1
+    assert _thread(conn, tid)["close_reason"] == "expired"
+    assert fake_taskbuddy.task(key)["status"] == "done"
+    assert _comments(fake_taskbuddy, key)[-1] == "Closed (2026-12-20): no first message was approved within 14 days."
+    _approve(fake_taskbuddy, key)                                       # approved too late: not sent
+    _send(conn, outreach_settings, NOW + 14 * DAY)
+    assert fake_gmail.count("send") == 0
+
+
+def test_an_approved_deferred_first_draft_does_not_expire(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)                                         # approved, waiting on a send limit
+    ledger = _sync(conn, outreach_settings, NOW + 20 * DAY)
+    assert "closed: expired" not in ledger.counts
+    assert _thread(conn, tid)["closed_at"] is None
+    assert "approved" in fake_taskbuddy.task(key)["labels"]
 
 
 # -- CLI ----------------------------------------------------------------------------------------

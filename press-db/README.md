@@ -259,14 +259,15 @@ uv run press-db outreach send             # mail the approved drafts from the ou
   removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
   the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
   second follow-up, a first message without the privacy link, or a first-message rule that now
-  blocks (that also closes the conversation). Deferred, with one comment, and sent by a later run:
+  blocks (that also closes the conversation), or a follow-up or answer to an address that is
+  suppressed or bounced (that closes it too). Deferred, with one comment, and sent by a later run:
   the daily cap (15 sends per Helsinki day) or the outlet's first message of the ISO week.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
   check Gmail). A task labelled `declined` closes its conversation when no first message went
   out; after one, only the task goes done and the timing rules below close the conversation.
-- `sync` reads the outreach mailbox (inbox and sent mail since the last ok run, minus a 2-day
-  overlap). Replies are matched by Gmail thread, delivery failures by the original Message-ID.
+- `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
+  last ok run, minus a 2-day overlap). Replies are matched by Gmail thread, delivery failures by the original Message-ID.
   An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
   (quotes excluded) suppresses the address and closes the conversation; a delivery failure marks
   the address invalid and closes it; an out-of-office is recorded and changes nothing. Any other
@@ -275,6 +276,8 @@ uv run press-db outreach send             # mail the approved drafts from the ou
   Seven days after a first message without a reply the task gets one `Follow-up request` comment
   for the agent. Conversations close 21 days after a silent first message (or 14 days after a
   follow-up), and 14 days after the last message of a replied one; a later reply reopens them.
+  A conversation whose first draft was not approved within 14 days of opening closes as
+  `expired` (an approved draft waiting on a send limit stays).
   Mail from unknown senders stays in Gmail unrecorded.
 - Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
   `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and

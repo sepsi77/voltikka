@@ -225,6 +225,12 @@ class _Run:
             if privacy not in body:
                 return self._refuse(key, f"Not sent: draft-{slot} has no opt-out line with {privacy}. "
                                          "Add it and approve again.", "no privacy link")
+        elif blocked := self._address_block(thread["recipient_email"]):
+            # D12: a follow-up or an answer never goes to a suppressed or bounced address either.
+            reason, why = blocked
+            self._close(thread["id"], reason)
+            self._refuse(key, f"Not sent: {why}. The conversation is closed.", f"address {reason}", done=True)
+            return
         if why := self._defer_reason(thread, kind):
             prefix = f"Deferred (draft-{slot}):"
             if not self._has_comment(key, prefix):
@@ -314,6 +320,16 @@ class _Run:
     def _thread(self, key: str):
         return self.conn.execute("SELECT * FROM outreach_threads WHERE tb_task_key = ? ORDER BY id DESC LIMIT 1",
                                  (key,)).fetchone()
+
+    def _address_block(self, email: str | None) -> tuple[str, str] | None:
+        """(close_reason, why) when the address is suppressed (`opt_out`) or checked invalid
+        (`bounce`); None. First messages get the same checks from `first_message_block`."""
+        email = (email or "").strip().lower()
+        if self.conn.execute("SELECT 1 FROM suppression_list WHERE email = ?", (email,)).fetchone():
+            return "opt_out", f"{email} is on the suppression list"
+        if self.conn.execute("SELECT 1 FROM email_checks WHERE email = ? AND result = 'invalid'", (email,)).fetchone():
+            return "bounce", f"{email} is invalid (bounced or failed a check)"
+        return None
 
     def _has_first(self, thread_id: int) -> bool:
         return self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND direction = 'out' "

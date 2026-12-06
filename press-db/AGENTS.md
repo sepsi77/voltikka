@@ -126,7 +126,8 @@ personal data that must not enter the site database, its local production snapsh
   404 is `apis.NotFound` ("gone"), distinct from a service that is down.
 - **Outreach rows have no foreign key to journalists or outlets** (migration 007): a GDPR delete
   anonymises them and keeps kind, dates and outcome for the tally; a cascade would drop them and a
-  plain key would block the delete (and outlet folds).
+  plain key would block the delete (and outlet folds). `close_reason` values: `replied_closed`,
+  `no_reply`, `declined`, `opt_out`, `bounce`, `blocked`, `expired`, `deleted`.
 - **First-message rules live in one place**, `outreach.first_message_block` (VOL-58): `plan`
   uses it to select, `outreach send` calls it again before a first message goes out (with its own
   thread_id, which is not "another open conversation"). It returns a block reason or None and
@@ -177,8 +178,10 @@ personal data that must not enter the site database, its local production snapsh
   `References` = all of them, auto-replies and bounces excluded) with "Re: " unless the subject
   already starts with Re:/VS:.
 - **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; runs before `send`).**
-  Window: Gmail `in:inbox` and `in:sent` `after:` the start of the last `outreach_sync` run that
-  ended ok minus `sync_overlap_days` (first run: 30 days); Gmail ids already in
+  Window: `after:` the start of the last `outreach_sync` run that ended ok minus
+  `sync_overlap_days` (first run: 30 days). Inbound is `-in:sent -in:drafts -in:trash -in:spam`,
+  not `in:inbox` (agent decision D10: Seppo can archive a reply in Gmail before the next sync);
+  sent mail is its own `in:sent` query. Gmail ids already in
   `outreach_messages` are skipped; messages are handled oldest first. Our own address is read from
   the sent list only. A run that stops (Gmail or Task Buddy down) ends `failed` (ledger kind
   `sync`) even after some successes, so its window does not move. A message row is written last,
@@ -221,6 +224,17 @@ personal data that must not enter the site database, its local production snapsh
   `Closed (<date>): …`, takes `approved` off and sets the task done; a later reply reopens it.
   `declined` (in `send`): with a counted first message only the task goes done and the thread
   closes by these rules; without one the conversation closes `declined` at once.
+  **Agent decision D11:** a thread with no counted first message and no `sending` row closes
+  `expired` (task comment `Closed (<date>): …`, done) once `opened_at` is `close_after_days` old,
+  unless its task has `approved` (an approved draft deferred by a send limit waits). Otherwise a
+  never-approved first draft would block every first message to that journalist ("open
+  conversation") for ever.
+- **Every send checks the address (agent decision D12, `outreach_mail._address_block`):** a
+  follow-up or answer to a recipient on `suppression_list` or with an `invalid` `email_checks`
+  result is not sent; `approved` off, comment `Not sent: …`, the thread closes `opt_out` or
+  `bounce` and the task goes done. First messages get the same checks from `first_message_block`
+  (closed `blocked`). Sync reopens a thread on any reply, even after an opt-out; this check keeps
+  such a thread from mailing a suppressed address.
 - **Answers go to the pinned address (agent decision D7):** every send goes to the thread's
   `recipient_email`, pinned at open, even when the journalist wrote from another address.
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the

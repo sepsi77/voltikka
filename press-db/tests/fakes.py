@@ -186,6 +186,12 @@ class FakeGmail(_Server):
         """The thread's stored messages, oldest first."""
         return [m for m in self._ordered() if m["threadId"] == thread_id][::-1]
 
+    def archive(self, message_id: str) -> None:
+        """Seppo archives a message in Gmail: the INBOX label goes."""
+        with self.lock:
+            m = self.messages[message_id]
+            m["labelIds"] = [lbl for lbl in m["labelIds"] if lbl != "INBOX"]
+
     def deliver(self, msg: EmailMessage | bytes, thread_id: str | None = None,
                 labels: tuple[str, ...] = ("INBOX", "UNREAD"), at: datetime | None = None) -> str:
         """Store a message as if Gmail received it; its Gmail id. A new thread unless thread_id."""
@@ -323,12 +329,14 @@ class FakeGmail(_Server):
         return 200, result
 
     def _match(self, m: dict, term: str) -> bool:
+        if term.startswith("-"):
+            return not self._match(m, term[1:])
         key, _, value = term.partition(":")
         if key == "rfc822msgid":
             header = self.parsed(m["id"]).get("Message-ID") or ""
             return header.strip().strip("<>").lower() == value.strip("<>").lower()
-        if key == "in" and value in ("inbox", "sent", "trash"):
-            return value.upper() in m["labelIds"]
+        if key == "in" and value in ("inbox", "sent", "trash", "spam", "drafts"):
+            return {"drafts": "DRAFT"}.get(value, value.upper()) in m["labelIds"]
         if key == "in" and value == "anywhere":
             return True
         if key == "after" and value.isdigit():
