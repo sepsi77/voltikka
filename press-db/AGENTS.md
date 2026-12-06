@@ -72,7 +72,8 @@ personal data that must not enter the site database, its local production snapsh
   `tests/fakes.py` holds HTTP fakes of both services (fixtures in `tests/conftest.py`).
   `outreach.py`: `missing_config`, the first-message rules (`first_message_block`, `engagement`)
   and `outreach plan` (`plan`, `dossier`); CLI `outreach plan --reviews|--pitches` (jobs
-  `outreach_plan_reviews`, `outreach_plan_pitches`). Send and sync go to `outreach_mail.py`.
+  `outreach_plan_reviews`, `outreach_plan_pitches`). `outreach_mail.py`: `outreach send`
+  (`send`, `parse_draft`; job `outreach_send`); sync goes there too.
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
 ## Decisions and constraints (do not change casually)
@@ -145,5 +146,36 @@ personal data that must not enter the site database, its local production snapsh
   still missing the thread keeps `tb_task_key` NULL for the next run. A found task with no assignee
   and no draft gets the agent. Task Buddy down stops the loop and fails the job (ledger kind
   `taskbuddy` with only failures).
+- **`outreach send` never sends a draft twice** (VOL-58 U6, `outreach_mail.send`). Order of a run:
+  (1) `sending` rows of earlier runs are looked up in Gmail by their Message-ID: found → `sent`
+  and the task trail is finished; not found → `uncertain`, `approved` off, task waiting on
+  Seppo ("check in Gmail whether draft-N was sent"); it counts toward the limits. (2) An approved
+  task whose newest slot already has a sent/uncertain row gets only its Task Buddy trail
+  finished. (3) `declined` tasks close the conversation (`declined`) and go `done`. (4) Approved
+  tasks assigned to `OUTREACH_OWNER`, oldest first. The newest `draft-N.md` is read at send
+  time, so Seppo's edits go out. The `sending` row (Message-ID
+  `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
+  is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
+  the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
+  run; a 4xx answer to the send itself (not 401/403/429) deletes the claim, takes `approved` off
+  and comments; 401/403/429, a token error or no connection delete the claim, keep `approved` and
+  end the run (Gmail down is not the draft's fault). After `sent`: comment `Sent <kind> (draft-N)
+  <UTC>` first, then `approved` off and status `waiting` (`journalist reply`); comment first so a
+  run that fails in between leaves `approved` for step (2), which checks the comments before
+  posting. Any Task Buddy failure ends the run. A comment explains every refusal.
+- **Message kind (agent decision D6):** no counted (`sent`/`uncertain`) first message on the thread
+  → `first`; an inbound `reply`/`manual` newer than the last counted outbound → `answer`;
+  otherwise `follow_up`, refused (comment, `approved` off) when the thread already has one. First
+  messages re-run `first_message_block` (block → not sent, conversation closed `blocked`, task
+  done) and must contain `outreach.privacy_url` (agent decision D4; the thread stays open for a
+  fixed draft). Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer
+  (`sending`/`sent`/`uncertain`) on today's Helsinki date, and for first messages
+  `outlet_week_first_messages` on other threads of the same outlet in the ISO week; `approved`
+  stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
+  the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
+  `References` = all of them, auto-replies and bounces excluded) with "Re: " unless the subject
+  already starts with Re:/VS:.
+- **Answers go to the pinned address (agent decision D7):** every send goes to the thread's
+  `recipient_email`, pinned at open, even when the journalist wrote from another address.
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the
   token budget and return no JSON.

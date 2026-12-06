@@ -239,6 +239,7 @@ and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
 ```bash
 uv run press-db outreach plan --reviews   # notice of last month's market review
 uv run press-db outreach plan --pitches   # this ISO week's pitches
+uv run press-db outreach send             # mail the approved drafts from the outreach mailbox
 ```
 
 - `--reviews` runs on Helsinki days 1–10 only, and only once
@@ -252,6 +253,16 @@ uv run press-db outreach plan --pitches   # this ISO week's pitches
   conversation, 30 days since the last first message for an engaged journalist and 90 days
   otherwise, no review notice after 2 unanswered first messages) are in
   `outreach.first_message_block`.
+- `send` mails the newest `draft-N.md` of every task labelled `outreach` + `approved` and assigned
+  to `OUTREACH_OWNER`, with the text as it is at send time. Seppo adds `approved`; the worker
+  removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
+  the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
+  second follow-up, a first message without the privacy link, or a first-message rule that now
+  blocks (that also closes the conversation). Deferred, with one comment, and sent by a later run:
+  the daily cap (15 sends per Helsinki day) or the outlet's first message of the ISO week.
+  A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
+  next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
+  check Gmail). Tasks labelled `declined` close their conversation.
 - Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
   `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and
   `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.
