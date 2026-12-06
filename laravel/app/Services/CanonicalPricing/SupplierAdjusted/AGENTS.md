@@ -3,7 +3,8 @@
 > **History policy (2026-09-21):** when this estimator's current method changes, the stored annual
 > history must be recalculated with the same method in as-of mode. Historical-policy statements
 > below apply to v1/v2, not explicit annual v3. V3 uses shared Current semantics with dated sources,
-> exact-contract anchors and exact-date premiums, never current pointers. It selects the latest
+> anchors across trusted replacement lineage (links dated on or before the target) and exact-date
+> premiums, never current pointers. It selects the latest
 > exact-source reconstruction that passes full target-date validation; completion is provenance,
 > not seller evidence. No later seller facts or future curves are allowed. See `../../ContractStatistics/AGENTS.md`.
 
