@@ -70,8 +70,8 @@ uv run press-db --settings config/test/settings.yaml run-all
   --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
   same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
   17:00; no send after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
-  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync and an article fetch ran
-  after it ended). Mail goes out only after Seppo's `approved` label. `press-db` is a
+  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync, an article discovery
+  and a clean article fetch ran after it ended, and on day 10 posts anyway, marked incomplete). Mail goes out only after Seppo's `approved` label. `press-db` is a
   Temporal-only schedule group, not a `TEMPORAL_SCHEDULE_GROUPS` group of the web role: releasing
   it means deploying the worker role and applying the group (AGENTS.md, "Release procedure").
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
@@ -240,8 +240,11 @@ anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored byl
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
-Outreach conversations (VOL-58): first every conversation task loses `approved` (no pending send
-goes out), then the tasks are deleted in Task Buddy and every Gmail thread of the conversations
+Outreach conversations (VOL-58): first the person's open conversations close (`deleted`), so no
+new send can start. If a send was claimed less than 15 minutes ago it may still reach Gmail: the
+command stops with "send in progress, run again in 15 minutes", exits 1 and changes nothing else;
+run it again later. Then every conversation task loses `approved`, the tasks are deleted in Task
+Buddy and every Gmail thread of the conversations
 (also a thread the journalist started later) moved to the trash (Gmail empties the trash after 30
 days). A task whose create answer was lost is found by its marker, and a send whose answer was lost
 by its Message-ID, so neither is left behind. Only then are the outreach rows anonymised: no person, address,
@@ -282,8 +285,11 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `outreach.first_message_block`.
 - `send` mails the newest `draft-N.md` of every task labelled `outreach` + `approved` and assigned
   to `OUTREACH_OWNER`, with the text as it is at send time. Right before sending, the task is read
-  again: if `approved` is gone, the task is no longer Seppo's, or a newer draft exists, nothing is
-  sent and nothing is commented (the next run decides again). Seppo adds `approved`; the worker
+  again: if `approved` is gone or the task is no longer Seppo's, nothing is sent and nothing is
+  commented (the next run decides again). An approval is for the draft Seppo saw: if a newer draft
+  exists or the draft was edited after it was read, nothing is sent, `approved` is removed and one
+  comment says `Approval removed (draft-N): the draft changed after approval; approve again to
+  send.` Seppo adds `approved`; the worker
   removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
   the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
   second follow-up (Seppo's own Gmail message after a first message counts as the follow-up), a
@@ -294,16 +300,22 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   first message of the ISO week. A journalist's message that is not answered yet makes the draft an
   answer, also when the journalist wrote first. Follow-ups and answers go in the Gmail thread with
   "Re: " and the subject of the message they reply to, read from Gmail (Gmail threads a message
-  only when the subject matches), not the draft's `Subject:` line.
+  only when the subject matches), not the draft's `Subject:` line. If that message was deleted
+  from Gmail, an earlier one of the thread gives the subject; if none can be read, the send waits
+  with a `Deferred (draft-N): the Gmail thread's subject could not be read` comment.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
   check Gmail). It comments either way, but moves the task only when nothing newer happened (no
-  newer draft, the label still on, no newer message, the conversation open). A run that stops
+  newer draft, the label still on, no newer message, the conversation open); the run that finishes
+  a trail an earlier run left open checks the same. A run that stops
   (Gmail or Task Buddy down, a send in doubt) exits non-zero. A task labelled `declined` closes
   its conversation when nothing was exchanged yet; after a sent message or a journalist's message,
   only the task goes done and the timing rules below close the conversation.
 - `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
   last ok run, minus a 2-day overlap). Replies are matched by any Gmail thread of the conversation, delivery failures by the original Message-ID.
+  The answer goes to the Gmail thread of the journalist's newest message. Mail to a conversation
+  a merge closed goes to the one it was merged into. DMARC reports (the RFC 7489 subject, or a
+  `dmarc` sender with a zip, gzip or XML attachment) are left in Gmail and never read as replies.
   An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
   (quotes excluded, also the quoted history of an HTML-only reply from Gmail or Outlook)
   suppresses the address and closes the conversation; a delivery failure (a report with
@@ -315,7 +327,7 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   label is applied again by the next run when Task Buddy failed halfway.
   Seven days after a first message without a reply the task gets one `Follow-up request` comment
   and goes to the agent; a run that stops halfway is finished by the next one, without a second
-  comment. Conversations close 21 days after a silent first message (or 14 days after a
+  comment, and without taking the task back when the agent already wrote a newer draft. Conversations close 21 days after a silent first message (or 14 days after a
   follow-up), and 14 days after the last message of a replied one (also one the journalist started); a later
   reply reopens them.
   A conversation whose first draft was not approved within 14 days of opening closes as
@@ -326,8 +338,10 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `OUTREACH_OWNER`, created once): first messages, follow-ups, replies, opt-outs, bounces, and
   stories. A story is an article published that month by a journalist who got a first message in
   the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
-  copies count once. A month is posted only after an ok sync and an ok article fetch that both
-  started after the month ended (until then it waits, exit 0). A month is posted once; a month
+  copies count once. A month is posted only after an ok sync and an ok article discovery that
+  started after the month ended, and an ok article fetch without failed articles after that
+  discovery (until then it waits, exit 0). On day 10 of the next month it is posted anyway, with
+  an `Incomplete: <reason>` line. A month is posted once; a month
   missed while Task Buddy was down is posted by the next run.
 - "Engaged" and the tally trust only what the text shows: `articles.voltikka_alias_match` (the
   `own_brand` alias in the text the model saw) or `articles.links_voltikka` (an `<a href>` to
@@ -339,10 +353,12 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 - Task Buddy down: the run stops, the job ends `failed` (one Sentry Issue in production) and the
   next run continues where it stopped.
 - `merge-journalists` moves the dropped person's conversations to the kept one; a batch both were
-  in keeps both rows, the moved one as `<batch_key>#merged-<id>`. Each conversation keeps the task
+  in keeps both rows, the moved one as `<batch_key>#merged-t<its conversation id>` (task texts and
+  edition links keep the original batch key). Each conversation keeps the task
   marker stored when it was opened, so its task is still found. When both had an open
-  conversation, the newer stays open and the older closes `merged`; the next sync comments on its
-  task which task it was merged into and sets it done.
+  conversation, the newer stays open and the older closes `merged` (it records which one it was
+  merged into, and mail in its Gmail thread goes there); the next sync comments on its task which
+  task it was merged into and sets it done.
 - A draft is a task document `draft-N.md` at the task's root (N = 1, 2, …, no leading zeros); copies
   in subfolders and names like `draft-02.md` are ignored.
 

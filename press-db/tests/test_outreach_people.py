@@ -1,5 +1,7 @@
 """VOL-58 U10: GDPR delete and manual merge of a journalist with outreach conversations."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from press_db import people
@@ -19,7 +21,10 @@ def _journalist(conn, name="Maija Meikäläinen"):
     return jid, outlet
 
 
-def _thread(conn, jid, outlet, batch="review:2026-11", task=None, gmail_thread=None, closed=False, state="sent"):
+def _thread(conn, jid, outlet, batch="review:2026-11", task=None, gmail_thread=None, closed=False, state="sent",
+            at=None):
+    """A conversation with one first message, claimed at `at` (default now; a `sending` claim older
+    than 15 minutes is a send in doubt, a younger one a send in flight: V2)."""
     tid = conn.execute(
         "INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, tb_task_key, "
         "gmail_thread_id, opened_at, closed_at, close_reason) VALUES (?, ?, 'review', ?, ?, ?, ?, ?, ?, ?)",
@@ -27,8 +32,12 @@ def _thread(conn, jid, outlet, batch="review:2026-11", task=None, gmail_thread=N
          "no_reply" if closed else None)).lastrowid
     conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, rfc_message_id, "
                  "gmail_message_id, state, at) VALUES (?, 'out', 'first', 1, 'kulma', ?, ?, ?, ?)",
-                 (tid, f"<outreach.{tid}.1.x@voltikka.fi>", f"g{tid}", state, now()))
+                 (tid, f"<outreach.{tid}.1.x@voltikka.fi>", f"g{tid}", state, at or now()))
     return tid
+
+
+def _ago(minutes):
+    return (datetime.now(UTC) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _task(fake_taskbuddy, approved=True):
@@ -60,7 +69,7 @@ def test_delete_cancels_deletes_and_trashes_then_anonymises(conn, outreach_setti
     jid, outlet = _journalist(conn)
     open_key, closed_key = _task(fake_taskbuddy), _task(fake_taskbuddy, approved=False)
     g1, g2 = _gmail_thread(fake_gmail), _gmail_thread(fake_gmail)
-    t_open = _thread(conn, jid, outlet, task=open_key, gmail_thread=g1, state="sending")
+    t_open = _thread(conn, jid, outlet, task=open_key, gmail_thread=g1, state="sending", at=_ago(60))
     t_closed = _thread(conn, jid, outlet, batch="pitch:2026-W40", task=closed_key, gmail_thread=g2, closed=True)
     fake_taskbuddy.act("tasks.delete", {"task": closed_key}, "seppo-puusa")   # already gone: not an error
 
@@ -110,8 +119,26 @@ def test_merge_moves_conversations_and_keeps_both_rows_of_a_shared_batch(conn):
     moved = _thread(conn, drop, outlet2, batch="pitch:2026-W49")
     people.merge(conn, keep, drop)
     rows = {r["id"]: (r["journalist_id"], r["batch_key"]) for r in conn.execute("SELECT * FROM outreach_threads")}
-    assert rows == {kept: (keep, "review:2026-11"), clash: (keep, f"review:2026-11#merged-{drop}"),
+    assert rows == {kept: (keep, "review:2026-11"), clash: (keep, f"review:2026-11#merged-t{clash}"),
                     moved: (keep, "pitch:2026-W49")}
+
+
+def test_a_chained_merge_with_a_reused_journalist_id_keeps_every_conversation(conn):
+    """V9: SQLite gives a merged-away journalist's id to the next new journalist. The collision
+    suffix is the moved conversation's own id, so a second merge in the same batch never repeats
+    the batch key of the first."""
+    keep, outlet = _journalist(conn, "Pysyvä Henkilö")
+    first, outlet2 = _journalist(conn, "Ensimmäinen Kaksoiskappale")
+    kept = _thread(conn, keep, outlet)
+    moved1 = _thread(conn, first, outlet2)
+    people.merge(conn, keep, first)
+    second, outlet3 = _journalist(conn, "Toinen Kaksoiskappale")
+    assert second == first                                    # the id was given out again
+    moved2 = _thread(conn, second, outlet3)
+    people.merge(conn, keep, second)
+    rows = {r["id"]: (r["journalist_id"], r["batch_key"]) for r in conn.execute("SELECT * FROM outreach_threads")}
+    assert rows == {kept: (keep, "review:2026-11"), moved1: (keep, f"review:2026-11#merged-t{moved1}"),
+                    moved2: (keep, f"review:2026-11#merged-t{moved2}")}
 
 
 # -- pipeline clean-up keeps journalists with a conversation (review M1) ---------------------------
@@ -186,7 +213,7 @@ def test_erasure_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, 
     from email.message import EmailMessage
 
     jid, outlet = _journalist(conn)
-    tid = _thread(conn, jid, outlet, state=state)
+    tid = _thread(conn, jid, outlet, state=state, at=_ago(60))
     rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
     conn.execute("UPDATE outreach_messages SET gmail_message_id = NULL WHERE thread_id = ?", (tid,))
     msg = EmailMessage()                                     # Gmail took the send; press.db never heard back

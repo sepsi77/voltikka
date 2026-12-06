@@ -217,6 +217,11 @@ def _select(conn, settings, ledger, kind: str, today: date) -> list[tuple[int, s
     return chosen
 
 
+def original_batch(batch_key: str) -> str:
+    """The batch key without the "#merged-…" suffix a merge may add (people.merge)."""
+    return batch_key.split("#", 1)[0]
+
+
 def task_marker(key: str, journalist_id: int) -> str:
     """The marker of a conversation reserved in batch `key` for this journalist. Only `plan` calls
     it, at reservation; everything later reads `outreach_threads.marker`."""
@@ -225,7 +230,7 @@ def task_marker(key: str, journalist_id: int) -> str:
 
 def _batch_rows(conn, key: str) -> list:
     """Taskless open rows of batch `key`, found by their marker, so a row a merge moved under
-    "<key>#merged-<id>" (people.merge) is resumed with its batch."""
+    "<key>#merged-t<id>" (people.merge) is resumed with its batch."""
     prefix = f"outreach:{key}:"
     return conn.execute("SELECT * FROM outreach_threads WHERE substr(marker, 1, ?) = ? AND tb_task_key IS NULL "
                         "AND closed_at IS NULL AND journalist_id IS NOT NULL ORDER BY id",
@@ -310,8 +315,9 @@ def _assign_if_new(tb, agent: str, found: dict) -> None:
 
 # -- dossier ----------------------------------------------------------------------------------
 def dossier(conn, settings, thread, marker: str, today: date) -> tuple[str, str]:
-    """(title, body markdown) of a conversation task. No article text: none is stored."""
-    jid, key = thread["journalist_id"], thread["batch_key"]
+    """(title, body markdown) of a conversation task. No article text: none is stored. The batch
+    is the original one: a merge's "#merged-t<id>" suffix (people.merge) is dropped (V10)."""
+    jid, key = thread["journalist_id"], original_batch(thread["batch_key"])
     j = conn.execute("SELECT full_name FROM journalists WHERE id = ?", (jid,)).fetchone()
     outlet = conn.execute("SELECT name, type FROM outlets WHERE id = ?", (thread["outlet_id"],)).fetchone()
     outlet_name = outlet["name"] if outlet else "unknown outlet"

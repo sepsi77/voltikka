@@ -2,9 +2,13 @@
 "Outreach tally".
 
 A month is due from the month of the first `outreach_threads` row through last month. It is posted
-only after an ok `outreach_sync` run and an ok `fetch_and_enrich` run that both started after the
-month ended (VOL-58 review M9), so the month's last replies and the articles published at its end
-are in; until then the month waits (counted `waiting`, exit 0). A posted month
+once its data is complete (VOL-58 review M9, verification V5): an ok `outreach_sync` run started
+after the month ended (its last replies), an ok `discover` run started after the month ended (the
+articles published at its end), and an ok `fetch_and_enrich` run started after that discovery
+finished with no failed article (counts `errors` and `fetch_retry` zero), so every discovered
+article was read. Until then the month waits (counted `waiting`, exit 0). On day `LAST_DAY` of the
+next month (the schedule's last tick) or later it is posted anyway, with a line `Incomplete:
+<reason>`, so a month is never lost to a failing source. A posted month
 has a `runs` row with job `outreach_tally:<YYYY-MM>` and status ok, so later runs skip it without a
 Task Buddy read. Before posting, the task's comments are checked for the month's heading, so a run
 that posted and then lost its answer (or failed before the runs row) never posts twice. Task Buddy
@@ -25,7 +29,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from .apis import ApiError, Uncertain
-from .db import jdump, now
+from .db import jdump, jload, now
 from .outreach import HELSINKI
 from .taskbuddy import marker_line, no_mentions
 
@@ -35,6 +39,11 @@ TITLE = "Outreach tally"
 LABEL = "outreach-tally"
 STORY_WINDOW = timedelta(days=90)
 _COUNTED = ("sent", "uncertain")
+# The schedule's last tick (outreach-tally runs on days 1-10, orchestration schedules.py): from this
+# day of the next month on, a month whose data is incomplete is posted with an Incomplete line.
+LAST_DAY = 10
+# Article-fetch counts that mean a failed article which a later run retries (pipeline.py).
+_FAILED_ARTICLES = ("errors", "fetch_retry")
 
 
 def heading(month: str) -> str:
@@ -48,11 +57,10 @@ def tally(conn, settings, ledger, tb, today: date) -> list[str]:
         print("outreach tally: no complete month to post")
         ledger.count("nothing_due")
         return []
-    ready = ready_through(conn)
-    waiting = [m for m in months if ready is None or month_end(m) > ready]
+    gaps = {m: why for m in months if (why := incomplete(conn, m))}
+    waiting = [m for m in months if m in gaps and today < deadline(m)]
     if waiting:
-        print(f"outreach tally: {', '.join(waiting)} waits for an ok outreach sync and article fetch "
-              "that started after the month ended")
+        print(f"outreach tally: {', '.join(waiting)} waits ({'; '.join(gaps[m] for m in waiting)})")
         ledger.count("waiting", len(waiting))
     months = [m for m in months if m not in waiting]
     if not months:
@@ -66,13 +74,15 @@ def tally(conn, settings, ledger, tb, today: date) -> list[str]:
         posted = {_first_line(c.get("body_md")) for c in found.get("comments") or []}
         for month in months:
             counts, stories = month_tally(conn, month)
+            gap = gaps.get(month)
             if heading(month) in posted:
                 ledger.count("already_posted")
             else:
-                tb.comment(key, comment(month, counts, stories))
-                ledger.count("posted")
+                tb.comment(key, comment(month, counts, stories, gap))
+                ledger.count("posted incomplete" if gap else "posted")
             conn.execute("INSERT INTO runs (job, started_at, finished_at, status, counts) VALUES (?, ?, ?, 'ok', ?)",
-                         (f"{JOB}:{month}", now(), now(), jdump({**counts, "stories": len(stories), "task": key})))
+                         (f"{JOB}:{month}", now(), now(),
+                          jdump({**counts, "stories": len(stories), "task": key, "incomplete": gap})))
             done.append(month)
     except ApiError as exc:
         # Only a failure is recorded for kind "tally", so the job fails even after earlier months
@@ -101,16 +111,35 @@ def due_months(conn, today: date) -> list[str]:
     return out
 
 
-# The jobs whose data a month's tally reads: the mailbox sync and the article fetch.
-READY_JOBS = ("outreach_sync", "fetch_and_enrich")
+def incomplete(conn, month: str) -> str | None:
+    """Why the month's mail or articles may still be incomplete, or None (V5): no ok `outreach_sync`
+    run started after the month ended; no ok `discover` run started after it; no ok
+    `fetch_and_enrich` run without failed articles that started after such a discovery finished."""
+    end = month_end(month)
+    reasons = []
+    if not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_sync' AND status = 'ok' AND started_at >= ?",
+                        (end,)).fetchone():
+        reasons.append("no ok outreach sync since the month ended")
+    found = conn.execute("SELECT MIN(finished_at) FROM runs WHERE job = 'discover' AND status = 'ok' "
+                         "AND started_at >= ?", (end,)).fetchone()[0]
+    if found is None:
+        reasons.append("no ok article discovery since the month ended")
+    elif not any(_clean(r[0]) for r in conn.execute(
+            "SELECT counts FROM runs WHERE job = 'fetch_and_enrich' AND status = 'ok' AND started_at >= ?", (found,))):
+        reasons.append("no article fetch without failed articles after the discovery")
+    return "; ".join(reasons) or None
 
 
-def ready_through(conn) -> str | None:
-    """The start (UTC, as stored) of the older of the newest ok runs of READY_JOBS: every month that
-    ended by then has its mail and articles read. None when a job has no ok run."""
-    starts = [conn.execute("SELECT MAX(started_at) FROM runs WHERE job = ? AND status = 'ok'", (job,)).fetchone()[0]
-              for job in READY_JOBS]
-    return None if None in starts else min(starts)
+def _clean(counts: str | None) -> bool:
+    """An article-fetch run with no article that failed and waits for a retry."""
+    c = jload(counts, {}) or {}
+    return not any(c.get(k) for k in _FAILED_ARTICLES)
+
+
+def deadline(month: str) -> date:
+    """Day LAST_DAY of the month after YYYY-MM: from then on the month is posted even if incomplete."""
+    first = date.fromisoformat(f"{month}-01")
+    return (first + timedelta(days=32)).replace(day=LAST_DAY)
 
 
 def month_end(month: str) -> str:
@@ -170,9 +199,11 @@ def stories(conn) -> list[dict]:
     return sorted(best.values(), key=lambda s: (s["date"], s["id"]))
 
 
-def comment(month: str, counts: dict, story_list: list[dict]) -> str:
-    lines = [
-        heading(month), "",
+def comment(month: str, counts: dict, story_list: list[dict], gap: str | None = None) -> str:
+    lines = [heading(month), ""]
+    if gap:
+        lines += [f"Incomplete: {gap}. Replies or articles of the month read later are not in these counts.", ""]
+    lines += [
         f"- First messages: {counts['first_messages']}",
         f"- Follow-ups: {counts['follow_ups']}",
         f"- Replies: {counts['replies']}",

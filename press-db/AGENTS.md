@@ -36,7 +36,8 @@ personal data that must not enter the site database, its local production snapsh
   takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
   command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
   `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 10:00 on
-  days 1–10 (a month waits until a sync and an article fetch ran after it: review M9). Mail goes
+  days 1–10 (a month waits until a sync, an article discovery and a clean article fetch ran after
+  it: review M9, V5; on day 10 it posts anyway with an `Incomplete:` line). Mail goes
   out only for a task Seppo labelled `approved`.
 - **Release procedure for the press-db group (review M12).** `press-db` is a Temporal-only group: it
   never ran in `laravel/routes/console.php`, so it is **not** a `TEMPORAL_SCHEDULE_GROUPS` group and
@@ -101,7 +102,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   profileId "Voltikka"). It cannot open admin.google.com.
 - **DMARC** `p=none`, aggregate reports to this mailbox on purpose (agents may read them).
   `outreach sync` skips them before any matching: never journalist mail, never a reply, opt-out or
-  bounce, left in Gmail (`outreach_sync._is_dmarc_report`).
+  bounce, left in Gmail (`outreach_sync._is_dmarc_report`). A report is the RFC 7489 subject
+  (`Report domain: … Submitter: … Report-ID: …`), or a sender whose local part contains `dmarc`
+  AND a zip, gzip, x-gzip or XML attachment (`mail.Message.attachment_types`). The sender alone is
+  not enough (VOL-58 V8): `dmarconi@…` is a person.
 - **Mail authentication test 2026-12-06:** SPF, DKIM (`d=voltikka.fi`) and DMARC pass.
 
 ## Files
@@ -189,10 +193,18 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `people.delete`. (Filament shows these two statuses by their raw value.)
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
-- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** before the
-  database transaction: a thread without `tb_task_key` is looked up by its stored marker (a create
-  whose answer was lost) and a found task joins the list; every task loses `approved` (so a send
-  running at the same time finds nothing), then the tasks are deleted; a `sending`/`uncertain`
+- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** first the
+  person's open conversations close `deleted` and that is committed (V2): `outreach send` claims
+  only an open conversation (its claim is one `INSERT … WHERE EXISTS` open thread), so no new send
+  starts after it, and mail never reopens a `deleted` row. Then, when any message row of the
+  person is `sending` and was claimed less than 15 minutes ago (`SEND_IN_FLIGHT`; a send may still
+  reach Gmail), the erasure raises `people.SendInProgress` ("send in progress, run again in 15
+  minutes") with nothing else changed, and `delete-journalist` prints it and exits 1. Removing
+  `approved` does not stop a send that already read the task; only this check does. Otherwise,
+  before the database transaction: a thread without `tb_task_key` is looked up by its stored marker
+  (a create whose answer was lost) and a found task joins the list; every task loses `approved`
+  (so a task a failed delete leaves behind holds no approval), then the tasks are deleted; an older
+  `sending`/`uncertain`
   message without a Gmail thread is looked up by its Message-ID (a send whose answer was lost);
   then every distinct Gmail thread of the conversations (the thread rows', every message row's
   `gmail_thread_id` and those lookups) is trashed. `NotFound` counts as done, any other error
@@ -202,13 +214,21 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker (kind, batch_key,
   outlet_id, dates and close_reason stay; an open one closes `deleted`), messages lose
   rfc_message_id, gmail_message_id, gmail_thread_id and angle (direction, kind, draft_slot, state
-  and at stay; `sending` becomes `uncertain`). The tally keeps counting them.
+  and at stay; `sending` becomes `uncertain`). The tally keeps counting them. A send whose Gmail
+  call returns after that writes nothing back: `_mark_sent` and every other late write update only
+  rows still `sending`, so an anonymised row is never filled again.
   `people.merge` moves threads (and their messages) to the kept journalist; a shared batch keeps
-  both rows, the moved one with batch_key `<batch_key>#merged-<drop_id>` (UNIQUE batch_key,
-  journalist_id). The moved row keeps its marker, and `plan` resumes rows by marker, so the merge
+  both rows, the moved one with batch_key `<batch_key>#merged-t<its own thread id>` (UNIQUE
+  batch_key, journalist_id). The suffix is the conversation's id, never a journalist id: SQLite
+  gives a merged-away journalist's id to the next new journalist, whose later merge would repeat
+  the key (V9). Dossiers and edition links use `outreach.original_batch` (the key without the
+  suffix, V10). The moved row keeps its marker, and `plan` resumes rows by marker, so the merge
   does not change which task belongs to it. **One open conversation per journalist after a merge
   (VOL-58 F1c):** two would block each other ("open conversation"), so the newest (`opened_at`,
-  then id) stays open and the others close `merged` with `merge_notice = 'pending'`. A merge runs
+  then id) stays open and the others close `merged` with `merge_notice = 'pending'` and
+  `merged_into` = the kept conversation's id. Mail (inbound or Seppo's own) that matches a merged
+  row goes to the conversation it was merged into, followed through later merges
+  (`outreach_sync._live`), and never reopens the merged row (V4). A merge runs
   without Task Buddy (also inside `pipeline` and outlet-fold transactions), so `outreach sync`
   (`notify_merged`) posts one `Merged (<date>): … merged into <kept task key>` comment, takes
   `approved` off, sets the task done (a taskless row is first looked up by its marker) and then
@@ -235,7 +255,7 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   key inserts every selected thread in one transaction (recipient_email, outlet_id and the task
   marker `outreach:<batch_key>:<journalist_id>` pinned in `outreach_threads.marker`, unique);
   when the batch has rows, a run only resumes the task step, for the rows whose marker starts with
-  `outreach:<batch_key>:` (a merged row under `#merged-<id>` included). The marker is never
+  `outreach:<batch_key>:` (a merged row under `#merged-t<id>` included). The marker is never
   recomputed: every find and create uses the stored one (VOL-58 review M8). So the cap counts declined tasks and
   a rerun opens none. At most one journalist per outlet per batch, and none at an outlet that
   already had a first message this ISO week: the outlet-week send rule would otherwise defer most
@@ -267,9 +287,17 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   tasks assigned to `OUTREACH_OWNER`, oldest first. The newest `draft-N.md` is read at send
   time, so Seppo's edits go out. **Live re-check before the claim (review M13,
   `_approval_changed`):** after the block, privacy and defer checks the task is read again; when
-  `approved` is gone, the assignee is no longer `OUTREACH_OWNER` (handle, `@handle` or
-  `user:handle`) or the slot is no longer the newest draft, nothing is sent, nothing is commented
-  and the task is not touched (ledger `skipped: …`); the next run decides again. The `sending` row (Message-ID
+  `approved` is gone or the assignee is no longer `OUTREACH_OWNER` (handle, `@handle` or
+  `user:handle`), nothing is sent, nothing is commented and the task is not touched (ledger
+  `skipped: …`); the next run decides again. **The approval is bound to the draft (VOL-58 V1,
+  agent decision D18):** when a newer draft slot exists, or the slot's document has another
+  revision than the one read for this send, nothing is sent, `approved` is removed (first, so a
+  lost comment never leaves an approval on a changed draft) and one comment `Approval removed
+  (draft-N): the draft changed after approval; approve again to send.` is posted (idempotent by
+  prefix; ledger `approval removed: newer draft` / `draft edited`). Only a new approval sends the
+  new text. The claim itself refuses a closed conversation (one `INSERT … SELECT … WHERE EXISTS`
+  open thread; ledger `skipped: closed before the claim`), so an erasure that closed it after the
+  read is never raced (V2). The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -280,11 +308,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   run that fails in between leaves `approved` for step (2), which checks the comments before
   posting. Any Task Buddy failure ends the run, and **a stopped run fails the job** (ledger kind
   `send`, review M17; exit 1), even after some sends. A comment explains every refusal.
-  **Recovery moves the task only when nothing is newer (review M15, `_superseded`):** a recovered
-  `sending` row always gets its comment, but `approved` off / waiting / assignment happen only when
+  **Recovery and step (2) move the task only when nothing is newer (review M15, V3, one helper
+  `_superseded`):** a recovered `sending` row, or a sent/uncertain row whose trail step (2)
+  finishes, always gets its comment, but `approved` off / waiting / assignment happen only when
   the conversation is open, no newer message (auto-replies aside) is recorded, the task still has
   `approved` and the slot is still the newest draft; otherwise ledger `recovered: superseded, task
-  not moved` (a reply that came in meanwhile already gave the task to the agent).
+  not moved` (a reply that came in meanwhile already gave the task to the agent, or the
+  conversation closed). Without the check in step (2), a recovery that left `approved` on a
+  closed conversation's task would be moved to waiting by the next run.
 - **Message kind (agent decision D6, `_kind`):** an inbound `reply`/`manual` at or after (`>=`, same
   second included: review M29) the last counted (`sent`/`uncertain`) outbound message, or any when
   nothing went out (the journalist wrote first, D8: review M3) → `answer`; no counted outbound and
@@ -301,11 +332,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `References` = all of them, auto-replies and bounces excluded; only messages whose
   `gmail_thread_id` is the thread the send goes to, so after a journalist-started thread (D8) the
   earlier thread's mail is not referenced). **Their subject is read from
-  Gmail (review M3/M27, `_thread_subject`):** the subject of the newest recorded message (auto and
-  bounce aside) in the Gmail thread the send goes to, with "Re: " unless it starts with Re:/VS:;
-  the draft's `Subject:` is used only when no such message exists. Gmail adds a message to
-  `threadId` only when the subject matches, so a draft subject would start a new thread; the fake
-  Gmail does the same (`FakeGmail.subject_mismatches`).
+  Gmail (review M3/M27, `_thread_subject`):** the subject of the newest readable recorded message
+  (auto and bounce aside) in the Gmail thread the send goes to, with "Re: " unless it starts with
+  Re:/VS:; the draft's `Subject:` is used only when no such message is recorded. A message deleted
+  from Gmail (404) is passed over for an earlier one (V7); when every recorded message is gone, the
+  send is deferred before the claim (`Deferred (draft-N): the Gmail thread's subject could not be
+  read`, `approved` stays) and Seppo checks the thread. Gmail adds a message to `threadId` only
+  when the subject matches, so a draft subject would start a new thread; the fake Gmail does the
+  same (`FakeGmail.subject_mismatches`).
 - **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; `outreach mail` runs it
   before `send` in the same process).**
   Window: `after:` the start of the last `outreach_sync` run that ended ok minus
@@ -321,7 +355,12 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **Inbound matching:** by Gmail thread id → `outreach_threads.gmail_thread_id` (the current reply
   target) or the `gmail_thread_id` of any message row of the conversation (VOL-58 review M2), so a
   reply in an earlier Gmail thread still matches after a journalist-started thread moved the
-  target. Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
+  target. **The answer target follows the journalist (V4):** every inbound reply or manual message
+  sets `outreach_threads.gmail_thread_id` to its own Gmail thread, so an answer goes where the
+  journalist last wrote, also back to an earlier thread. A match on a conversation a merge closed
+  goes to the conversation it was merged into (`_live`, `merged_into`); `merged` and `deleted`
+  rows are never reopened. Delivery reports matched by Message-ID stay on the row they name.
+  Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
   original Message-ID in its text or In-Reply-To/References (out rows only), else by thread. **Only
@@ -365,8 +404,11 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   raises when a page is full instead of acting on a cut list. The outreach lists (approved,
   declined, opt-out labels) hold only open conversations, which the plan caps keep far below 200.
   `find_by_marker` searches the quoted marker (a websearch phrase: in practice only the marker
-  line), then, only when that finds nothing, the plain tokens with a cut page allowed (a batch's
-  tasks share most tokens), which is no worse than before.
+  line), then, only when that finds no exact hit, the plain tokens (a batch's tasks share most
+  tokens). An exact `Marker:` line on either page is a hit; a page that reaches the limit
+  (`TaskBuddy.search_limit`, 200) without one raises `ApiError` (V6), because None means "no such
+  task" to every caller (reconcile expires the row, plan creates a task, erasure skips it). Every
+  caller already treats a Task Buddy error as stop and retry.
 - **Seppo's Gmail answers:** a sent message in a known Gmail thread that press.db does not know
   (its Message-ID is not one of our out rows) → out row kind `manual`, state `sent`; comment
   `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`.
@@ -376,11 +418,13 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   Otherwise, with a counted first message: a follow-up request (comment `Follow-up request
   (<date>)`, the exact heading the skill's case (c) reads; status todo, agent assigned) once
   `follow_up_after_days` after the first message, only when no follow-up was sent. **The handoff
-  is resumable (review M4):** `outreach_threads.follow_up_request` goes `requested` before Task
-  Buddy is called and `handed` after the assignment; a `requested` row is finished by the next
-  run (comment only if the task has none with that heading, then the assignment, skipped when the
-  task is already the agent's: the stopped run assigned it, and a second assignment would start
-  the agent again), and a `handed`
+  is resumable (review M4):** `outreach_threads.follow_up_request` goes `requested:<N>` (N the
+  newest draft slot of the task then, V11) before Task Buddy is called and `handed` after the
+  assignment; a `requested:<N>` row is finished by the next run (comment only if the task has none
+  with that heading, then the assignment, skipped when the task is already the agent's: the stopped
+  run assigned it, and a second assignment would start the agent again). When the task now has a
+  draft slot newer than N, the agent already ran: the row goes `handed` with no reassignment
+  (ledger `follow-up already drafted`), so an approval Seppo gave the new draft stays. A `handed`
   one is never requested again; close `no_reply` at max(first +
   follow_up_after_days + close_after_days, follow-up + close_after_days). Seppo's manual Gmail
   message counts as the follow-up here. With an inbound reply/manual: close `replied_closed` when
@@ -421,10 +465,15 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   NULL for a head-only enrichment (`llm_scope` head: an `ai_restricted` outlet or no body text).
 - **`outreach tally` (VOL-58 U8, `outreach_tally.tally`):** one comment `Outreach tally <YYYY-MM>`
   per complete Helsinki month, from the month of the first `outreach_threads` row through last
-  month, **once an ok `outreach_sync` run and an ok `fetch_and_enrich` run both started after the
-  month ended** (review M9, `ready_through`, `month_end`): otherwise the month waits (ledger count
-  `waiting`, exit 0) and a later tick of days 1–10 posts it. Enrich runs weekly (Monday 13:00), so
-  a month posts on the first 10:00 tick after the first Monday of the next month. Posted on the
+  month, **once its mail and articles are read (review M9, V5, `incomplete`, `month_end`):** an ok
+  `outreach_sync` run started after the month ended, an ok `discover` run started after it, and an
+  ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) that
+  started after that discovery finished. Otherwise the month waits (ledger count `waiting`, exit
+  0) and a later tick of days 1–10 posts it. From day `LAST_DAY` (10, Helsinki) of the next month
+  it posts anyway, with the line `Incomplete: <reasons>. Replies or articles of the month read
+  later are not in these counts.` (ledger `posted incomplete`; the `runs` row's counts keep the
+  reason). Discovery and enrich run weekly (Monday 13:00), so a month normally posts on the first
+  10:00 tick after the first Monday of the next month. Posted on the
   standing task found by marker `Marker: outreach:tally` or created once (title
   "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,
   never repeated). A posted month gets a `runs` row (job `outreach_tally:<YYYY-MM>`, status ok) so

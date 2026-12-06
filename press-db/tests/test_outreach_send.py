@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import write_settings
-from press_db import cli, outreach_mail, outreach_sync
+from press_db import cli, outreach_mail, outreach_sync, people
 from press_db.config import load_settings
 from press_db.db import now as db_now
 from press_db.ledger import Ledger
@@ -421,7 +421,6 @@ def _gthread(conn, tid):
 @pytest.mark.parametrize("change, skipped", [
     ("unlabel", "skipped: approval removed"),
     ("reassign", "skipped: reassigned"),
-    ("newer draft", "skipped: newer draft"),
 ])
 def test_an_approval_that_changed_after_the_list_sends_nothing(conn, outreach_settings, fake_gmail, fake_taskbuddy,
                                                                monkeypatch, change, skipped):
@@ -435,10 +434,8 @@ def test_an_approval_that_changed_after_the_list_sends_nothing(conn, outreach_se
         doc = get_doc(self, task_key, path)
         if change == "unlabel":
             fake_taskbuddy.act("tasks.update", {"task": key, "remove_labels": ["approved"]}, "seppo-puusa")
-        elif change == "reassign":
-            fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
         else:
-            fake_taskbuddy.write_draft(key, SUBJECT, "uusi kulma", f"Hei,\n\nuusi versio.\n\n{FOOTER}\n")
+            fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
         return doc
 
     monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_change)
@@ -446,12 +443,139 @@ def test_an_approval_that_changed_after_the_list_sends_nothing(conn, outreach_se
     assert ledger.counts[skipped] == 1 and "sent: first" not in ledger.counts
     assert fake_gmail.count("send") == 0 and _out(conn, tid) == []
     assert _comments(fake_taskbuddy, key) == []                          # a skip, not a refusal
-    if change == "newer draft":
-        # The approval still stands for the newest slot: the next run sends draft-2, not draft-1.
-        monkeypatch.setattr(TaskBuddy, "get_doc", get_doc)
-        _send(conn, outreach_settings, NOW + timedelta(hours=4))
-        assert [r["draft_slot"] for r in _out(conn, tid)] == [2]
-        assert "uusi versio" in _text(fake_gmail.sent()[0])
+
+
+@pytest.mark.parametrize("change", ["newer draft", "draft edited"])
+def test_a_draft_that_changed_after_the_approval_needs_a_new_approval(conn, outreach_settings, fake_gmail,
+                                                                       fake_taskbuddy, monkeypatch, change):
+    """V1 (D18): the approval is for the draft slot and revision read before the claim. A newer
+    draft-2, or an edit of draft-1, between that read and the claim sends nothing, now or on the
+    next run: `approved` is removed with one comment, and only a new approval sends the new text."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    get_doc = TaskBuddy.get_doc
+    changed = []
+
+    def get_doc_then_change(self, task_key, path):
+        doc = get_doc(self, task_key, path)
+        if not changed:                                                  # once, after the first read
+            changed.append(path)
+            if change == "newer draft":
+                fake_taskbuddy.write_draft(key, SUBJECT, "uusi kulma", f"Hei,\n\nuusi versio.\n\n{FOOTER}\n")
+            else:
+                fake_taskbuddy.act("docs.write", {"task": key, "path": "draft-1.md", "body_md":
+                                   f"Subject: {SUBJECT}\nAngle: uusi kulma\n\nHei,\n\nuusi versio.\n\n{FOOTER}\n"},
+                                   "press-outreach")
+        return doc
+
+    monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_change)
+    ledger = _send(conn, outreach_settings)
+    assert ledger.counts[f"approval removed: {change}"] == 1
+    assert fake_gmail.count("send") == 0 and _out(conn, tid) == []
+    assert "approved" not in fake_taskbuddy.task(key)["labels"]
+    removed = [c for c in _comments(fake_taskbuddy, key) if c.startswith("Approval removed (draft-1):")]
+    assert removed == ["Approval removed (draft-1): the draft changed after approval; approve again to send."]
+
+    # The next run, without a new approval, sends nothing and posts nothing more.
+    _send(conn, outreach_settings, NOW + timedelta(hours=4))
+    assert fake_gmail.count("send") == 0 and _out(conn, tid) == []
+    assert sum(c.startswith("Approval removed") for c in _comments(fake_taskbuddy, key)) == 1
+
+    # Seppo approves again: the new text goes out.
+    _approve(fake_taskbuddy, key)
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=5))
+    assert ledger.counts["sent: first"] == 1
+    [row] = _out(conn, tid)
+    assert row["draft_slot"] == (2 if change == "newer draft" else 1)
+    assert "uusi versio" in _text(fake_gmail.sent()[0])
+
+
+def test_an_erasure_during_a_send_refuses_and_a_later_one_trashes_the_sent_thread(conn, outreach_settings,
+                                                                                  fake_gmail, fake_taskbuddy,
+                                                                                  monkeypatch, capsys):
+    """V2: Gmail is paused between the claim and its acceptance. An erasure in that pause closes
+    the conversation, refuses with "send in progress" and changes nothing else (the CLI exits 1);
+    the send then finishes, and the erasure run again trashes the Gmail thread it made."""
+    tid, key, jid, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    send = Gmail.send
+    during = []
+
+    def erase_then_send(self, raw, thread_id=None):
+        with pytest.raises(people.SendInProgress, match="send in progress, run again in 15 minutes"):
+            people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings),
+                          at=NOW + timedelta(minutes=1))
+        during.append(conn.execute("SELECT closed_at, close_reason, journalist_id FROM outreach_threads "
+                                   "WHERE id = ?", (tid,)).fetchone()[:])
+        during.append(cli.main(["--settings", str(outreach_settings.path), "delete-journalist", str(jid),
+                                "--reason", "pyyntö"]))
+        return send(self, raw, thread_id)
+
+    monkeypatch.setattr(Gmail, "send", erase_then_send)
+    ledger = _send(conn, outreach_settings)
+    monkeypatch.setattr(Gmail, "send", send)
+    (closed_at, reason, still), exit_code = during
+    assert closed_at and reason == "deleted" and still == jid          # closed locally; the person stays
+    assert exit_code == 1 and "send in progress" in capsys.readouterr().out
+    assert ledger.counts["sent: first"] == 1 and fake_gmail.count("send") == 1
+    assert key in fake_taskbuddy.tasks and conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    [row] = _out(conn, tid)
+    assert row["state"] == "sent" and row["gmail_message_id"]
+
+    # A new claim on the closed conversation is refused.
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings, NOW + timedelta(hours=1))
+    assert fake_gmail.count("send") == 1
+
+    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings),
+                           at=NOW + timedelta(hours=2))
+    assert result["gmail_threads_trashed"] == 1 and result["outreach_tasks_deleted"] == 1
+    assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+
+def test_a_send_that_returns_after_an_erasure_writes_nothing_back(conn, outreach_settings, fake_gmail,
+                                                                  fake_taskbuddy, monkeypatch):
+    """V2: a claim older than 15 minutes is a send in doubt, so an erasure goes ahead and
+    anonymises it. If that send returns after all, its late write touches only rows still
+    `sending`: the anonymised row is never filled again and the task (deleted) is not touched."""
+    tid, key, jid, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    send = Gmail.send
+
+    def erase_then_send(self, raw, thread_id=None):
+        people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings),
+                      at=NOW + timedelta(minutes=20))
+        return send(self, raw, thread_id)
+
+    monkeypatch.setattr(Gmail, "send", erase_then_send)
+    ledger = _send(conn, outreach_settings)
+    assert ledger.counts["sent after erasure"] == 1 and "sent: first" not in ledger.counts
+    [row] = conn.execute("SELECT * FROM outreach_messages").fetchall()
+    assert row["state"] == "uncertain"
+    assert (row["rfc_message_id"], row["gmail_message_id"], row["gmail_thread_id"]) == (None, None, None)
+    t = conn.execute("SELECT * FROM outreach_threads WHERE id = ?", (tid,)).fetchone()
+    assert (t["journalist_id"], t["gmail_thread_id"], t["tb_task_key"]) == (None, None, None)
+    assert key not in fake_taskbuddy.tasks
+
+
+def test_a_send_whose_conversation_closed_after_the_list_is_not_claimed(conn, outreach_settings, fake_gmail,
+                                                                         fake_taskbuddy, monkeypatch):
+    """V2: the claim itself refuses a closed conversation (an erasure that closed it after the
+    worker read it open), so nothing is claimed and nothing is sent."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    get_doc = TaskBuddy.get_doc
+
+    def get_doc_then_close(self, task_key, path):
+        conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'deleted' WHERE id = ?",
+                     (_ts(NOW), tid))
+        return get_doc(self, task_key, path)
+
+    monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_close)
+    ledger = _send(conn, outreach_settings)
+    assert ledger.counts["skipped: closed before the claim"] == 1
+    assert fake_gmail.count("send") == 0 and _out(conn, tid) == []
 
 
 def test_a_journalist_who_wrote_first_gets_an_answer_in_their_thread_with_its_subject(conn, outreach_settings,
@@ -516,6 +640,37 @@ def test_a_follow_up_takes_the_gmail_thread_subject_not_the_drafts(conn, outreac
     assert {m["threadId"] for m in fake_gmail.messages.values()} == {_gthread(conn, tid)}
 
 
+@pytest.mark.parametrize("deleted", ["newest", "all"])
+def test_an_answer_whose_gmail_messages_were_deleted_takes_an_earlier_subject_or_waits(conn, outreach_settings,
+                                                                                      fake_gmail, fake_taskbuddy,
+                                                                                      deleted):
+    """V7: the reply subject comes from the newest readable recorded message of the Gmail thread.
+    A message deleted from Gmail is passed over for an earlier one; when none can be read, the send
+    is deferred before the claim (the draft's subject would start a new Gmail thread)."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    gthread = _gthread(conn, tid)
+    reply = fake_gmail.reply(gthread, email, "Kiitos, kerro lisää.", at=NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    gone = [reply] if deleted == "newest" else [g for g, m in fake_gmail.messages.items() if m["threadId"] == gthread]
+    for gid in gone:
+        del fake_gmail.messages[gid]                                    # deleted for good: get is 404
+    _draft(fake_taskbuddy, key, subject="Ihan eri otsikko", body="Hei,\n\ntässä lisää.\n")
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    if deleted == "newest":
+        assert ledger.counts["sent: answer"] == 1
+        assert fake_gmail.sent()[-1]["Subject"] == f"Re: {SUBJECT}" and fake_gmail.subject_mismatches == 0
+        assert _out(conn, tid)[-1]["gmail_thread_id"] == gthread
+    else:
+        assert ledger.counts["deferred"] == 1 and [r["kind"] for r in _out(conn, tid)] == ["first"]
+        assert fake_gmail.count("send") == 1 and "approved" in fake_taskbuddy.task(key)["labels"]
+        assert [c for c in _comments(fake_taskbuddy, key) if c.startswith("Deferred")] == [
+            "Deferred (draft-2): the Gmail thread's subject could not be read; it sends on a later run."]
+        _send(conn, outreach_settings, NOW + timedelta(hours=4))
+        assert sum(c.startswith("Deferred") for c in _comments(fake_taskbuddy, key)) == 1
+
+
 def test_a_reply_in_the_same_second_as_our_send_is_answered(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     """M29: `_kind` compares with >=, so a reply stamped in the second of our last send is answered."""
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
@@ -578,6 +733,34 @@ def test_recovery_does_not_move_a_task_a_newer_reply_already_moved(conn, outreac
     task = fake_taskbuddy.task(key)
     assert task["status"] == "todo" and task["assignee"]["handle"] == "press-outreach"
     assert "Sent first (draft-1) 2026-12-07T08:00:00Z" in _comments(fake_taskbuddy, key)
+
+
+@pytest.mark.parametrize("tb_error", [False, True])
+def test_a_recovered_send_on_a_closed_conversation_never_moves_its_task(conn, outreach_settings, fake_gmail,
+                                                                        fake_taskbuddy, tb_error):
+    """V3: a send whose answer was lost is recovered after the conversation closed locally, while
+    its task still carries `approved` (and a newer status). Recovery and the unfinished-trail step
+    (`finish_claimed`) share one supersession check, so neither moves the task to waiting; with a
+    Task Buddy error in between, the retry run does not either."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    fake_gmail.lose_next_response("send")
+    _send(conn, outreach_settings)
+    assert _out(conn, tid)[0]["state"] == "sending"
+    conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'opt_out' WHERE id = ?",
+                 (_ts(NOW + timedelta(hours=1)), tid))
+    fake_taskbuddy.act("tasks.update", {"task": key, "status": "done"}, "seppo-puusa")
+    if tb_error:
+        fake_taskbuddy.fail_next("tasks.comment", 1, 503)
+        ledger = _send(conn, outreach_settings, NOW + timedelta(hours=2))
+        assert ledger.counts["recovered: sent"] == 1 and ledger.outcomes["taskbuddy"][1] >= 1
+        assert _out(conn, tid)[0]["state"] == "sent"
+    _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    _send(conn, outreach_settings, NOW + timedelta(hours=4))
+    assert _out(conn, tid)[0]["state"] == "sent" and fake_gmail.count("send") == 1
+    task = fake_taskbuddy.task(key)
+    assert task["status"] == "done" and not task.get("waiting_on")
+    assert _comments(fake_taskbuddy, key).count("Sent first (draft-1) 2026-12-07T08:00:00Z") == 1
 
 
 def test_a_send_run_stopped_after_a_success_exits_non_zero(conn, outreach_settings, fake_gmail, fake_taskbuddy,

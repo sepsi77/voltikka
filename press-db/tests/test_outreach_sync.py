@@ -236,7 +236,7 @@ def test_unknown_senders_and_journalists_without_a_thread_are_left_in_gmail(conn
     assert conn.execute("SELECT COUNT(*) FROM outreach_messages").fetchone()[0] == rows
 
 
-def _dmarc_report(to: str, at, subject: str | None = None) -> bytes:
+def _dmarc_report(to: str, at, subject: str | None = None, from_addr: str = "noreply-dmarc-support@google.com") -> bytes:
     """A Google DMARC aggregate report: the RFC 7489 subject and a zipped XML attachment."""
     import io
     import zipfile
@@ -248,7 +248,7 @@ def _dmarc_report(to: str, at, subject: str | None = None) -> bytes:
                    "<?xml version='1.0'?><feedback><policy_published><domain>voltikka.fi</domain>"
                    "<p>none</p></policy_published></feedback>")
     msg = EmailMessage()
-    msg["From"] = "noreply-dmarc-support@google.com"
+    msg["From"] = from_addr
     msg["To"] = to
     msg["Subject"] = subject or "Report domain: voltikka.fi Submitter: google.com Report-ID: 1234567890"
     msg["Date"] = format_datetime(at)
@@ -277,6 +277,22 @@ def test_dmarc_reports_are_never_journalist_mail(conn, outreach_settings, fake_g
     assert conn.execute("SELECT COUNT(*) FROM suppression_list").fetchone()[0] == 0
     assert own in fake_gmail.messages and inside in fake_gmail.messages
     assert "TRASH" not in fake_gmail.messages[own]["labelIds"] + fake_gmail.messages[inside]["labelIds"]
+
+
+def test_a_sender_named_dmarc_is_a_report_only_with_a_report_attachment(conn, outreach_settings, fake_gmail,
+                                                                          fake_taskbuddy):
+    """V8: a report is the RFC 7489 subject, or a sender local part with `dmarc` and a zip, gzip or
+    XML attachment. A journalist whose address happens to contain "dmarc" is read as a reply, and
+    a report under another subject is still ignored."""
+    tid, key, _, _, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    report = fake_gmail.deliver(_dmarc_report(fake_gmail.mailbox, NOW + DAY, subject="Aggregate report voltikka.fi"),
+                                gthread, at=NOW + DAY)
+    fake_gmail.reply(gthread, "dmarconi@example.fi", "Kiitos, kerro lisää.", at=NOW + DAY + timedelta(hours=1))
+    ledger = _sync(conn, outreach_settings, NOW + 2 * DAY)
+    assert ledger.counts["ignored: dmarc report"] == 1 and ledger.counts["inbound: reply"] == 1
+    assert _inbound(conn, tid) == [("reply", "received")]
+    assert _assignee(fake_taskbuddy, key) == "press-outreach"
+    assert report in fake_gmail.messages
 
 
 def test_overlapping_windows_skip_known_gmail_ids(conn, outreach_settings, fake_gmail, fake_taskbuddy):
@@ -482,12 +498,13 @@ def test_mail_in_the_earlier_gmail_thread_still_matches_and_erasure_trashes_both
                         "ORDER BY id", (tid,)).fetchall()
     assert [tuple(r) for r in rows] == [("out", "first", gthread), ("in", "manual", new_thread)]
 
-    # A colleague answers in the original thread, from another address: still this conversation.
+    # A colleague answers in the original thread, from another address: still this conversation,
+    # and the answer goes where they wrote (V4).
     fake_gmail.reply(gthread, "uutisdeski@example.fi", "Välitin tämän toimitukselle.", at=NOW + 3 * DAY)
     ledger = _sync(conn, outreach_settings, NOW + 3 * DAY + timedelta(hours=1))
     assert ledger.counts["inbound: reply"] == 1
     assert _inbound(conn, tid) == [("manual", "received"), ("reply", "received")]
-    assert _thread(conn, tid)["gmail_thread_id"] == new_thread         # answers still go to the newest thread
+    assert _thread(conn, tid)["gmail_thread_id"] == gthread
 
     # Seppo answers in the original thread by hand: recorded as well.
     fake_gmail.send_by_hand(gthread, "uutisdeski@example.fi", "Kiitos!", at=NOW + 3 * DAY + timedelta(hours=2))
@@ -500,6 +517,61 @@ def test_mail_in_the_earlier_gmail_thread_still_matches_and_erasure_trashes_both
                         (tid,)).fetchone()[0] == 0
 
 
+def test_a_reply_in_the_older_of_two_gmail_threads_is_answered_there(conn, outreach_settings, fake_gmail,
+                                                                    fake_taskbuddy):
+    """V4b: the journalist wrote first in a new Gmail thread, then answers in the original one; the
+    answer target follows the newest message, so the answer goes to the original thread."""
+    from test_outreach_send import SUBJECT, _out
+
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    new = fake_gmail.new_message(email, "Kysymys", "Hei, mikä on halvin pörssisähkö nyt?", at=NOW + DAY)
+    _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    assert _thread(conn, tid)["gmail_thread_id"] == fake_gmail.messages[new]["threadId"]
+    fake_gmail.reply(gthread, email, "Ja vielä: lähetätkö luvut?", at=NOW + 2 * DAY)
+    _sync(conn, outreach_settings, NOW + 2 * DAY + timedelta(hours=1))
+    assert _thread(conn, tid)["gmail_thread_id"] == gthread
+
+    _draft(fake_taskbuddy, key, body="Hei,\n\ntässä luvut.\n")
+    ledger = _send(conn, outreach_settings, NOW + 2 * DAY + timedelta(hours=2))
+    assert ledger.counts["sent: answer"] == 1
+    answer = _out(conn, tid)[-1]
+    assert answer["kind"] == "answer" and answer["gmail_thread_id"] == gthread
+    assert fake_gmail.sent()[-1]["Subject"] == f"Re: {SUBJECT}"
+
+
+@pytest.mark.parametrize("notice", ["before", "after"])
+def test_mail_in_a_merged_conversations_thread_goes_to_the_kept_one(conn, outreach_settings, fake_gmail,
+                                                                     fake_taskbuddy, notice):
+    """V4a: the older conversation was merged into the newer one. A reply in its Gmail thread, read
+    before or after the merge notice, and Seppo's own answer there, belong to the kept conversation;
+    the merged row stays closed and never reopens."""
+    old_tid, old_key, keep, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                   name="Vanha Rivi")
+    new_tid, new_key, drop, _ = _conversation(conn, fake_taskbuddy, name="Uusi Rivi", batch="pitch:2026-W50",
+                                              kind="pitch")
+    conn.execute("UPDATE outreach_threads SET opened_at = ? WHERE id = ?", (_ts(NOW + timedelta(hours=1)), new_tid))
+    people.merge(conn, keep, drop)
+    assert _thread(conn, old_tid)["merged_into"] == new_tid
+    if notice == "after":
+        assert _sync(conn, outreach_settings, NOW + timedelta(hours=2)).counts["merged: task closed"] == 1
+    fake_gmail.reply(gthread, email, "Kiitos, kerro lisää.", at=NOW + timedelta(hours=3))
+    ledger = _sync(conn, outreach_settings, NOW + timedelta(hours=4))
+    assert ledger.counts["inbound: reply"] == 1
+    assert _inbound(conn, new_tid) == [("reply", "received")] and _inbound(conn, old_tid) == []
+    old = _thread(conn, old_tid)
+    assert old["closed_at"] and old["close_reason"] == "merged"
+    assert _thread(conn, new_tid)["gmail_thread_id"] == gthread and _thread(conn, new_tid)["closed_at"] is None
+    assert _assignee(fake_taskbuddy, new_key) == "press-outreach"
+    assert fake_taskbuddy.task(old_key)["status"] == "done"
+
+    fake_gmail.send_by_hand(gthread, email, "Tässä lisää.", at=NOW + timedelta(hours=5))
+    assert _sync(conn, outreach_settings, NOW + timedelta(hours=6)).counts["sent: manual"] == 1
+    manual = conn.execute("SELECT thread_id FROM outreach_messages WHERE direction = 'out' AND kind = 'manual'"
+                          ).fetchall()
+    assert [r[0] for r in manual] == [new_tid]
+    assert _thread(conn, old_tid)["close_reason"] == "merged"
+
+
 # -- resumable follow-up handoff (review M4) ------------------------------------------------------
 def _follow_up_state(conn, tid):
     return conn.execute("SELECT follow_up_request FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0]
@@ -510,7 +582,7 @@ def test_a_follow_up_request_whose_comment_answer_was_lost_is_finished_once(conn
     tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
     fake_taskbuddy.lose_next_response("tasks.comment")     # the comment is posted, its answer lost
     ledger = _sync(conn, outreach_settings, NOW + 7 * DAY)
-    assert ledger.all_failed() == ["sync"] and _follow_up_state(conn, tid) == "requested"
+    assert ledger.all_failed() == ["sync"] and _follow_up_state(conn, tid) == "requested:1"   # draft-1 then
     assert _assignee(fake_taskbuddy, key) == "seppo-puusa"           # not handed over yet
 
     ledger = _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
@@ -529,7 +601,7 @@ def test_a_follow_up_request_whose_assignment_failed_is_assigned_by_the_next_run
     tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
     fake_taskbuddy.fail_next("tasks.update", TaskBuddy.attempts, 503)   # Task Buddy down after the comment
     _sync(conn, outreach_settings, NOW + 7 * DAY)
-    assert _follow_up_state(conn, tid) == "requested"
+    assert _follow_up_state(conn, tid) == "requested:1"
     assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
     assert _assignee(fake_taskbuddy, key) == "seppo-puusa"
 
@@ -657,6 +729,27 @@ def test_a_resumed_follow_up_request_whose_task_the_agent_has_is_not_assigned_ag
     _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
     assert _follow_up_state(conn, tid) == "handed"
     assert fake_taskbuddy.count("tasks.update") == updates and len(fake_taskbuddy.assignments) == assigned
+    assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
+
+
+def test_a_resumed_follow_up_request_after_the_agent_drafted_never_takes_the_task_back(conn, outreach_settings,
+                                                                                       fake_gmail, fake_taskbuddy):
+    """V11: the request stored the newest draft slot (requested:1) and stopped before `handed`. The
+    agent then wrote draft-2 and handed the task back, and Seppo approved it. A newer slot than the
+    stored one means the agent already ran: the request is marked handed, with no reassignment, and
+    the approval stays."""
+    tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.act("tasks.comment", {"task": key, "body_md": "Follow-up request (2026-12-14)\n\nDraft one."},
+                       "worker")
+    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach", "status": "todo"}, "seppo-puusa")
+    conn.execute("UPDATE outreach_threads SET follow_up_request = 'requested:1' WHERE id = ?", (tid,))
+    _draft(fake_taskbuddy, key, body="Hei,\n\npalaan vielä.\n")      # draft-2, handed back, approved
+    updates, assigned = fake_taskbuddy.count("tasks.update"), len(fake_taskbuddy.assignments)
+    ledger = _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
+    assert ledger.counts["follow-up already drafted"] == 1 and _follow_up_state(conn, tid) == "handed"
+    assert fake_taskbuddy.count("tasks.update") == updates and len(fake_taskbuddy.assignments) == assigned
+    task = fake_taskbuddy.task(key)
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa" and "approved" in task["labels"]
     assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
 
 

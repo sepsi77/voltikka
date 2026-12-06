@@ -10,19 +10,26 @@
 -- journalist): the row stays with status invalid_name or orphan.
 -- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
 -- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted |
--- merged.
+-- merged. people.delete closes an open conversation `deleted` first (committed), so no send claims
+-- it while the erasure runs; such a row is never reopened by mail.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
--- gmail_thread_id: the Gmail thread answers go to now (a journalist-started thread replaces it,
--- D8); every Gmail thread of the conversation is on its message rows.
+-- gmail_thread_id: the Gmail thread answers go to now: the thread of the journalist's newest
+-- message (a journalist-started thread, D8, or a reply in an earlier thread); every Gmail thread
+-- of the conversation is on its message rows.
 -- marker: the task marker `outreach:<batch_key>:<journalist_id>`, stored once when the row is
 -- reserved and never recomputed, so a merge (which moves the row to another journalist and may rewrite its
--- batch key) or a later run still finds the task whose create answer was lost. NULL after erasure.
--- follow_up_request: NULL | requested | handed. `outreach sync` writes `requested` before it asks
--- the agent for the follow-up draft in Task Buddy and `handed` after the assignment, so a run that
--- stops in between is finished by the next one, never lost or repeated (VOL-58 review M4).
+-- batch key to "<batch_key>#merged-t<id>") or a later run still finds the task whose create
+-- answer was lost. NULL after erasure.
+-- follow_up_request: NULL | requested:<N> | handed. `outreach sync` writes `requested:<N>` (N the
+-- newest draft slot then, 0 for none) before it asks the agent for the follow-up draft in Task
+-- Buddy and `handed` after the assignment, so a run that stops in between is finished by the next
+-- one, never lost or repeated (VOL-58 review M4); a newer slot on resume means the agent already
+-- drafted, so the request counts as handed (verification V11).
 -- merge_notice: NULL | pending | posted. people.merge closes the older of two open conversations of
 -- the merged journalist (close_reason merged) and sets pending; `outreach sync` comments on its task,
 -- ends it and sets posted.
+-- merged_into: the outreach_threads.id a merge closed this conversation into (close_reason merged).
+-- `outreach sync` hands mail matching this row to that conversation and never reopens this one.
 CREATE TABLE outreach_threads (
     id INTEGER PRIMARY KEY,
     journalist_id INTEGER,
@@ -38,6 +45,7 @@ CREATE TABLE outreach_threads (
     marker TEXT UNIQUE,
     follow_up_request TEXT,
     merge_notice TEXT,
+    merged_into INTEGER,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);

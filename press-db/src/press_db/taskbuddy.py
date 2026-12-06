@@ -53,6 +53,8 @@ class TaskBuddy:
     # Seconds between retries (times the attempt number); tests set it to 0.
     backoff = 2.0
     attempts = 4
+    # tasks.list page size of a marker search (the API maximum, no cursor); tests lower it.
+    search_limit = 200
 
     def __init__(self, settings):
         url, token = settings.secret("TASKBUDDY_URL"), settings.secret("TASKBUDDY_TOKEN")
@@ -116,21 +118,29 @@ class TaskBuddy:
 
     def find_by_marker(self, marker: str) -> dict | None:
         """The task whose body has the exact line "Marker: <marker>" (full get_task result), or None.
-        The full-text search only narrows: a near-miss marker shares its tokens."""
+        The full-text search only narrows: a near-miss marker shares its tokens.
+
+        None means "no such task": callers expire rows, create tasks and clear markers on it. So a
+        search page that is full (the list limit, no cursor) without an exact hit raises ApiError
+        instead (verification V6): absence cannot be established from a cut list. An exact hit on
+        any page is a hit."""
         line = marker_line(marker)
         # A quoted phrase (websearch syntax): only text with the marker's tokens in order, in
         # practice the marker line, so the hits stay far below the list limit (review M19). The
-        # plain token search follows only when the phrase finds nothing, as a second chance in case
-        # the phrase parses differently than expected; it may be cut (every task of a batch shares
-        # most tokens), which is no worse than a search without the phrase.
-        for query, allow_cut in ((f'"{marker}"', False), (marker, True)):
-            for hit in self.list_tasks(query=query, allow_cut=allow_cut):
+        # plain token search follows only when the phrase finds no exact hit, as a second chance in
+        # case the phrase parses differently than expected.
+        for query in (f'"{marker}"', marker):
+            hits = self.list_tasks(query=query, limit=self.search_limit, allow_cut=True)
+            for hit in hits:
                 try:
                     found = self.get_task(hit["key"])
                 except NotFound:
                     continue   # deleted between the search and the read
                 if line in (found["task"].get("body_md") or "").splitlines():
                     return found
+            if len(hits) >= self.search_limit:
+                raise ApiError(f"Task Buddy marker search {query!r}: {len(hits)} tasks reached the limit "
+                               f"{self.search_limit} without the exact marker; absence cannot be established")
         return None
 
     # -- task documents (drafts) ------------------------------------------------------------

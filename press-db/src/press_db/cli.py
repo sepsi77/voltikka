@@ -258,9 +258,14 @@ def main(argv=None) -> int:
         # The outreach clients only when outreach is configured; people.delete refuses to drop a
         # person whose conversations it then could not cancel and remove.
         configured = not outreach.missing_config(settings)
-        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
-                               tb=TaskBuddy(settings) if configured else None,
-                               gmail=Gmail(settings) if configured else None)
+        try:
+            result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
+                                   tb=TaskBuddy(settings) if configured else None,
+                                   gmail=Gmail(settings) if configured else None)
+        except people.SendInProgress as exc:
+            # VOL-58 V2: a send may still reach Gmail; the conversations are closed, run it again.
+            print(f"delete-journalist: {exc}")
+            return 1
         print(f"deleted journalist {args.journalist_id}: {result}")
     elif args.cmd == "suppress":
         if not (args.email or args.name):

@@ -65,6 +65,9 @@ class Message:
     # The per-recipient `Action:` values of a delivery report (RFC 3464 message/delivery-status),
     # lowercased: failed, delayed, delivered, relayed or expanded. Empty for other mail.
     dsn_actions: list[str] = field(default_factory=list)
+    # The lowercased MIME types of the attachments (parts with a file name, or application/* leaf
+    # parts), e.g. application/zip for a DMARC aggregate report (VOL-58 V8).
+    attachment_types: list[str] = field(default_factory=list)
 
     def header(self, name: str, default: str | None = None) -> str | None:
         """Case-insensitive header lookup (the first occurrence)."""
@@ -195,8 +198,8 @@ def parse_message(data: dict) -> Message:
             date = parsedate_to_datetime(lookup.get("date", "")).astimezone(UTC)
         except (TypeError, ValueError):
             date = datetime.now(UTC)
-    plain, html, status = [], [], []
-    _walk(payload, plain, html, status)
+    plain, html, status, attachments = [], [], [], []
+    _walk(payload, plain, html, status, attachments)
     if plain:
         text = "\n".join(plain)
     elif html:
@@ -215,6 +218,7 @@ def parse_message(data: dict) -> Message:
         label_ids=list(data.get("labelIds") or []),
         text=text.strip(),
         dsn_actions=[a.lower() for block in status for a in _DSN_ACTION.findall(block)],
+        attachment_types=attachments,
     )
 
 
@@ -254,16 +258,17 @@ def _cut_from(el) -> None:
     el.extract()
 
 
-def _walk(part: dict, plain: list[str], html: list[str], status: list[str]) -> None:
-    """Collect text parts in order. Attachments are skipped; a delivery report's text/rfc822-headers
-    part counts as text, so the bounced message's Message-ID is in Message.text, and its
-    message/delivery-status part goes to status."""
+def _walk(part: dict, plain: list[str], html: list[str], status: list[str], attachments: list[str]) -> None:
+    """Collect text parts in order. Attachments are skipped (only their MIME type goes to
+    attachments); a delivery report's text/rfc822-headers part counts as text, so the bounced
+    message's Message-ID is in Message.text, and its message/delivery-status part goes to status."""
     mime = (part.get("mimeType") or "").lower()
     if part.get("parts"):
         for child in part["parts"]:
-            _walk(child, plain, html, status)
+            _walk(child, plain, html, status, attachments)
         return
-    if part.get("filename"):
+    if part.get("filename") or mime.startswith("application/"):
+        attachments.append(mime)
         return
     data = (part.get("body") or {}).get("data")
     if not data:

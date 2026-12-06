@@ -379,6 +379,28 @@ def test_taskbuddy_lists_never_act_on_a_cut_page_and_the_marker_search_stays_nar
     assert tb.find_by_marker("outreach:review:2026-11:12")["task"]["key"] == target
 
 
+def test_taskbuddy_find_by_marker_never_reads_a_full_page_without_the_marker_as_absence(tb, monkeypatch):
+    """V6: None means "no such task" to every caller. A search page that reaches the limit without
+    the exact marker line raises (absence cannot be established); an exact hit on a full page is
+    still a hit."""
+    monkeypatch.setattr(TaskBuddy, "search_limit", 2)
+    marker = "outreach:review:2026-11:12"
+    for i in range(2):     # the marker in running text, not on its own line: phrase hits, not exact
+        tb.create_task(f"Muistio {i}", f"Katso {marker} myöhemmin.")
+    with pytest.raises(ApiError, match="absence cannot be established"):
+        tb.find_by_marker(marker)
+    target = _open(tb, marker)["key"]                    # newest: on the full page
+    assert tb.find_by_marker(marker)["task"]["key"] == target
+
+    other = "outreach:pitch:2026-W50:7"     # no phrase hit, but a full page of the plain token search
+    for i in range(2):
+        tb.create_task(f"Pitch {i}", f"outreach pitch 2026 W50 ja 7 erikseen {i}")
+    with pytest.raises(ApiError, match="absence cannot be established"):
+        tb.find_by_marker(other)
+    monkeypatch.setattr(TaskBuddy, "search_limit", 200)
+    assert tb.find_by_marker(other) is None
+
+
 def test_taskbuddy_create_and_comment_are_not_repeated(tb, fake_taskbuddy):
     fake_taskbuddy.lose_next_response("tasks.create")
     with pytest.raises(Uncertain):

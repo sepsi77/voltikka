@@ -450,7 +450,7 @@ def test_a_merge_keeps_the_marker_so_a_lost_create_is_found_not_repeated(conn, o
                                                                         clash):
     from press_db import people
 
-    if clash:     # both people in the batch: the moved row gets batch key review:2026-11#merged-<drop>
+    if clash:     # both people in the batch: the moved row gets batch key review:2026-11#merged-t<its id>
         keep = _journalist(conn, "Keep", _outlet(conn, "k"), score=9)
         drop = _journalist(conn, "Drop", _outlet(conn, "d"), score=8)
     else:         # same outlet, lower score: only the dropped person is in the batch
@@ -466,7 +466,7 @@ def test_a_merge_keeps_the_marker_so_a_lost_create_is_found_not_repeated(conn, o
     people.merge(conn, keep, drop)
     row = conn.execute("SELECT * FROM outreach_threads WHERE id = ?", (moved["id"],)).fetchone()
     assert row["journalist_id"] == keep and row["marker"] == f"outreach:review:2026-11:{drop}"
-    assert row["batch_key"] == ("review:2026-11#merged-" + str(drop) if clash else "review:2026-11")
+    assert row["batch_key"] == (f"review:2026-11#merged-t{moved['id']}" if clash else "review:2026-11")
 
     _, ledger = _plan(conn, outreach_settings, today=TODAY + timedelta(days=1))
     assert conn.execute("SELECT tb_task_key FROM outreach_threads WHERE id = ?", (moved["id"],)).fetchone()[0] == lost
@@ -478,6 +478,31 @@ def test_a_merge_keeps_the_marker_so_a_lost_create_is_found_not_repeated(conn, o
     assert [r["id"] for r in open_rows] == [moved["id"]]
     assert fake_taskbuddy.task(lost)["assignee"]["handle"] == "press-outreach"
     assert ledger.counts["tasks_found"] == 1
+
+
+def test_a_merged_reservation_resumed_by_the_plan_links_the_original_edition(conn, outreach_settings,
+                                                                               fake_taskbuddy):
+    """V10: a taskless review reservation moved by a same-batch merge (batch key
+    review:2026-11#merged-t<id>) is resumed with a task whose batch and edition links use the
+    original batch key, never the merge suffix."""
+    from press_db import people
+
+    keep = _journalist(conn, "Keep", _outlet(conn, "k"), score=9)
+    drop = _journalist(conn, "Drop", _outlet(conn, "d"), score=8)
+    _tb_down(fake_taskbuddy)
+    _plan(conn, outreach_settings)
+    moved = conn.execute("SELECT id FROM outreach_threads WHERE journalist_id = ?", (drop,)).fetchone()[0]
+    people.merge(conn, keep, drop)
+    assert "#merged-t" in conn.execute("SELECT batch_key FROM outreach_threads WHERE id = ?", (moved,)).fetchone()[0]
+
+    _, ledger = _plan(conn, outreach_settings, today=TODAY + timedelta(days=1))
+    assert ledger.counts["tasks_created"] == 1
+    key = conn.execute("SELECT tb_task_key FROM outreach_threads WHERE id = ?", (moved,)).fetchone()[0]
+    body = fake_taskbuddy.task(key)["body_md"]
+    assert "(batch review:2026-11)" in body and "/markkinakatsaus/2026-11\n" in body
+    assert "/markkinakatsaus/2026-11.csv" in body
+    assert "#" not in "".join(line for line in body.splitlines() if not line.startswith("#"))   # headings aside
+    assert "#" not in fake_taskbuddy.task(key)["title"]
 
 
 # -- stranded batches (review M11) -------------------------------------------------------------
@@ -522,6 +547,28 @@ def test_a_review_outage_on_day_10_is_reconciled_by_next_months_run(conn, outrea
                                         date(2027, 1, 2)) is None
     key, _ = _plan(conn, outreach_settings, today=date(2027, 1, 2))
     assert [t["journalist_id"] for t in _threads(conn, key)] == [jid] and _threads(conn, key)[0]["tb_task_key"]
+
+
+def test_reconciliation_never_expires_a_row_on_a_cut_marker_search(conn, outreach_settings, fake_taskbuddy,
+                                                                     monkeypatch):
+    """V6: a marker search whose page is full without the exact marker raises instead of reading as
+    "no task", so reconciliation stops and the stranded row stays open for a later run."""
+    _journalist(conn, "Review person", _outlet(conn, "r"))
+    _tb_down(fake_taskbuddy)
+    _plan(conn, outreach_settings, today=date(2026, 12, 10))
+    [row] = _threads(conn, "review:2026-11")
+    for i in range(2):     # the marker in running text: the quoted search finds these, not the line
+        fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": f"Muistio {i}",
+                                            "body_md": f"Katso {row['marker']} myöhemmin."}, "worker")
+    monkeypatch.setattr(TaskBuddy, "search_limit", 2)
+    no_edition = lambda s, m: (False, "HTTP 404")                         # noqa: E731
+    _, ledger = _plan(conn, outreach_settings, today=date(2027, 1, 1), check=no_edition)
+    assert _threads(conn, "review:2026-11")[0]["closed_at"] is None
+    assert "reconciled: expired" not in ledger.counts and ledger.outcomes["taskbuddy"][1] >= 1
+    monkeypatch.setattr(TaskBuddy, "search_limit", 200)
+    _, ledger = _plan(conn, outreach_settings, today=date(2027, 1, 1), check=no_edition)
+    assert _threads(conn, "review:2026-11")[0]["close_reason"] == "expired"
+    assert ledger.counts["reconciled: expired"] == 1
 
 
 def test_reconciliation_leaves_the_other_kind_and_the_current_batch_alone(conn, outreach_settings, fake_taskbuddy):

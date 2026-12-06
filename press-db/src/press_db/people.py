@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import UTC, datetime, timedelta
 
 from .db import now
 from .text import name_key
+
+# A `sending` claim younger than this may still be on its way to Gmail: erasure waits (V2).
+SEND_IN_FLIGHT = timedelta(minutes=15)
+
+
+class SendInProgress(RuntimeError):
+    """An outreach send of the person is in flight: the erasure stops and is run again later."""
 
 
 def name_hash(name: str) -> str:
@@ -75,21 +83,26 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
     conn.execute("UPDATE OR IGNORE email_check_owners SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (drop_id,))
     # Outreach conversations move too (VOL-58). Both people in one batch: both rows stay, the
-    # dropped one under batch key "<batch_key>#merged-<drop_id>" (UNIQUE batch_key, journalist_id).
+    # dropped one under batch key "<batch_key>#merged-t<its own id>" (UNIQUE batch_key,
+    # journalist_id). The suffix is the conversation's id, never a journalist id: SQLite can give a
+    # merged-away journalist's id to a new journalist, whose later merge would repeat the key (V9).
     # The stored marker does not change, so `outreach plan` still resumes a moved row with its batch
     # (it selects rows by marker) and finds a task whose create answer was lost.
-    conn.execute("UPDATE outreach_threads SET batch_key = batch_key || ? WHERE journalist_id = ? AND batch_key IN "
-                 "(SELECT batch_key FROM outreach_threads WHERE journalist_id = ?)",
-                 (f"#merged-{drop_id}", drop_id, keep_id))
+    conn.execute("UPDATE outreach_threads SET batch_key = batch_key || '#merged-t' || id WHERE journalist_id = ? "
+                 "AND batch_key IN (SELECT batch_key FROM outreach_threads WHERE journalist_id = ?)",
+                 (drop_id, keep_id))
     conn.execute("UPDATE outreach_threads SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     # One open conversation per journalist: two would block each other's first message ("open
-    # conversation"). The newest stays open; the others close `merged`, and `outreach sync` tells
-    # their tasks (merge_notice, VOL-58). A merge runs without Task Buddy (also inside a pipeline
-    # or outlet-fold transaction), so the notice is left for the sync.
-    conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'merged', merge_notice = 'pending' "
-                 "WHERE journalist_id = ? AND closed_at IS NULL AND id != (SELECT id FROM outreach_threads "
-                 "WHERE journalist_id = ? AND closed_at IS NULL ORDER BY opened_at DESC, id DESC LIMIT 1)",
-                 (now(), keep_id, keep_id))
+    # conversation"). The newest stays open; the others close `merged` with merged_into = the kept
+    # one (mail to them goes there: V4), and `outreach sync` tells their tasks (merge_notice,
+    # VOL-58). A merge runs without Task Buddy (also inside a pipeline or outlet-fold transaction),
+    # so the notice is left for the sync.
+    kept = conn.execute("SELECT id FROM outreach_threads WHERE journalist_id = ? AND closed_at IS NULL "
+                        "ORDER BY opened_at DESC, id DESC LIMIT 1", (keep_id,)).fetchone()
+    if kept:
+        conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'merged', merge_notice = 'pending', "
+                     "merged_into = ? WHERE journalist_id = ? AND closed_at IS NULL AND id != ?",
+                     (now(), kept[0], keep_id, kept[0]))
     conn.execute(
         "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
         "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",
@@ -114,26 +127,30 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         conn.execute("COMMIT")
 
 
-def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None, gmail=None) -> dict:
+def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None, gmail=None,
+           at: datetime | None = None) -> dict:
     """GDPR erasure: remove the person, their contacts and author links; keep anonymised articles.
 
     With suppress (the default) their email addresses go to the suppression list and a hash of
     their name blocks re-creation from future bylines.
 
     Outreach (VOL-58): tb and gmail are the TaskBuddy and Gmail clients, None when outreach is not
-    configured. Before the database changes, every conversation task loses `approved` (no pending
-    send goes out) and is deleted, including a task whose create answer was lost (a thread without
+    configured. First every open conversation of the person closes `deleted` (committed at once):
+    `outreach send` claims only open conversations, so no new send starts (V2). A `sending` claim
+    younger than SEND_IN_FLIGHT may still reach Gmail: the erasure then raises SendInProgress and
+    changes nothing else (the close stays; run it again later). Then every conversation task loses
+    `approved` and is deleted, including a task whose create answer was lost (a thread without
     `tb_task_key` is looked up by its marker), and every Gmail thread of the conversations goes to
-    the trash: the threads on the thread and message rows, plus the thread of a send in doubt
-    (`sending`/`uncertain`, looked up by its Message-ID). An item already gone counts as done. Any
-    other failure raises with the database unchanged, so a rerun finishes. Then the outreach rows
-    are anonymised (kind, dates and outcome stay for the tally).
+    the trash: the threads on the thread and message rows, plus the thread of an older send in
+    doubt (`sending`/`uncertain`, looked up by its Message-ID). An item already gone counts as done.
+    Any other failure raises with nothing else changed, so a rerun finishes. Then the outreach rows
+    are anonymised (kind, dates and outcome stay for the tally). at (UTC) is for tests.
     """
     row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
     if row is None:
         raise KeyError(f"journalist {journalist_id} not found")
     name = row["full_name"]
-    external = _outreach_external(conn, journalist_id, tb, gmail)
+    external = _outreach_external(conn, journalist_id, tb, gmail, at or datetime.now(UTC))
     emails = [r[0] for r in conn.execute(
         "SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'", (journalist_id,))]
     article_ids = [r[0] for r in conn.execute(
@@ -190,17 +207,14 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None
             "outreach_threads_anonymised": len(thread_ids), **external}
 
 
-def _outreach_external(conn, journalist_id: int, tb, gmail) -> dict:
-    """Cancel, delete and trash the person's outreach items in Task Buddy and Gmail (before the
-    database transaction). Raises with nothing changed in press.db when outreach is needed but not
-    configured, or when a service fails other than with "not found"."""
-    from .apis import NotFound
-
-    threads = conn.execute("SELECT id, tb_task_key, gmail_thread_id, marker FROM outreach_threads "
+def _outreach_items(conn, journalist_id: int, tb, gmail):
+    """(threads, messages, tasks, lost markers, Gmail threads, Message-IDs in doubt) of the person's
+    conversations; raises when outreach is needed but not configured."""
+    threads = conn.execute("SELECT id, tb_task_key, gmail_thread_id, marker, closed_at FROM outreach_threads "
                            "WHERE journalist_id = ?", (journalist_id,)).fetchall()
     ids = [t["id"] for t in threads]
     marks = ",".join("?" * len(ids))
-    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state FROM outreach_messages "
+    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state, at FROM outreach_messages "
                             f"WHERE thread_id IN ({marks})", ids).fetchall() if ids else []
     tasks = list(dict.fromkeys(t["tb_task_key"] for t in threads if t["tb_task_key"]))
     # A thread without a task may have one whose create answer was lost: its marker finds it.
@@ -214,12 +228,37 @@ def _outreach_external(conn, journalist_id: int, tb, gmail) -> dict:
         raise RuntimeError(f"journalist {journalist_id} has outreach conversations in Task Buddy or Gmail, but "
                            "outreach is not configured (OUTREACH_* and TASKBUDDY_* variables); nothing was changed. "
                            "Run the delete where outreach is configured (the production worker).")
+    return threads, messages, tasks, lost, gmail_threads, in_doubt
+
+
+def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dict:
+    """Close the person's open conversations (committed), then cancel, delete and trash their
+    outreach items in Task Buddy and Gmail (before the database transaction). Raises with nothing
+    changed in press.db when outreach is needed but not configured; raises SendInProgress, or a
+    service error other than "not found", with only the close done."""
+    from .apis import NotFound
+
+    threads, *_ = _outreach_items(conn, journalist_id, tb, gmail)
+    if any(t["closed_at"] is None for t in threads):
+        # V2: `outreach send` claims only an open conversation (one INSERT … WHERE EXISTS), so after
+        # this commit no new send starts. A closed `deleted` row is never reopened by mail.
+        conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'deleted' "
+                     "WHERE journalist_id = ? AND closed_at IS NULL", (now(), journalist_id))
+    # Read again: a claim taken just before the close is seen now.
+    threads, messages, tasks, lost, gmail_threads, in_doubt = _outreach_items(conn, journalist_id, tb, gmail)
+    for m in messages:
+        if m["state"] == "sending" and at - datetime.fromisoformat(m["at"]) < SEND_IN_FLIGHT:
+            raise SendInProgress(
+                f"journalist {journalist_id}: send in progress, run again in 15 minutes (an outreach send was "
+                f"claimed at {m['at']} and may still reach Gmail). Their conversations are closed, so no new "
+                "send starts; nothing else was changed.")
     for marker in lost:
         found = tb.find_by_marker(marker)
         if found and found["task"]["key"] not in tasks:
             tasks.append(found["task"]["key"])
     deleted = trashed = 0
-    # `approved` off first: a send that runs while this delete is half done finds nothing to send.
+    # `approved` off first, so a task a failed delete leaves behind holds no approval. (Sends are
+    # already fenced by the close above: the claim needs an open conversation.)
     for key in tasks:
         try:
             tb.update_task(key, remove_labels=["approved"])

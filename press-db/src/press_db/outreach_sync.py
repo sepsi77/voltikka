@@ -12,12 +12,17 @@ closing, expiry of never-approved first drafts).
 Inbound mail is matched by Gmail thread id (the thread's current one or the thread of any of its
 recorded messages, so mail in an earlier Gmail thread of the conversation still matches); a
 delivery report by the original Message-ID in its text; an unmatched message from a known
-journalist's address goes to that journalist's newest thread (agent decision D8).
+journalist's address goes to that journalist's newest thread (agent decision D8). Mail matching a
+conversation a merge closed goes to the conversation it was merged into (`merged_into`, V4); a
+merged or erased (`deleted`) row is never reopened. A reply or journalist-started message makes its
+Gmail thread the answer target, so the answer goes where the journalist wrote (V4).
 Classification order: bounce (a delivery report whose Action is failed; other reports are
 auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
 unknown senders stays in Gmail unrecorded. DMARC aggregate reports come to this mailbox on purpose
 (user decision 2026-12-06): they are skipped before any matching, so they are never a reply,
-opt-out or bounce of a conversation, and they stay in Gmail.
+opt-out or bounce of a conversation, and they stay in Gmail. A report is known by its RFC 7489
+subject, or by a sender local part with "dmarc" plus a zip, gzip or XML attachment (V8): the
+sender alone (dmarconi@…) is a person.
 
 A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
 the message unknown, and the next run (whose window has not moved, since the run did not end ok)
@@ -35,7 +40,7 @@ from . import contacts, outreach
 from .apis import ApiError, NotFound
 from .db import now as db_now
 from .outreach_mail import _COUNTED, OPEN_STATUSES, _Run, _Stop, _ts
-from .taskbuddy import no_mentions
+from .taskbuddy import draft_slot, no_mentions
 
 JOB = "outreach_sync"
 FIRST_WINDOW_DAYS = 30
@@ -93,12 +98,16 @@ def opt_out_word(text: str, words) -> str | None:
 
 
 _DMARC_SUBJECT = re.compile(r"^\s*report\s+domain:", re.IGNORECASE)
+_REPORT_FILES = ("application/zip", "application/gzip", "application/x-gzip", "application/xml", "text/xml")
 
 
 def _is_dmarc_report(msg) -> bool:
-    """A DMARC aggregate report (RFC 7489 7.2.1.1: subject "Report Domain: <d> Submitter: <s>
-    Report-ID: <id>", zipped XML attached), or any mail from a sender's dmarc reporting address."""
-    return bool(_DMARC_SUBJECT.match(msg.subject or "")) or "dmarc" in msg.from_addr.partition("@")[0]
+    """A DMARC aggregate report: the RFC 7489 7.2.1.1 subject "Report Domain: <d> Submitter: <s>
+    Report-ID: <id>", or a sender whose local part has "dmarc" and a zip, gzip or XML attachment
+    (V8: the sender alone is not enough, dmarconi@… is a person)."""
+    if _DMARC_SUBJECT.match(msg.subject or ""):
+        return True
+    return "dmarc" in msg.from_addr.partition("@")[0] and any(t in _REPORT_FILES for t in msg.attachment_types)
 
 
 def _is_report(msg) -> bool:
@@ -249,10 +258,9 @@ class _Sync(_Run):
             except NotFound:
                 self.ledger.count("task missing")
         self._reopen(thread["id"])
-        if kind == "manual":
-            # D8: answers go to the thread the journalist started.
-            self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ?",
-                              (msg.thread_id, thread["id"]))
+        # Answers go where the journalist wrote: the thread they started (D8), or the earlier Gmail
+        # thread of the conversation they replied in (V4).
+        self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ?", (msg.thread_id, thread["id"]))
         self._record(thread["id"], "in", kind, msg, "received")
         self.ledger.count(f"inbound: {kind}")
 
@@ -313,11 +321,10 @@ class _Sync(_Run):
                     thread = self.conn.execute("SELECT * FROM outreach_threads WHERE id = ?",
                                                (thread["id"],)).fetchone()
             if thread["tb_task_key"]:
-                kept = self.conn.execute(
-                    "SELECT tb_task_key, batch_key FROM outreach_threads WHERE journalist_id = ? AND closed_at IS NULL "
-                    "ORDER BY opened_at DESC, id DESC LIMIT 1", (thread["journalist_id"],)).fetchone()
-                into = (kept["tb_task_key"] or f"the conversation of batch {kept['batch_key']}") if kept \
-                    else "another conversation"
+                kept = self._live(thread)
+                kept = kept if kept["id"] != thread["id"] else None
+                into = (kept["tb_task_key"] or f"the conversation of batch {outreach.original_batch(kept['batch_key'])}") \
+                    if kept else "another conversation"
                 self._end_task(thread, f"Merged ({self.today}): this journalist was merged with a duplicate "
                                        f"row. This conversation is closed; it was merged into {into}.",
                                prefix="Merged (")
@@ -360,16 +367,34 @@ class _Sync(_Run):
 
     def _request_follow_up(self, thread, first_at: datetime) -> None:
         """One follow-up request per conversation, resumable (review M4): the stored state
-        `follow_up_request` goes `requested` before Task Buddy is called and `handed` after the
-        assignment. A `requested` row is finished by the next run: the comment only when the task
-        has none yet, then the assignment."""
-        if thread["follow_up_request"] == "handed":
+        `follow_up_request` goes `requested:<N>` (N the newest draft slot then) before Task Buddy is
+        changed and `handed` after the assignment. A `requested:<N>` row is finished by the next
+        run: when the task already has a draft newer than N, the agent got the request and drafted
+        (and may have handed back, even had it approved), so it only becomes `handed` (V11);
+        otherwise the comment only when the task has none yet, then the assignment unless the agent
+        already has the task."""
+        state = thread["follow_up_request"] or ""
+        if state == "handed":
             return
-        resumed = thread["follow_up_request"] == "requested"
         key = thread["tb_task_key"]
-        self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'requested' WHERE id = ?", (thread["id"],))
         try:
             task = self._tb(self.tb.get_task, key)
+        except NotFound:
+            return self.ledger.count("task missing")
+        newest = max([n for d in task.get("documents") or [] if (n := draft_slot(d.get("path") or "", key))]
+                     or [0])
+        if state.startswith("requested"):
+            asked_at = state.partition(":")[2]
+            if asked_at.isdigit() and newest > int(asked_at):
+                self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'handed' WHERE id = ?",
+                                  (thread["id"],))
+                return self.ledger.count("follow-up already drafted")
+            resumed = True
+        else:
+            resumed = False
+            self.conn.execute("UPDATE outreach_threads SET follow_up_request = ? WHERE id = ?",
+                              (f"requested:{newest}", thread["id"]))
+        try:
             if not any((c.get("body_md") or "").startswith(FOLLOW_UP_HEADING) for c in task.get("comments") or []):
                 self._tb(self.tb.comment, key, f"{FOLLOW_UP_HEADING}{self.today})\n\nNo reply since the first message "
                                                f"of {outreach.helsinki_date(_ts(first_at))}. Draft one follow-up.")
@@ -422,7 +447,10 @@ class _Sync(_Run):
         return done
 
     def _reopen(self, thread_id: int) -> None:
-        self.conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ?", (thread_id,))
+        """A closed conversation opens again, except one a merge (`merged`) or an erasure in progress
+        (`deleted`) closed: those never come back (V2, V4)."""
+        self.conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ? "
+                          "AND COALESCE(close_reason, '') NOT IN ('merged', 'deleted')", (thread_id,))
 
     def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> None:
         self.conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
@@ -435,10 +463,24 @@ class _Sync(_Run):
         target, and mail that still arrives in the earlier thread must match too."""
         if not gmail_thread_id:
             return None
-        return self.conn.execute(
+        return self._live(self.conn.execute(
             "SELECT * FROM outreach_threads WHERE gmail_thread_id = ? OR id IN "
             "(SELECT thread_id FROM outreach_messages WHERE gmail_thread_id = ?) ORDER BY id DESC LIMIT 1",
-            (gmail_thread_id, gmail_thread_id)).fetchone()
+            (gmail_thread_id, gmail_thread_id)).fetchone())
+
+    def _live(self, thread):
+        """The conversation that carries on for thread: a row a merge closed hands over to the one it
+        was merged into (`merged_into`, followed through later merges), V4. Mail never reopens the
+        merged row, and the kept conversation's task gets the reply."""
+        seen = set()
+        while thread is not None and thread["close_reason"] == "merged" and thread["merged_into"] \
+                and thread["id"] not in seen:
+            seen.add(thread["id"])
+            into = self.conn.execute("SELECT * FROM outreach_threads WHERE id = ?", (thread["merged_into"],)).fetchone()
+            if into is None:
+                break
+            thread = into
+        return thread
 
     def _bounced_thread(self, msg):
         """The thread of our message whose Message-ID the delivery report quotes."""
@@ -452,8 +494,8 @@ class _Sync(_Run):
 
     def _journalist_thread(self, email: str):
         """D8: the newest conversation (with a task) of the journalist this address belongs to."""
-        return self.conn.execute(
+        return self._live(self.conn.execute(
             "SELECT * FROM outreach_threads WHERE tb_task_key IS NOT NULL AND journalist_id IN ("
             "SELECT journalist_id FROM contacts WHERE type = 'email' AND value = ? AND journalist_id IS NOT NULL "
             "UNION SELECT journalist_id FROM outreach_threads WHERE recipient_email = ? AND journalist_id IS NOT NULL) "
-            "ORDER BY opened_at DESC, id DESC LIMIT 1", (email, email)).fetchone()
+            "ORDER BY opened_at DESC, id DESC LIMIT 1", (email, email)).fetchone())
