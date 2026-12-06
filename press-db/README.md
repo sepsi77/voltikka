@@ -248,19 +248,31 @@ it neither suppresses the addresses nor sweeps them from Gmail (the conversation
 Gmail threads still go).
 
 **The erasure refuses while outreach runs (VOL-58 D22).** If any outreach run (plan, mail, sync,
-send, tally) is in progress, `delete-journalist` changes nothing, says which run blocks it and
-exits 2. Wait for that run to finish (or pause the `press-db-outreach` schedule) and run the
-command again. A run that crashed stays "running" in `runs`: check that no outreach process is
-running, then add `--force`. Before that, trash by hand in Gmail Sent any message the crashed run
-left unconfirmed (`sending` or `uncertain`) to a desk address another journalist also has: the
-clean-up does not sweep shared addresses.
+send, tally) is in progress, or the person has a send Gmail never confirmed (`sending` or
+`uncertain`), `delete-journalist` changes nothing, says what blocks it (with the send's
+Message-ID) and exits 2. For a run: wait for it to finish (or pause the press-db schedules
+`press-db-weekly`, `outreach-mail`, `outreach-reviews` and `outreach-tally`, as in AGENTS.md,
+"Release procedure for the press-db group") and run the command again. A run that crashed stays
+"running" in `runs`: check that no outreach process is running, then add `--force`.
+
+Known limits (D22/D24/D25):
+
+- `--force` skips both checks (D24). Before it, find each unconfirmed send the refusal names in
+  Gmail Sent by its Message-ID and trash it by hand: after the erasure nothing points at it, and
+  the clean-up does not sweep a desk address another journalist also has.
+- Mail from an erased address that Gmail puts in Spam after the erasure is not trashed; Gmail
+  deletes spam after 30 days, and the erasure's sweep covers spam that was already there.
+- A Task Buddy task created after the client timed out is missed by the clean-up; the next
+  `erasure-cleanup` run after the next tick finds it by its marker.
+- Run one erasure or clean-up at a time.
 
 Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to
 the suppression list and their conversations are anonymised (no person, address, task, Gmail or
 Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally; an open
 conversation closes `deleted`, a send in doubt becomes `uncertain`). From that commit on no new
-send, task or reply handoff starts for the person, and `outreach sync` trashes later mail from
-the erased addresses. The transaction also records what is left to do outside press.db
+send, task or reply handoff starts for the person, and `outreach sync` trashes each later message
+from the erased addresses (that message only, not its Gmail thread), also when an opt-out had
+suppressed the address first. The transaction also records what is left to do outside press.db
 (`erasure_leftovers`): the conversation tasks, their Gmail threads, and the person's addresses.
 The command then does that work: each task is renamed `Outreach: poistettu` and deleted, each
 Gmail thread goes to the trash (Gmail empties it after 30 days), and every thread from or to the
@@ -308,8 +320,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `outreach.first_message_block`.
 - `send` mails the newest `draft-N.md` of every task labelled `outreach` + `approved` and assigned
   to `OUTREACH_OWNER`, with the text as it is at send time. Right before sending, the task is read
-  again: if `approved` is gone or the task is no longer Seppo's, nothing is sent and nothing is
-  commented (the next run decides again). An approval is for the draft Seppo saw: if a newer draft
+  again: if `approved` is gone or the task is no longer Seppo's, or a journalist's message has
+  arrived meanwhile, nothing is sent and nothing is commented (the next run decides again). An approval is for the draft Seppo saw: if a newer draft
   exists or the draft was edited after it was read, nothing is sent, `approved` is removed and one
   comment says `Approval removed (draft-N): the draft changed after approval; approve again to
   send.` Seppo adds `approved`; the worker
@@ -321,11 +333,12 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   blocks (that also closes the conversation), or a follow-up or answer to an address that is
   suppressed or bounced (that closes it too). Deferred, with one comment, and sent by a later run:
   the daily cap (15 sends per Helsinki day, Seppo's own Gmail messages included) or the outlet's
-  first message of the ISO week. A journalist's message that is not answered yet makes the draft an
+  first message of the ISO week, both counted on the date and week of the moment of the send. A journalist's message that is not answered yet makes the draft an
   answer, also when the journalist wrote first. Follow-ups and answers go in the Gmail thread with
   "Re: " and the subject of the message they reply to, read from Gmail (Gmail threads a message
   only when the subject matches), not the draft's `Subject:` line. If that message was deleted
-  from Gmail or has a blank subject, an earlier one of the thread gives the subject; if none can,
+  from Gmail, cannot be read from it or has a blank subject, an earlier one of the thread gives the
+  subject; if none can,
   the send waits with a `Deferred (draft-N): the Gmail thread's subject could not be read` comment.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
@@ -346,7 +359,9 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `Action: failed`) marks the address invalid and closes it; a delay or success report and an
   out-of-office are recorded and change nothing. Any other
   reply, or a new message from a journalist we wrote to, takes `approved` off and goes to the
-  agent with the reply's text in a comment (an `@name` in it notifies nobody). Seppo's own answers
+  agent with the reply's text in a comment (an `@name` in it notifies nobody). If a handoff that
+  stopped halfway is finished later and the reply is no longer in Gmail, the comment says so and
+  names the press.db message, and the task goes to Seppo instead. Seppo's own answers
   in Gmail are recorded as sent. Every Gmail list is read to its last page. The agent's `opt-out`
   label is applied again by the next run when Task Buddy failed halfway.
   Seven days after a first message without a reply the task gets one `Follow-up request` comment

@@ -166,6 +166,8 @@ class FakeGmail(_Server):
             return "attachment", self._authed(self._attachment), m.groups()
         if method == "POST" and (m := re.fullmatch(rf"{api}/threads/([^/]+)/trash", path)):
             return "trash", self._authed(self._trash), m.groups()
+        if method == "POST" and (m := re.fullmatch(rf"{api}/messages/([^/]+)/trash", path)):
+            return "trash_message", self._authed(self._trash_message), m.groups()
         return None
 
     def error_body(self, status, message):
@@ -416,6 +418,13 @@ class FakeGmail(_Server):
             m["labelIds"] = [lbl for lbl in m["labelIds"] if lbl not in ("INBOX", "UNREAD")] + ["TRASH"]
         return 200, {"id": args[0], "messages": [{"id": m["id"], "threadId": m["threadId"],
                                                     "labelIds": m["labelIds"]} for m in thread]}
+
+    def _trash_message(self, args, **_):
+        m = self.messages.get(args[0])
+        if not m:
+            return 404, self.error_body(404, "Requested entity was not found.")
+        m["labelIds"] = [lbl for lbl in m["labelIds"] if lbl not in ("INBOX", "UNREAD")] + ["TRASH"]
+        return 200, {"id": m["id"], "threadId": m["threadId"], "labelIds": m["labelIds"]}
 
     @staticmethod
     def _subject(raw: bytes) -> str:

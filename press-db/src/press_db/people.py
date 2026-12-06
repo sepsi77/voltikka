@@ -122,7 +122,8 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
 
 
 class OutreachRunning(RuntimeError):
-    """`delete-journalist` refused: an outreach run is `running` (VOL-58 D22)."""
+    """`delete-journalist` refused: an outreach run is `running` (VOL-58 D22), or the person has a
+    send Gmail may hold that press.db cannot find again (`sending`/`uncertain`, CodeRabbit round 3)."""
 
 
 # Every outreach job's run row (cli: outreach_plan_reviews, outreach_plan_pitches, outreach_send,
@@ -138,7 +139,9 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, force: 
     re-creation from future bylines.
 
     One SQLite transaction (BEGIN IMMEDIATE), no outreach client needed (VOL-58 D21). D22: it
-    refuses (OutreachRunning, nothing changed) while any outreach run has a `running` runs row. The
+    refuses (OutreachRunning, nothing changed) while any outreach run has a `running` runs row, and
+    while the person has a `sending` or `uncertain` send (Gmail may hold it; only its Message-ID,
+    which the erasure clears, could find it; the operator checks Gmail Sent first). The
     check is inside the transaction, and every outreach job inserts its run row as one autocommit
     statement that needs the same write lock, so the two serialize: a run that started first makes
     the erasure refuse, and a run that starts after the commit sees the suppression and the
@@ -155,9 +158,23 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, force: 
         running = [] if force else conn.execute(
             "SELECT id, job, started_at FROM runs WHERE status = 'running' AND substr(job, 1, ?) = ? ORDER BY id",
             (len(OUTREACH_JOB_PREFIX), OUTREACH_JOB_PREFIX)).fetchall()
+        # A send Gmail may have taken but press.db never confirmed has no Gmail thread id, and the
+        # erasure clears its Message-ID: nothing could find it again. The operator finds it in
+        # Gmail Sent first (CodeRabbit round 3). Both reasons are named, so a --force after a
+        # crashed run's refusal still knows the Message-ID.
+        unconfirmed = [] if force else conn.execute(
+            "SELECT m.rfc_message_id, m.state, m.at FROM outreach_messages m JOIN outreach_threads t "
+            "ON t.id = m.thread_id WHERE t.journalist_id = ? AND m.direction = 'out' "
+            "AND m.state IN ('sending', 'uncertain') ORDER BY m.id", (journalist_id,)).fetchall()
+        reasons = []
         if running:
-            raise OutreachRunning("outreach run in progress: " + ", ".join(
+            reasons.append("outreach run in progress: " + ", ".join(
                 f"{r['job']} (run {r['id']}, started {r['started_at']})" for r in running))
+        if unconfirmed:
+            reasons.append("unconfirmed send: " + ", ".join(
+                f"{r['state']} {r['rfc_message_id']} at {r['at']}" for r in unconfirmed))
+        if reasons:
+            raise OutreachRunning("; ".join(reasons))
         result = _erase(conn, journalist_id, reason, suppress)
     except BaseException:
         conn.execute("ROLLBACK")
@@ -239,7 +256,10 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
                      f"closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})", [stamp, *thread_ids])
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))
     if suppress:
-        conn.executemany("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+        # An upsert: an address an opt-out suppressed first takes the erasure reason, so `outreach
+        # sync` trashes its later mail too (CodeRabbit round 3).
+        conn.executemany("INSERT INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT (email) DO UPDATE SET reason = excluded.reason, added_at = excluded.added_at",
                          [(email, f"deleted: {reason}", stamp) for email in addresses])
         conn.execute("INSERT OR IGNORE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
                      (name_hash(name), reason, stamp))

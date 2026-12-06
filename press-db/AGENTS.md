@@ -219,19 +219,38 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **Erasure and concurrency (D21/D22):** in-flight races between an erasure and an outreach run are
   excluded, not compensated. Inside its `BEGIN IMMEDIATE`, `people.delete` refuses
   (`people.OutreachRunning`; `delete-journalist` prints "refused, nothing changed" and exits 2) when
-  any `runs` row of an outreach job (`job` starting `outreach_`) is `running`. A run inserts its
+  any `runs` row of an outreach job (`job` starting `outreach_`) is `running`, and while the person
+  has a send in `sending` or `uncertain` (CodeRabbit round 3: Gmail may hold it, it has no stored
+  Gmail thread, and the erasure clears its Message-ID, so nothing could find it afterwards; the
+  message names both reasons and the Message-ID). A run inserts its
   `running` row (`Ledger.__init__`, one autocommit INSERT) under the same SQLite write lock, so a
   run either started before the erasure's lock (the erasure sees it and refuses) or waits for the
   commit and then sees the erasure. So no plan, send or sync step can hold a row the erasure
   changed, and the old compensation (deleting a task created for an erased row, trashing a send
   that Gmail took after the erasure, `message_id` leftovers, guards on `journalist_id IS NOT NULL`)
-  is gone. When it refuses: wait for the tick to finish (or pause the `press-db-outreach`
-  schedule) and run it again. A run that crashed stays `running` for ever: check that no outreach
-  process runs, then add `--force` (skips only the check). Known limit (agent decision with D22): a send that the crashed run left `sending`/`uncertain` has no stored Gmail thread, and the sweep skips a desk address another journalist also has; before `--force`, find such a send in Gmail Sent and trash it by hand. After the erasure, run the clean-up again
-  after the next tick (below). **Mail after the erasure:** `outreach sync` trashes the Gmail thread
-  of inbound mail whose sender is suppressed with an erasure reason (`deleted:…`) and is no longer
-  any contact's, check owner's or live conversation's address (ledger `trashed: mail from an erased
-  address`); mail from an opt-out address (`opt-out reply …`) is not trashed.
+  is gone. When it refuses for a run: wait for the tick to finish (or pause the `press-db` group's
+  schedules `press-db-weekly`, `outreach-mail`, `outreach-reviews` and `outreach-tally`, as in
+  "Release procedure for the press-db group" above) and run it again. A run that crashed stays
+  `running` for ever: check that no outreach process runs, then add `--force` (skips both checks).
+  When it refuses for an unconfirmed send: see D24 below, then add `--force`. After the erasure,
+  run the clean-up again after the next tick (below). **Known limits (D22/D24/D25):**
+  - D24 (agent decision with D22): the forced path covers both refusals. Before `--force`, find
+    every `sending`/`uncertain` send the refusal names in Gmail Sent (by its Message-ID) and trash
+    it by hand: it has no stored Gmail thread, the erasure clears its Message-ID, and the sweep
+    skips a desk address another journalist also has.
+  - Mail from an erased address that Gmail puts in Spam after the erasure is not trashed by sync
+    (the inbound list leaves spam out). Gmail deletes spam after 30 days, and the sweep at erasure
+    time covers spam that already exists.
+  - Task Buddy can finish a create after the client timed out, so the clean-up misses that task.
+    Remedy: run `erasure-cleanup` again after the next tick; the marker search finds it.
+  - Erasure and clean-up are single-operator commands: do not run two at once.
+
+  **Mail after the erasure:** `outreach sync` trashes the inbound message (only that message, not
+  its Gmail thread, which can hold another journalist's mail: CodeRabbit round 3,
+  `Gmail.trash_message`) whose sender is suppressed with an erasure reason (`deleted:…`) and is no
+  longer any contact's, check owner's or live conversation's address (ledger `trashed: mail from an
+  erased address`); mail from an opt-out address (`opt-out reply …`) is not trashed. The erasure
+  upserts its reason, so an address an opt-out suppressed first takes `deleted:…` too.
   **Clean-up (`people.erasure_cleanup`, best effort, idempotent):** `delete-journalist` runs it
   after the commit, prints what failed and exits 1 while anything is left; `press-db
   erasure-cleanup` is the one retry entry point (same exit rule). Nothing runs it automatically.
@@ -357,7 +376,12 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   (Greptile #2; the CLI path passes no clock, so `send` uses the live clock). **Re-read after the
   claim (lead addendum):** label and assignee are read once more after the claim insert, right
   before Gmail; an approval gone by then (or a failed read) deletes the unsent `sending` claim
-  (ledger `skipped after the claim: …`), so it never becomes `uncertain`. The `sending` row (Message-ID
+  (ledger `skipped after the claim: …`), so it never becomes `uncertain`. Then press.db is read once
+  more: an inbound message of the conversation inserted after the claim (row id above the claim's;
+  a sync beside this send, its handoff pending or done) also deletes the claim (ledger `skipped
+  after the claim: mail came in`; CodeRabbit round 3). This narrows, but does not close, the window
+  between that read and Gmail; the scheduled `outreach mail` runs sync and send one after the
+  other, so only a hand-run `outreach sync` during a send can fall in it. The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -389,8 +413,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   line of the body (`outreach_mail.has_opt_out_line`; straight quotes count as ”, spacing is
   folded). Without it: not sent, `approved` off and a comment that quotes the line (ledger `not
   sent: no opt-out line`); the thread stays open for a fixed draft. Answers are exempt. Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer/manual
-  (Seppo's Gmail messages count: review M22; `sending`/`sent`/`uncertain`) on today's Helsinki date, and for first messages
-  `outlet_week_first_messages` on other threads of the same outlet in the ISO week; `approved`
+  (Seppo's Gmail messages count: review M22; `sending`/`sent`/`uncertain`) on the Helsinki date, and for first messages
+  `outlet_week_first_messages` on other threads of the same outlet in the ISO week, both of the
+  live clock read at each claim, not of the run's start (round 3: a run that crosses Helsinki
+  midnight counts its later claims on the new day); `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
   `References` = all of them, auto-replies and bounces excluded; only messages whose
@@ -398,8 +424,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   earlier thread's mail is not referenced). **Their subject is read from
   Gmail (review M3/M27, `_thread_subject`):** the subject of the newest recorded message (auto and
   bounce aside) in the Gmail thread the send goes to that Gmail returns with a nonblank subject,
-  with "Re: " unless it starts with Re:/VS:. A message deleted from Gmail (404, V7) or with a blank
-  subject (PLT-V-003) is passed over for an earlier one; when none is usable (also when no message
+  with "Re: " unless it starts with Re:/VS:. A message deleted from Gmail (404, V7), one Gmail fails
+  to serve (an `ApiError`, e.g. its text part's attachment answers 404: CodeRabbit round 3; logged,
+  the run goes on) or one with a blank subject (PLT-V-003) is passed over for an earlier one
+  (press.db stores no subject); when none is usable (also when no message
   of the thread is recorded), the send is deferred before the claim (`Deferred (draft-N): the Gmail
   thread's subject could not be read`, `approved` stays) and Seppo checks the thread. The draft's
   `Subject:` goes out on a first message, and on a follow-up only when the conversation has no
@@ -482,8 +510,12 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   (`resume_handoffs`) finishes it. When the task already has the comment with that Gmail line,
   only the assignment is repeated, and only when nothing is newer since the comment (the agent is
   not the assignee, no `approved`, no draft written after it: agent decision, modelled on V11);
-  labels are not touched again. A pending row of an erased or suppressed conversation is just
-  cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
+  labels are not touched again. When the resume finds the reply gone from Gmail (CodeRabbit round
+  3), it does not clear silently: approval off, the comment `Reply from the journalist (<date>)` +
+  the Gmail line + `The reply is no longer in Gmail; see press.db message <row id>
+  (outreach_messages).`, status todo and `OUTREACH_OWNER` assigned (not the agent: there is no text
+  to draft from); ledger `handoff resumed: reply gone from Gmail`, never `task missing`. A pending
+  row of an erased or suppressed conversation is just cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
   that answers 404 while its message exists is an `ApiError` (the sync stops and retries), not
   `NotFound`.
   **No mentions from outside text (review M21, `taskbuddy.no_mentions`):** Task Buddy notifies every

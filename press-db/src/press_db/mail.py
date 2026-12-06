@@ -162,6 +162,10 @@ class Gmail:
     def trash_thread(self, thread_id: str) -> None:
         self._request("POST", f"/threads/{thread_id}/trash", "Gmail trash")
 
+    def trash_message(self, message_id: str) -> None:
+        """One message to the trash (users.messages.trash), its thread's other messages untouched."""
+        self._request("POST", f"/messages/{message_id}/trash", "Gmail trash message")
+
     # -- plumbing -------------------------------------------------------------------------
     def _access_token(self) -> str:
         if self._token and time.monotonic() < self._token_expires:

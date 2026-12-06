@@ -65,7 +65,8 @@ def _ts(at: datetime) -> str:
 def send(conn, settings, ledger, tb, gmail, now: datetime | None = None, clock=None) -> None:
     """One `outreach send` run. now (UTC) is for tests; the Helsinki date of it is "today". clock
     gives the time of each send claim (tests; default: the real time, or now when now is given).
-    The run date, the cap and the windows stay on the run's start; only the claims read the clock."""
+    The run date and the windows stay on the run's start; the claims, the daily cap and the
+    outlet-week limit read the clock (each at its claim)."""
     if clock is None and now is None:
         clock = lambda: datetime.now(UTC)   # noqa: E731 (CodeRabbit: a claim's time is its insert time)
     run = _Run(conn, settings, ledger, tb, gmail, now or datetime.now(UTC), clock)
@@ -395,22 +396,27 @@ class _Run:
         return "follow_up"
 
     def _defer_reason(self, thread, kind: str) -> str | None:
+        """The daily cap and the outlet-week limit, on the Helsinki date and ISO week of the live
+        clock the claim reads (CodeRabbit round 3), not the run's start: a run that crosses Helsinki
+        midnight counts a later claim toward the new day."""
+        live = self.clock()
+        day = live.astimezone(outreach.HELSINKI).date()
         cap = int(self.settings.get("outreach.daily_send_cap", 15))
-        since = _ts(self.now - timedelta(days=2))
+        since = _ts(live - timedelta(days=2))
         sends = [r[0] for r in self.conn.execute(
             f"SELECT at FROM outreach_messages WHERE direction = 'out' AND kind IN ({', '.join('?' * len(_SENDS))}) "
             "AND state IN (?, ?, ?) AND at >= ?", (*_SENDS, *_HELD, since))]
-        if sum(outreach.helsinki_date(at) == self.today for at in sends) >= cap:
-            return f"the daily cap of {cap} sends is reached for {self.today}"
+        if sum(outreach.helsinki_date(at) == day for at in sends) >= cap:
+            return f"the daily cap of {cap} sends is reached for {day}"
         if kind != "first" or thread["outlet_id"] is None:
             return None
         limit = int(self.settings.get("outreach.outlet_week_first_messages", 1))
-        week = self.today.isocalendar()[:2]
+        week = day.isocalendar()[:2]
         firsts = [r[0] for r in self.conn.execute(
             "SELECT m.at FROM outreach_messages m JOIN outreach_threads t ON t.id = m.thread_id "
             "WHERE t.outlet_id = ? AND t.id != ? AND m.direction = 'out' AND m.kind = 'first' "
             "AND m.state IN (?, ?, ?) AND m.at >= ?",
-            (thread["outlet_id"], thread["id"], *_HELD, _ts(self.now - timedelta(days=8))))]
+            (thread["outlet_id"], thread["id"], *_HELD, _ts(live - timedelta(days=8))))]
         if sum(outreach.helsinki_date(at).isocalendar()[:2] == week for at in firsts) >= limit:
             return f"the outlet already had {limit} first message(s) in ISO week {week[0]}-W{week[1]:02d}"
         return None
@@ -456,6 +462,15 @@ class _Run:
             self.conn.execute("DELETE FROM outreach_messages WHERE id = ? AND state = 'sending'", (row_id,))
             self.ledger.count(f"skipped after the claim: {gone}")
             return
+        # CodeRabbit round 3: a sync running beside this send may have recorded mail from the
+        # journalist after the claim (its handoff pending or already done, the approval read above
+        # perhaps taken before the handoff removed it). A row id above the claim's was inserted
+        # after it. The unsent claim goes; the next run decides again.
+        if self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND direction = 'in' AND id > ?",
+                             (thread["id"], row_id)).fetchone():
+            self.conn.execute("DELETE FROM outreach_messages WHERE id = ? AND state = 'sending'", (row_id,))
+            self.ledger.count("skipped after the claim: mail came in")
+            return
         raw = compose(self.gmail.sender, self.gmail.sender_name, thread["recipient_email"], subject, body, rfc,
                       in_reply_to=refs[-1] if kind != "first" and refs else None,
                       references=refs if kind != "first" and refs else None)
@@ -488,10 +503,11 @@ class _Run:
     def _thread_subject(self, thread) -> str:
         """The subject of the newest recorded message (auto-replies and bounces aside) in the Gmail
         thread the send goes to (thread["gmail_thread_id"], set) that can be read from Gmail and has
-        a subject. A message deleted from Gmail (NotFound, V7) or with a blank subject is passed over
-        for an earlier one (PLT-V-003). _SubjectGone when none is usable: no recorded message in the
-        thread, or every one gone or blank. The caller then defers before the claim, because the
-        draft's subject would start a new Gmail thread."""
+        a subject. A message deleted from Gmail (NotFound, V7), one Gmail fails to serve (ApiError,
+        e.g. an attachment 404) or one with a blank subject is passed over for an earlier one
+        (PLT-V-003); press.db stores no subject. _SubjectGone when none is usable: no recorded message
+        in the thread, or every one gone, unreadable or blank. The caller then defers before the
+        claim, because the draft's subject would start a new Gmail thread."""
         rows = self.conn.execute(
             "SELECT gmail_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
             "AND gmail_message_id IS NOT NULL AND kind NOT IN ('auto', 'bounce') ORDER BY at DESC, id DESC",
@@ -502,7 +518,10 @@ class _Run:
             except NotFound:
                 continue
             except ApiError as exc:
-                raise self._down("gmail", exc) from None
+                # CodeRabbit round 3: a message Gmail cannot serve (a text part's attachment answers
+                # 404) is passed over like a deleted one; the run goes on with the next draft.
+                self.ledger.error(f"subject of Gmail message {row['gmail_message_id']}: {exc}")
+                continue
             self.ledger.outcome("gmail", True)
             if subject := msg.subject.strip():
                 return subject

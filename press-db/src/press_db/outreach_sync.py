@@ -20,8 +20,9 @@ the Gmail ids, addresses and task key of the person's rows and deletes their con
 transaction, so later mail matches none of them, and it refuses while an outreach run is
 `running` (D22), so no sync is in flight when it commits. Mail that arrives later from an address
 the erasure suppressed (reason `deleted: …`, and no other journalist has it) goes to the Gmail
-trash unread (CodeRabbit); an opt-out's suppression does not. A reply or journalist-started message
-makes its Gmail thread the answer target, so the answer goes where the journalist wrote (V4).
+trash unread, that message only (CodeRabbit); an opt-out's suppression does not. A reply or
+journalist-started message makes its Gmail thread the answer target, so the answer goes where the
+journalist wrote (V4).
 Classification order: bounce (a delivery report whose Action is failed; other reports are
 auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
 unknown senders stays in Gmail unrecorded. DMARC aggregate reports come to this mailbox on purpose
@@ -60,6 +61,8 @@ FOLLOW_UP_HEADING = "Follow-up request ("
 REPLY_HEADING = "Reply from the journalist ("
 # The line of a reply comment that names its Gmail message: a resumed handoff finds its own comment.
 GMAIL_LINE = "Gmail message: "
+# A resumed handoff whose reply Gmail no longer has: the comment says so and the owner gets the task.
+GONE_TEXT = "The reply is no longer in Gmail; see press.db message "
 
 # Reply attributions and quoted header blocks: the journalist's own text ends at the first one.
 _ATTRIBUTION = re.compile(r"\b(wrote|kirjoitti)\b.*:\s*$", re.I)
@@ -213,9 +216,10 @@ class _Sync(_Run):
         if self._erased_sender(msg.from_addr):
             # CodeRabbit (people.py:302): mail from an erased person after the clean-up swept the
             # address matches nothing; it goes to the trash unread. Not recorded, and the inbound
-            # list leaves the trash out, so it is not read again.
+            # list leaves the trash out, so it is not read again. Only this message: its Gmail
+            # thread can hold another journalist's mail (a reply-all; CodeRabbit round 3).
             try:
-                self.gmail.trash_thread(msg.thread_id)
+                self.gmail.trash_message(msg.id)
             except NotFound:
                 pass
             except ApiError as exc:
@@ -324,33 +328,38 @@ class _Sync(_Run):
                 self._handoff_done(m["id"])
                 self.ledger.count("handoff dropped: no task or suppressed")
                 continue
-            self._handoff(m["id"], m["tb_task_key"], m["gmail_message_id"], m["at"], None)
-            self.ledger.count("handoff resumed")
+            gone = self._handoff(m["id"], m["tb_task_key"], m["gmail_message_id"], m["at"], None)
+            self.ledger.count("handoff resumed: reply gone from Gmail" if gone else "handoff resumed")
 
-    def _handoff(self, row_id: int, key: str, gmail_id: str, at: str, own: str | None) -> None:
+    def _handoff(self, row_id: int, key: str, gmail_id: str, at: str, own: str | None) -> bool:
         """The Task Buddy side of a reply, then the flag cleared. When the task already has the reply
         comment (its `Gmail message: <id>` line), the stopped run got that far: nothing is taken off
         again (a newer approval stays) and nothing is posted twice; only an assignment the stopped
         run did not reach is made, and only while nothing newer happened since the comment (no draft
         written after it, the agent not on the task, no approval). Otherwise: approval off first (a
         run that stops later must not leave an approved draft to send), the comment (own text, or
-        the text read from Gmail again when resuming), the agent assigned. A Task Buddy failure
-        leaves the flag set (_Stop)."""
+        the text read from Gmail again when resuming), the agent assigned. When resuming finds the
+        reply gone from Gmail (CodeRabbit round 3), the comment says so and names the press.db row,
+        and the owner (OUTREACH_OWNER) gets the task instead of the agent: the reply cannot be
+        drafted from. A Task Buddy failure leaves the flag set (_Stop). True when the reply was gone."""
+        gone = False
         try:
             found = self._tb(self.tb.get_task, key)
             comment = next((c for c in found.get("comments") or []
                             if f"{GMAIL_LINE}{gmail_id}" in (c.get("body_md") or "").splitlines()), None)
             if comment is not None:
+                gone = GONE_TEXT in (comment.get("body_md") or "")
                 if not self._handed_since(found, comment):
-                    self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
+                    self._tb(self.tb.update_task, key, status="todo", assignee=self.owner if gone else self.agent)
             else:
                 self._tb(self.tb.update_task, key, remove_labels=["approved", "declined"])
-                text = self._reply_text(gmail_id, at, own)
+                text, gone = self._reply_text(row_id, gmail_id, at, own)
                 self._tb(self.tb.comment, key, text)
-                self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
+                self._tb(self.tb.update_task, key, status="todo", assignee=self.owner if gone else self.agent)
         except NotFound:
             self.ledger.count("task missing")
         self._handoff_done(row_id)
+        return gone
 
     def _handed_since(self, found: dict, comment: dict) -> bool:
         """After the reply comment something newer happened: the agent has the task, Seppo approved,
@@ -366,17 +375,18 @@ class _Sync(_Run):
         except (KeyError, TypeError, ValueError):
             return True
 
-    def _reply_text(self, gmail_id: str, at: str, own: str | None) -> str:
+    def _reply_text(self, row_id: int, gmail_id: str, at: str, own: str | None) -> tuple[str, bool]:
+        """The reply comment and whether the reply was gone from Gmail (resuming only)."""
+        head = f"{REPLY_HEADING}{outreach.helsinki_date(at)})\n{GMAIL_LINE}{gmail_id}\n\n"
         if own is None:
             try:
                 own = own_text(self.gmail.get(gmail_id).text)
             except NotFound:
-                own = "(the message is no longer in Gmail)"
+                return f"{head}{GONE_TEXT}{row_id} (outreach_messages).", True
             except ApiError as exc:
                 raise self._down("gmail", exc) from None
         # The journalist's text never notifies anyone in Task Buddy (review M21).
-        body = no_mentions(own[:COMMENT_LIMIT]) or "(no text)"
-        return f"{REPLY_HEADING}{outreach.helsinki_date(at)})\n{GMAIL_LINE}{gmail_id}\n\n{body}"
+        return head + (no_mentions(own[:COMMENT_LIMIT]) or "(no text)"), False
 
     def _handoff_done(self, row_id: int) -> None:
         self.conn.execute("UPDATE outreach_messages SET handoff_pending = 0 WHERE id = ?", (row_id,))

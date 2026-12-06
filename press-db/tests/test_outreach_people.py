@@ -90,7 +90,8 @@ def test_delete_then_cleanup_deletes_tasks_and_trashes_threads(conn, outreach_se
     t_closed = _thread(conn, jid, outlet, batch="pitch:2026-W40", task=closed_key, gmail_thread=g2, closed=True)
     fake_taskbuddy.act("tasks.delete", {"task": closed_key}, "seppo-puusa")   # already gone: counts as done
 
-    result = people.delete(conn, jid, "pyyntö")
+    # The `sending` claim makes the erasure refuse (round 3); forced, it becomes `uncertain`.
+    result = people.delete(conn, jid, "pyyntö", force=True)
     # Two tasks, two Gmail threads, one address; no marker (both rows have their task key).
     assert result["outreach_threads_anonymised"] == 2 and result["cleanup_items"] == 5
     assert fake_taskbuddy.calls == [] and fake_gmail.count("trash") == 0   # nothing external in the transaction
@@ -434,3 +435,44 @@ def test_a_run_that_starts_just_before_the_erasure_takes_the_lock_makes_it_refus
         people.delete(Conn(), jid, "pyyntö")
     assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
     other.close()
+
+
+@pytest.mark.parametrize("state", ["sending", "uncertain"])
+def test_delete_refuses_while_the_person_has_an_unconfirmed_send_and_force_proceeds(conn, settings, capsys, state):
+    """CodeRabbit (people.py:178): a send Gmail may hold that press.db never confirmed (the run that
+    claimed it finished `failed`, so no run is `running`) has no Gmail thread id, and the erasure
+    clears its Message-ID: nothing could find it again. delete-journalist refuses in the same
+    transaction, exit 2, until the operator has checked Gmail Sent and adds --force. A confirmed
+    send does not block, and no Message-ID leftover is recorded either way."""
+    jid, outlet = _journalist(conn)
+    _thread(conn, jid, outlet, task="VOL-1", state=state, at=_ago(60))
+    other, other_outlet = _journalist(conn, "Ville Muu")
+    _thread(conn, other, other_outlet, batch="review:2026-12", state=state, at=_ago(60))   # someone else's
+    with pytest.raises(people.OutreachRunning, match="unconfirmed send"):
+        people.delete(conn, jid, "pyyntö")
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert not conn.in_transaction and _leftovers(conn) == []
+    assert not conn.execute("SELECT 1 FROM suppression_list").fetchone()
+
+    assert _cli(settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 2
+    out = capsys.readouterr().out
+    assert "refused, nothing changed" in out and "unconfirmed send" in out and "Gmail Sent" in out
+    assert f"<outreach.{conn.execute('SELECT MIN(id) FROM outreach_threads').fetchone()[0]}.1.x@voltikka.fi>" in out
+
+    from press_db.ledger import Ledger
+    run = Ledger(conn, "outreach_send", None)                            # a crashed run as well: both named
+    with pytest.raises(people.OutreachRunning, match="outreach_send .*; unconfirmed send"):
+        people.delete(conn, jid, "pyyntö")
+    run.finish("failed")
+
+    _cli(settings, "delete-journalist", str(jid), "--reason", "pyyntö", "--force")
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert {kind for kind, _ in _leftovers(conn)} <= {"task", "marker", "gmail_thread", "address"}
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (other,)).fetchone()
+
+
+def test_a_confirmed_send_does_not_block_the_erasure(conn):
+    jid, outlet = _journalist(conn)
+    _thread(conn, jid, outlet, state="sent")
+    people.delete(conn, jid, "pyyntö")
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()

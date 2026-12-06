@@ -1185,3 +1185,61 @@ def test_an_attachment_404_fails_the_sync_and_outreach_mail_sends_nothing(conn, 
     assert fake_gmail.count("send") == sends and _inbound(conn, tid) == []
     ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
     assert ledger.counts["inbound: opt_out"] == 1
+
+
+# -- PR #67 round 3 (CodeRabbit) ------------------------------------------------------------------
+def test_a_resumed_handoff_whose_reply_left_gmail_tells_the_task_and_assigns_the_owner(
+        conn, outreach_settings, fake_gmail, fake_taskbuddy, monkeypatch):
+    """CodeRabbit (AGENTS.md:482): a handoff killed after the insert, and the reply then deleted
+    from Gmail. The resume does not clear silently: the task gets a comment naming the press.db row,
+    the owner gets the task (the agent cannot draft from a reply it cannot read), the flag clears,
+    and the ledger counts it as its own outcome, not `task missing`."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    gid = fake_gmail.reply(gthread, email, "Kerro lisää.", at=NOW + DAY)
+    _die(monkeypatch, TaskBuddy, "get_task")
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    row_id = conn.execute("SELECT id FROM outreach_messages WHERE gmail_message_id = ?", (gid,)).fetchone()[0]
+    del fake_gmail.messages[gid]                                        # gone from Gmail for good
+
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=2))
+    assert ledger.counts["handoff resumed: reply gone from Gmail"] == 1
+    assert "task missing" not in ledger.counts and "handoff resumed" not in ledger.counts
+    assert _pending(conn, tid) == [0] and ledger.all_failed() == []
+    replies = [c for c in _comments(fake_taskbuddy, key) if c.startswith("Reply from the journalist")]
+    assert replies == [f"Reply from the journalist (2026-12-08)\nGmail message: {gid}\n\n"
+                       f"The reply is no longer in Gmail; see press.db message {row_id} (outreach_messages)."]
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa" and fake_taskbuddy.task(key)["status"] == "todo"
+    assert "approved" not in fake_taskbuddy.task(key)["labels"]
+
+
+def test_late_mail_from_an_erased_address_trashes_only_that_message(conn, outreach_settings, fake_gmail,
+                                                                      fake_taskbuddy):
+    """CodeRabbit (outreach_sync.py:218): the erased address writes into a Gmail thread that also
+    holds another journalist's mail (a reply-all). Only the late message goes to the trash."""
+    gone = "poistettu@example.fi"
+    conn.execute("INSERT INTO suppression_list (email, reason, added_at) VALUES (?, 'deleted: pyyntö', ?)",
+                 (gone, _ts(NOW)))
+    other = fake_gmail.new_message("kollega@example.fi", "Yhteinen aihe", "Kollegan viesti.", at=NOW + DAY)
+    shared = fake_gmail.messages[other]["threadId"]
+    late = fake_gmail.reply(shared, gone, "Vastaan kaikille.", at=NOW + DAY + timedelta(minutes=5))
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    assert ledger.counts["trashed: mail from an erased address"] == 1 and ledger.all_failed() == []
+    assert "TRASH" in fake_gmail.messages[late]["labelIds"]
+    assert "TRASH" not in fake_gmail.messages[other]["labelIds"]
+    assert fake_gmail.count("trash") == 0 and fake_gmail.count("trash_message") == 1
+
+
+def test_an_erasure_after_an_opt_out_still_trashes_later_mail(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """CodeRabbit (people.py:261): the journalist opted out first, then asked for erasure. The
+    erasure's `deleted:` reason replaces the opt-out's, so sync trashes mail that comes later."""
+    tid, key, jid, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    conn.execute("INSERT INTO suppression_list (email, reason, added_at) VALUES (?, 'opt-out reply 2026-12-08', ?)",
+                 (email, _ts(NOW + DAY)))
+    people.delete(conn, jid, "pyyntö")
+    assert conn.execute("SELECT reason FROM suppression_list WHERE email = ?", (email,)).fetchone()[0] == \
+        "deleted: pyyntö"
+    late = fake_gmail.new_message(email, "Vielä", "Hei vielä kerran.", at=NOW + 2 * DAY)
+    ledger = _sync(conn, outreach_settings, NOW + 2 * DAY + timedelta(hours=1))
+    assert ledger.counts["trashed: mail from an erased address"] == 1
+    assert "TRASH" in fake_gmail.messages[late]["labelIds"]

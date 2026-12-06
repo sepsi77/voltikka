@@ -565,7 +565,8 @@ def test_each_claim_has_the_time_it_was_taken(conn, outreach_settings, fake_gmai
         tid, key, _, _ = _conversation(conn, fake_taskbuddy, name=name)
         _draft(fake_taskbuddy, key)
         claims.append(tid)
-    times = iter([NOW + timedelta(minutes=7), NOW + timedelta(minutes=19)])
+    # Each send reads the clock twice: the cap check, then the claim (round 3).
+    times = iter([NOW + timedelta(minutes=7)] * 2 + [NOW + timedelta(minutes=19)] * 2)
     ledger = Ledger(conn, "outreach_send", None)
     outreach_mail.send(conn, outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings),
                        now=NOW, clock=lambda: next(times))
@@ -580,7 +581,7 @@ def test_without_now_or_clock_a_claim_takes_the_live_time(conn, outreach_setting
     on its start; each claim takes the real time of its insert (here 19 minutes later)."""
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
     _draft(fake_taskbuddy, key)
-    times = iter([NOW, NOW + timedelta(minutes=19)])
+    times = iter([NOW, NOW + timedelta(minutes=19), NOW + timedelta(minutes=19)])   # start, cap check, claim
 
     class Clock(datetime):
         @classmethod
@@ -1011,3 +1012,88 @@ def test_cli_mail_sends_nothing_after_a_failed_sync(conn, outreach_settings, fak
     assert "outreach mail: sync ended failed; nothing is sent" in capsys.readouterr().out
     assert fake_gmail.count("send") == 0 and "approved" in fake_taskbuddy.task(key)["labels"]
     assert [tuple(r) for r in conn.execute("SELECT job, status FROM runs")] == [("outreach_sync", "failed")]
+
+
+# -- PR #67 round 3 (CodeRabbit) ------------------------------------------------------------------
+def test_a_subject_read_that_gmail_fails_takes_an_earlier_subject_and_the_run_goes_on(conn, outreach_settings,
+                                                                                      fake_gmail, fake_taskbuddy):
+    """CodeRabbit (mail.py:153): the newest recorded message of the thread has a text part Gmail
+    serves by attachmentId, and that read answers 404 (ApiError, not NotFound). The subject comes
+    from the earlier message; the send run does not stop, so the next approved draft goes out too."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    gthread = _gthread(conn, tid)
+    reply = fake_gmail.reply(gthread, email, "Kiitos, kerro lisää.", at=NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    fake_gmail.externalize(reply)
+    fake_gmail.fail_next("attachment", 5, 404)
+    _draft(fake_taskbuddy, key, subject="Ihan eri otsikko", body="Hei,\n\ntässä lisää.\n")
+    _, other, _, _ = _conversation(conn, fake_taskbuddy, name="Ville Muu", outlet=_outlet(conn, "muu"))
+    _draft(fake_taskbuddy, other)                                         # a later approved draft
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert ledger.counts["sent: answer"] == 1 and ledger.counts["sent: first"] == 1
+    assert ledger.all_failed() == []
+    answer = next(m for m in fake_gmail.sent() if m["To"] == email and m["Subject"].startswith("Re:"))
+    assert answer["Subject"] == f"Re: {SUBJECT}" and fake_gmail.subject_mismatches == 0
+    assert _out(conn, tid)[-1]["gmail_thread_id"] == gthread
+
+
+@pytest.mark.parametrize("pending", [1, 0])
+def test_mail_recorded_after_the_claim_deletes_the_claim(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                         pending):
+    """CodeRabbit (outreach_mail.py:451): a sync beside this send records the journalist's reply
+    after the claim insert, its handoff pending or already done, while the task still reads
+    approved. The check after the post-claim task read finds the newer inbound row: the unsent
+    claim goes and nothing reaches Gmail."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    _draft(fake_taskbuddy, key, body=f"Hei,\n\npalaan vielä.\n\n{FOOTER}\n")   # an approved follow-up
+    execute = conn.execute
+    hooked = []
+
+    class Conn:
+        """Records an inbound reply right after the claim insert, as a concurrent sync would."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def execute(self, sql, *args):
+            cur = execute(sql, *args)
+            if sql.startswith("INSERT INTO outreach_messages") and "'sending'" in sql and not hooked:
+                hooked.append(True)
+                execute("INSERT INTO outreach_messages (thread_id, direction, kind, gmail_message_id, state, at, "
+                        "handoff_pending) VALUES (?, 'in', 'reply', 'g-late', 'received', ?, ?)",
+                        (tid, _ts(NOW), pending))
+            return cur
+
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(Conn(), outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings),
+                       now=NOW + timedelta(days=7))
+    assert hooked and fake_gmail.count("send") == 1                      # only the first message, earlier
+    assert ledger.counts["skipped after the claim: mail came in"] == 1 and ledger.all_failed() == []
+    assert [r["kind"] for r in _out(conn, tid)] == ["first"]             # the claim is gone
+
+
+@pytest.mark.parametrize("limit", ["daily cap", "outlet week"])
+def test_a_run_across_helsinki_midnight_counts_the_later_claim_on_the_new_day(conn, fake_gmail, fake_taskbuddy,
+                                                                             outreach_settings, tmp_path, limit):
+    """Lead's round 3 addendum: the run starts Sunday 23:50 Helsinki (ISO week 50); its second claim
+    comes at Monday 00:05 (week 51). The daily cap (1 here) and the outlet-week limit (1, same
+    outlet) take the date and week of the live clock read at each claim, so the second first
+    message is a new day's and a new week's, and goes out in the same run."""
+    capped = load_settings(write_settings(tmp_path, "midnight.yaml", (
+        f"outreach:\n  daily_send_cap: {1 if limit == 'daily cap' else 15}\n"
+        f"  gmail: {{api_base: '{fake_gmail.url}', token_url: '{fake_gmail.url}/token'}}\n")))
+    outlet = _outlet(conn, "sama") if limit == "outlet week" else None
+    convs = [_conversation(conn, fake_taskbuddy, name, outlet=outlet) for name in ("Maija Meikäläinen", "Ville Muu")]
+    for _, key, _, _ in convs:
+        _draft(fake_taskbuddy, key)
+    start = datetime(2026, 12, 13, 21, 50, tzinfo=UTC)                  # Sunday 23:50 Helsinki
+    times = iter([start + timedelta(minutes=5)] * 2 + [start + timedelta(minutes=15)] * 2)
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(conn, capped, ledger, TaskBuddy(capped), Gmail(capped), now=start, clock=lambda: next(times))
+    assert ledger.counts["sent: first"] == 2 and "deferred" not in ledger.counts
+    assert [_out(conn, tid)[0]["at"] for tid, _, _, _ in convs] == [_ts(start + timedelta(minutes=5)),
+                                                                    _ts(start + timedelta(minutes=15))]
