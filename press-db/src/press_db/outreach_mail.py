@@ -342,9 +342,12 @@ class _Run:
         domain = self.gmail.sender.rpartition("@")[2]
         rfc = f"<outreach.{thread['id']}.{slot}.{secrets.token_hex(8)}@{domain}>"
         at = _ts(self.now)
+        # Message-IDs of the Gmail thread the message goes to only: a conversation can span two
+        # Gmail threads (D8), and a header naming the other thread's mail would mix them.
         refs = [r[0] for r in self.conn.execute(
-            "SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ? AND rfc_message_id IS NOT NULL "
-            "AND state != 'sending' AND kind NOT IN ('auto', 'bounce') ORDER BY at, id", (thread["id"],))]
+            "SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
+            "AND rfc_message_id IS NOT NULL AND state != 'sending' AND kind NOT IN ('auto', 'bounce') ORDER BY at, id",
+            (thread["id"], thread["gmail_thread_id"]))]
         try:
             row_id = self.conn.execute(
                 "INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, rfc_message_id, "

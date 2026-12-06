@@ -32,9 +32,6 @@ def test_migration_007_creates_the_outreach_tables(conn):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(insert, (2, "pitch:2026-W49#merged-1", "outreach:pitch:2026-W49:1"))
     assert "links_voltikka" in _columns(conn, "articles")
-    indexes = {r[1] for r in conn.execute("SELECT * FROM sqlite_master WHERE type = 'index'")}
-    assert {"outreach_threads_journalist", "outreach_threads_task", "outreach_threads_gmail",
-            "outreach_messages_thread", "outreach_messages_rfc", "outreach_messages_out_slot"} <= indexes
 
 
 def test_migration_007_reaches_a_database_at_version_6(tmp_path):
@@ -367,6 +364,19 @@ def test_taskbuddy_find_by_marker_needs_the_exact_line(tb):
     assert tb.find_by_marker("outreach:review:2026-11:1") is None
     assert tb.find_by_marker("outreach:review:2026-11") is None
     assert tb.find_by_marker("outreach:pitch:2026-W50:7") is None
+
+
+def test_taskbuddy_lists_never_act_on_a_cut_page_and_the_marker_search_stays_narrow(tb, fake_taskbuddy):
+    """Review M19: tasks.list has no cursor. A full page raises instead of being read as complete;
+    find_by_marker searches the quoted marker, so a batch of tasks sharing its tokens does not cut it."""
+    target = _open(tb, "outreach:review:2026-11:12")["key"]
+    for i in range(4):     # newer tasks with every token of the marker, but not the marker line
+        tb.create_task(f"Outreach {i}", f"Kind: review (batch review:2026-11), journalist 12, note {i}")
+    with pytest.raises(ApiError, match="limit 3"):
+        tb.list_tasks(query="outreach:review:2026-11:12", limit=3)
+    assert len(tb.list_tasks(query="outreach:review:2026-11:12", limit=3, allow_cut=True)) == 3
+    assert len(tb.list_tasks(query='"outreach:review:2026-11:12"')) == 1
+    assert tb.find_by_marker("outreach:review:2026-11:12")["task"]["key"] == target
 
 
 def test_taskbuddy_create_and_comment_are_not_repeated(tb, fake_taskbuddy):

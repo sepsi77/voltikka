@@ -9,7 +9,8 @@
 -- hard-deletes a journalist with a conversation (SQLite could give the highest id to a new
 -- journalist): the row stays with status invalid_name or orphan.
 -- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
--- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted.
+-- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted |
+-- merged.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
 -- gmail_thread_id: the Gmail thread answers go to now (a journalist-started thread replaces it,
 -- D8); every Gmail thread of the conversation is on its message rows.
@@ -19,6 +20,9 @@
 -- follow_up_request: NULL | requested | handed. `outreach sync` writes `requested` before it asks
 -- the agent for the follow-up draft in Task Buddy and `handed` after the assignment, so a run that
 -- stops in between is finished by the next one, never lost or repeated (VOL-58 review M4).
+-- merge_notice: NULL | pending | posted. people.merge closes the older of two open conversations of
+-- the merged journalist (close_reason merged) and sets pending; `outreach sync` comments on its task,
+-- ends it and sets posted.
 CREATE TABLE outreach_threads (
     id INTEGER PRIMARY KEY,
     journalist_id INTEGER,
@@ -33,6 +37,7 @@ CREATE TABLE outreach_threads (
     close_reason TEXT,
     marker TEXT UNIQUE,
     follow_up_request TEXT,
+    merge_notice TEXT,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);

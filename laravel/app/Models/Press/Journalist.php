@@ -24,6 +24,8 @@ class Journalist extends PressModel
         'active' => 'Aktiivinen',
         'inactive_at_outlet' => 'Ei enää välineessä',
         'possible_move' => 'Mahdollisesti vaihtanut välinettä',
+        'invalid_name' => 'Virheellinen nimi',
+        'orphan' => 'Ei juttuja',
     ];
 
     /**

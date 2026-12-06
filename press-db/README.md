@@ -70,7 +70,10 @@ uv run press-db --settings config/test/settings.yaml run-all
   --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
   same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
   17:00; no send after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
-  `outreach-tally` (08:00 on the 1st). Mail goes out only after Seppo's `approved` label.
+  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync and an article fetch ran
+  after it ended). Mail goes out only after Seppo's `approved` label. `press-db` is a
+  Temporal-only schedule group, not a `TEMPORAL_SCHEDULE_GROUPS` group of the web role: releasing
+  it means deploying the worker role and applying the group (AGENTS.md, "Release procedure").
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
   includes it.
@@ -251,7 +254,8 @@ worker): elsewhere the command refuses and changes nothing.
 ## Journalist outreach (VOL-58)
 
 Plan and cross-slice contracts: Task Buddy `tasks/VOL-58/`. One Task Buddy task per conversation
-(Space `voltikka`, label `outreach`) carries a dossier; the agent `press-outreach` drafts the email
+(Space `voltikka`, label `outreach`) carries a dossier (with `Last outbound angle:`, the angle of
+the newest message we sent the journalist, which the agent must not repeat); the agent `press-outreach` drafts the email
 and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
 
 ```bash
@@ -301,10 +305,14 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 - `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
   last ok run, minus a 2-day overlap). Replies are matched by any Gmail thread of the conversation, delivery failures by the original Message-ID.
   An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
-  (quotes excluded) suppresses the address and closes the conversation; a delivery failure marks
-  the address invalid and closes it; an out-of-office is recorded and changes nothing. Any other
+  (quotes excluded, also the quoted history of an HTML-only reply from Gmail or Outlook)
+  suppresses the address and closes the conversation; a delivery failure (a report with
+  `Action: failed`) marks the address invalid and closes it; a delay or success report and an
+  out-of-office are recorded and change nothing. Any other
   reply, or a new message from a journalist we wrote to, takes `approved` off and goes to the
-  agent with the reply's text in a comment. Seppo's own answers in Gmail are recorded as sent.
+  agent with the reply's text in a comment (an `@name` in it notifies nobody). Seppo's own answers
+  in Gmail are recorded as sent. Every Gmail list is read to its last page. The agent's `opt-out`
+  label is applied again by the next run when Task Buddy failed halfway.
   Seven days after a first message without a reply the task gets one `Follow-up request` comment
   and goes to the agent; a run that stops halfway is finished by the next one, without a second
   comment. Conversations close 21 days after a silent first message (or 14 days after a
@@ -318,8 +326,9 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `OUTREACH_OWNER`, created once): first messages, follow-ups, replies, opt-outs, bounces, and
   stories. A story is an article published that month by a journalist who got a first message in
   the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
-  copies count once. A month is posted once; a month missed while Task Buddy was down is posted by
-  the next run.
+  copies count once. A month is posted only after an ok sync and an ok article fetch that both
+  started after the month ended (until then it waits, exit 0). A month is posted once; a month
+  missed while Task Buddy was down is posted by the next run.
 - "Engaged" and the tally trust only what the text shows: `articles.voltikka_alias_match` (the
   `own_brand` alias in the text the model saw) or `articles.links_voltikka` (an `<a href>` to
   voltikka.fi or a subdomain in the article's content root; NULL when only the page head was
@@ -331,14 +340,16 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   next run continues where it stopped.
 - `merge-journalists` moves the dropped person's conversations to the kept one; a batch both were
   in keeps both rows, the moved one as `<batch_key>#merged-<id>`. Each conversation keeps the task
-  marker stored when it was opened, so its task is still found.
+  marker stored when it was opened, so its task is still found. When both had an open
+  conversation, the newer stays open and the older closes `merged`; the next sync comments on its
+  task which task it was merged into and sets it done.
 - A draft is a task document `draft-N.md` at the task's root (N = 1, 2, …, no leading zeros); copies
   in subfolders and names like `draft-02.md` are ignored.
 
 ### Outreach setup (U1, Seppo with the lead)
 
-The production schedules run from the first deploy and skip quietly until all seven variables
-are set. To turn outreach on:
+The press-db schedules run once the worker role is deployed and the group is applied (step 5),
+and skip quietly until all seven variables are set. To turn outreach on:
 
 1. **Mailbox:** a Google Workspace user on `voltikka.fi` for outreach (for example
    `seppo.puusa@voltikka.fi`). DKIM on in the Workspace admin and its DNS TXT record published;
@@ -364,7 +375,10 @@ are set. To turn outreach on:
    `.kamal/secrets` reads each one with its own tolerant gcloud call, so a missing secret leaves
    its variable empty instead of stopping the deploy.
 5. **Deploy the worker role** (a production deploy: the user's approval), then apply the schedules
-   if not done yet: `python -m voltikka_orchestration.schedules --apply --group press-db`.
+   (a production schedule change: the user's approval), also again after a release that changes
+   one: `python -m voltikka_orchestration.schedules --apply --group press-db`. The web role needs
+   nothing: `press-db` is not a `TEMPORAL_SCHEDULE_GROUPS` group. Rollback: pause or delete the
+   group's schedules with the `temporal` CLI (AGENTS.md, "Release procedure").
 
 **Check it is configured:** `kamal app exec --roles worker --reuse
 '/opt/orchestration/.venv/bin/python -m press_db.cli outreach sync'` prints `outreach sync:

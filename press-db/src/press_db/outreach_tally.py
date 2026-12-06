@@ -1,7 +1,10 @@
 """`outreach tally` (VOL-58): one Task Buddy comment per complete Helsinki month on the standing task
 "Outreach tally".
 
-A month is due from the month of the first `outreach_threads` row through last month. A posted month
+A month is due from the month of the first `outreach_threads` row through last month. It is posted
+only after an ok `outreach_sync` run and an ok `fetch_and_enrich` run that both started after the
+month ended (VOL-58 review M9), so the month's last replies and the articles published at its end
+are in; until then the month waits (counted `waiting`, exit 0). A posted month
 has a `runs` row with job `outreach_tally:<YYYY-MM>` and status ok, so later runs skip it without a
 Task Buddy read. Before posting, the task's comments are checked for the month's heading, so a run
 that posted and then lost its answer (or failed before the runs row) never posts twice. Task Buddy
@@ -19,12 +22,12 @@ story is placed by its earliest qualifying copy, so it is counted in one month o
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from .apis import ApiError, Uncertain
 from .db import jdump, now
 from .outreach import HELSINKI
-from .taskbuddy import marker_line
+from .taskbuddy import marker_line, no_mentions
 
 JOB = "outreach_tally"
 MARKER = "outreach:tally"
@@ -44,6 +47,15 @@ def tally(conn, settings, ledger, tb, today: date) -> list[str]:
     if not months:
         print("outreach tally: no complete month to post")
         ledger.count("nothing_due")
+        return []
+    ready = ready_through(conn)
+    waiting = [m for m in months if ready is None or month_end(m) > ready]
+    if waiting:
+        print(f"outreach tally: {', '.join(waiting)} waits for an ok outreach sync and article fetch "
+              "that started after the month ended")
+        ledger.count("waiting", len(waiting))
+    months = [m for m in months if m not in waiting]
+    if not months:
         return []
     done: list[str] = []
     try:
@@ -87,6 +99,25 @@ def due_months(conn, today: date) -> list[str]:
             out.append(f"{month:%Y-%m}")
         month = (month + timedelta(days=32)).replace(day=1)
     return out
+
+
+# The jobs whose data a month's tally reads: the mailbox sync and the article fetch.
+READY_JOBS = ("outreach_sync", "fetch_and_enrich")
+
+
+def ready_through(conn) -> str | None:
+    """The start (UTC, as stored) of the older of the newest ok runs of READY_JOBS: every month that
+    ended by then has its mail and articles read. None when a job has no ok run."""
+    starts = [conn.execute("SELECT MAX(started_at) FROM runs WHERE job = ? AND status = 'ok'", (job,)).fetchone()[0]
+              for job in READY_JOBS]
+    return None if None in starts else min(starts)
+
+
+def month_end(month: str) -> str:
+    """The first instant after the Helsinki month YYYY-MM, as a stored UTC time."""
+    first = date.fromisoformat(f"{month}-01")
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    return datetime(nxt.year, nxt.month, 1, tzinfo=HELSINKI).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def month_tally(conn, month: str) -> tuple[dict, list[dict]]:
@@ -150,7 +181,8 @@ def comment(month: str, counts: dict, story_list: list[dict]) -> str:
         f"- Stories that mention or link Voltikka: {len(story_list)}",
         "", "Stories (authors emailed in the 90 days before publication; syndicated copies once):",
     ]
-    lines += [f"- {s['date']:%Y-%m-%d} {s['outlet']}: \"{s['title']}\" {s['url']} ({s['what']})"
+    # Titles and outlet names come from the web: they never notify anyone (review M21).
+    lines += [no_mentions(f"- {s['date']:%Y-%m-%d} {s['outlet']}: \"{s['title']}\" {s['url']} ({s['what']})")
               for s in story_list] or ["- none"]
     return "\n".join(lines) + "\n"
 

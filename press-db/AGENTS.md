@@ -35,8 +35,22 @@ personal data that must not enter the site database, its local production snapsh
   then send in **one process on one worker** (VOL-58 review M10; `cli.job_outreach_mail`). Sync
   takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
   command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
-  `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 08:00 on
-  the 1st. Mail goes out only for a task Seppo labelled `approved`.
+  `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 10:00 on
+  days 1–10 (a month waits until a sync and an article fetch ran after it: review M9). Mail goes
+  out only for a task Seppo labelled `approved`.
+- **Release procedure for the press-db group (review M12).** `press-db` is a Temporal-only group: it
+  never ran in `laravel/routes/console.php`, so it is **not** a `TEMPORAL_SCHEDULE_GROUPS` group and
+  the web role needs no change or deploy for it (the generic group cut-over in
+  `orchestration/AGENTS.md` does not apply). (1) Deploy the worker role with the new image
+  (`scripts/deploy-image.sh --role worker <TAG>`; a production deploy: the user's approval; not
+  04:00–09:00 Helsinki). (2) Print the plan, `python -m voltikka_orchestration.schedules --group
+  press-db`, then apply it, `… --apply --group press-db` (a production schedule change: the user's
+  approval). Apply again whenever a release changes a press-db schedule (the tally's moved from
+  the 1st at 08:00 to days 1–10 at 10:00 in VOL-58 F1c); an apply replaces whole schedules.
+  Rollback: pause the group's schedules (`temporal schedule toggle --pause --schedule-id <id>` for
+  `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
+  (`temporal schedule delete --schedule-id <id>`), then deploy the earlier worker image if needed.
+  `schedules.py` has no delete; an apply of the earlier code recreates the earlier schedules.
 - **Outreach secrets (worker role only, never web):** `OUTREACH_GMAIL_CLIENT_ID`,
   `OUTREACH_GMAIL_CLIENT_SECRET`, `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`,
   `OUTREACH_OWNER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` ← GCP secrets
@@ -169,7 +183,13 @@ personal data that must not enter the site database, its local production snapsh
   `people.merge` moves threads (and their messages) to the kept journalist; a shared batch keeps
   both rows, the moved one with batch_key `<batch_key>#merged-<drop_id>` (UNIQUE batch_key,
   journalist_id). The moved row keeps its marker, and `plan` resumes rows by marker, so the merge
-  does not change which task belongs to it.
+  does not change which task belongs to it. **One open conversation per journalist after a merge
+  (VOL-58 F1c):** two would block each other ("open conversation"), so the newest (`opened_at`,
+  then id) stays open and the others close `merged` with `merge_notice = 'pending'`. A merge runs
+  without Task Buddy (also inside `pipeline` and outlet-fold transactions), so `outreach sync`
+  (`notify_merged`) posts one `Merged (<date>): … merged into <kept task key>` comment, takes
+  `approved` off, sets the task done (a taskless row is first looked up by its marker) and then
+  sets `posted`; a Task Buddy failure leaves it `pending` for the next run.
 - **Outreach writes are never repeated blindly** (`apis.request_with_retry`): a Gmail send,
   `tasks.create` or `tasks.comment` is retried only after 429 or a failed connection; a timeout,
   dropped answer or 5xx raises `apis.Uncertain`, and the caller looks the result up (Gmail by
@@ -178,7 +198,7 @@ personal data that must not enter the site database, its local production snapsh
 - **Outreach rows have no foreign key to journalists or outlets** (migration 007): a GDPR delete
   anonymises them and keeps kind, dates and outcome for the tally; a cascade would drop them and a
   plain key would block the delete (and outlet folds). `close_reason` values: `replied_closed`,
-  `no_reply`, `declined`, `opt_out`, `bounce`, `blocked`, `expired`, `deleted`.
+  `no_reply`, `declined`, `opt_out`, `bounce`, `blocked`, `expired`, `deleted`, `merged`.
 - **First-message rules live in one place**, `outreach.first_message_block` (VOL-58): `plan`
   uses it to select, `outreach send` calls it again before a first message goes out (with its own
   thread_id, which is not "another open conversation"). It returns a block reason or None and
@@ -255,7 +275,9 @@ personal data that must not enter the site database, its local production snapsh
   `outlet_week_first_messages` on other threads of the same outlet in the ISO week; `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
-  `References` = all of them, auto-replies and bounces excluded). **Their subject is read from
+  `References` = all of them, auto-replies and bounces excluded; only messages whose
+  `gmail_thread_id` is the thread the send goes to, so after a journalist-started thread (D8) the
+  earlier thread's mail is not referenced). **Their subject is read from
   Gmail (review M3/M27, `_thread_subject`):** the subject of the newest recorded message (auto and
   bounce aside) in the Gmail thread the send goes to, with "Re: " unless it starts with Re:/VS:;
   the draft's `Subject:` is used only when no such message exists. Gmail adds a message to
@@ -279,10 +301,13 @@ personal data that must not enter the site database, its local production snapsh
   target. Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
-  original Message-ID in its text or In-Reply-To/References (out rows only), else by thread; a
-  "(Delay)" report is recorded as `auto`. **Agent decision D8:** unmatched mail from a known
-  journalist's address (contacts or any thread's recipient_email) goes to that journalist's newest
-  thread with a task: kind `manual`, routed like a reply, the thread reopened and its
+  original Message-ID in its text or In-Reply-To/References (out rows only), else by thread. **Only
+  a failure bounces (review M18, `outreach_sync._failed`):** the per-recipient `Action:` fields of
+  the `message/delivery-status` part (`mail.Message.dsn_actions`) decide; `failed` bounces, while
+  `delayed`, `delivered`, `relayed` and `expanded` are recorded as `auto` and change nothing. A
+  report without that part (an old plain-text bounce) bounces unless its subject says "delay".
+  **Agent decision D8:** unmatched mail from a known journalist's address (contacts or any
+  thread's recipient_email) goes to that journalist's newest thread with a task: kind `manual`, routed like a reply, the thread reopened and its
   `gmail_thread_id` set to the new Gmail thread so answers go there. A journalist without such a
   thread, an unknown sender, or an unmatched auto-reply → left in Gmail, nothing recorded. A
   different sender in a matched thread is still a reply.
@@ -291,13 +316,34 @@ personal data that must not enter the site database, its local production snapsh
   `outreach.opt_out_words`, case-insensitive, as whole words so "poista" does not hit "poistaa", in
   the reply's own text: `>` lines dropped and everything from a reply attribution `… wrote:` /
   `… kirjoitti:`, an Original/Alkuperäinen viesti separator or a `From:`/`Lähettäjä:` header block
-  on removed; our own footer with "ei kiitos" is always in the quote) → reply. Effects: bounce →
+  on removed; our own footer with "ei kiitos" is always in the quote) → reply. **HTML-only mail
+  (review M7, `mail.html_text`):** quoted history is removed before the HTML becomes text:
+  `blockquote`, `.gmail_quote`, `.gmail_attr`, `.moz-cite-prefix`, `.yahoo_quoted`, and Outlook's
+  reply header (`#divRplyFwdMsg`, or a `border-top` div holding `From:`/`Lähettäjä:`/`Från:`) with
+  everything after it, because Outlook does not nest the quote. Effects: bounce →
   `contacts.record_check(…, "invalid", "bounced", …, "gmail")`, close `bounce`, task done; opt-out →
   recipient and sender to `suppression_list` (`opt-out reply <date>`), close `opt_out`, task done;
   auto → recorded only; reply/manual → `approved` and `declined` off first, comment `Reply from the
   journalist (<date>)` + own text (4,000 characters), status todo, agent assigned, thread reopened.
+  **No mentions from outside text (review M21, `taskbuddy.no_mentions`):** Task Buddy notifies every
+  `@name` in a comment (`parseMentions` in task-buddy `packages/domain/src/markdown.ts`: `@` not
+  after an ASCII word character, `@` or `.`, then a letter or digit). The journalist's text and
+  the tally's article titles get a zero-width joiner after each such `@`, which that regex cannot
+  match; e-mail addresses are untouched. The fake Task Buddy runs a port of the parser
+  (`fakes.parse_mentions`) and stores each comment's mentions.
   Inbound rows store `rfc_message_id` (send's References skip auto and bounce rows).
-  The agent's label `opt-out` on an open conversation's task acts like an opt-out reply.
+  The agent's label `opt-out` on an open conversation's task acts like an opt-out reply. Every
+  open task with the label is handled, also when its conversation is already closed (review M16):
+  a run that closed it and then failed in Task Buddy left the task open, and the next run ends it
+  (one `Opt-out (` comment, checked by that prefix, then done).
+- **Lists are read whole (review M19).** `Gmail.list_ids` follows `nextPageToken` to the last page
+  (no cap unless `max_results`), so a backlog after an outage is read in one sync; the fake Gmail
+  pages (`page_size`). Task Buddy `tasks.list` has no cursor (limit 200): `TaskBuddy.list_tasks`
+  raises when a page is full instead of acting on a cut list. The outreach lists (approved,
+  declined, opt-out labels) hold only open conversations, which the plan caps keep far below 200.
+  `find_by_marker` searches the quoted marker (a websearch phrase: in practice only the marker
+  line), then, only when that finds nothing, the plain tokens with a cut page allowed (a batch's
+  tasks share most tokens), which is no worse than before.
 - **Seppo's Gmail answers:** a sent message in a known Gmail thread that press.db does not know
   (its Message-ID is not one of our out rows) → out row kind `manual`, state `sent`; comment
   `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`.
@@ -309,7 +355,9 @@ personal data that must not enter the site database, its local production snapsh
   `follow_up_after_days` after the first message, only when no follow-up was sent. **The handoff
   is resumable (review M4):** `outreach_threads.follow_up_request` goes `requested` before Task
   Buddy is called and `handed` after the assignment; a `requested` row is finished by the next
-  run (comment only if the task has none with that heading, then the assignment), and a `handed`
+  run (comment only if the task has none with that heading, then the assignment, skipped when the
+  task is already the agent's: the stopped run assigned it, and a second assignment would start
+  the agent again), and a `handed`
   one is never requested again; close `no_reply` at max(first +
   follow_up_after_days + close_after_days, follow-up + close_after_days). Seppo's manual Gmail
   message counts as the follow-up here. With an inbound reply/manual: close `replied_closed` when
@@ -350,7 +398,11 @@ personal data that must not enter the site database, its local production snapsh
   NULL for a head-only enrichment (`llm_scope` head: an `ai_restricted` outlet or no body text).
 - **`outreach tally` (VOL-58 U8, `outreach_tally.tally`):** one comment `Outreach tally <YYYY-MM>`
   per complete Helsinki month, from the month of the first `outreach_threads` row through last
-  month, on the standing task found by marker `Marker: outreach:tally` or created once (title
+  month, **once an ok `outreach_sync` run and an ok `fetch_and_enrich` run both started after the
+  month ended** (review M9, `ready_through`, `month_end`): otherwise the month waits (ledger count
+  `waiting`, exit 0) and a later tick of days 1–10 posts it. Enrich runs weekly (Monday 13:00), so
+  a month posts on the first 10:00 tick after the first Monday of the next month. Posted on the
+  standing task found by marker `Marker: outreach:tally` or created once (title
   "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,
   never repeated). A posted month gets a `runs` row (job `outreach_tally:<YYYY-MM>`, status ok) so
   later runs skip it without reading Task Buddy; before posting, the task's comments are checked

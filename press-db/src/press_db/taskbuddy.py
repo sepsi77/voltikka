@@ -30,6 +30,20 @@ def draft_slot(path: str, task_key: str) -> int | None:
     return int(m.group(2)) if m and m.group(1).upper() == task_key.upper() else None
 
 
+# Task Buddy's mention parser (task-buddy packages/domain/src/markdown.ts, parseMentions) matches
+# `@` not preceded by an ASCII word character, `@` or `.`, followed by an ASCII letter or digit.
+_MENTION = re.compile(r"(?<![A-Za-z0-9_@.])@(?=[A-Za-z0-9])")
+ZWJ = "\u200d"
+
+
+def no_mentions(text: str) -> str:
+    """Text from outside (a journalist's reply, an article title) that mentions nobody when posted:
+    a zero-width joiner after every `@` the parser would read as a mention (review M21). The parser
+    needs a letter or digit right after `@`, so `@\u200dname` is plain text; e-mail addresses (a
+    word character before `@`) stay as they are."""
+    return _MENTION.sub("@" + ZWJ, text)
+
+
 def marker_line(marker: str) -> str:
     """The body line that identifies a conversation task, e.g. "Marker: outreach:review:2026-11:12"."""
     return MARKER_PREFIX + marker
@@ -61,9 +75,10 @@ class TaskBuddy:
         return self.call("tasks.create", body, idempotent=False)["task"]
 
     def list_tasks(self, labels: list[str] | None = None, query: str | None = None, assignee: str | None = None,
-                   status: list[str] | str | None = None, limit: int = 200) -> list[dict]:
+                   status: list[str] | str | None = None, limit: int = 200, allow_cut: bool = False) -> list[dict]:
         """Tasks of the Space, newest first, with body_preview (200 characters) and no body_md.
-        Labels must all match. query is full text (tokens), so confirm exact text with get_task."""
+        Labels must all match. query is full text (tokens), so confirm exact text with get_task.
+        A full page (limit reached) raises ApiError unless allow_cut: there is no cursor."""
         body: dict = {"space": self.space, "limit": limit}
         if labels:
             body["labels"] = labels
@@ -73,7 +88,14 @@ class TaskBuddy:
             body["assignee"] = assignee
         if status:
             body["status"] = [status] if isinstance(status, str) else status
-        return self.call("tasks.list", body)["tasks"]
+        tasks = self.call("tasks.list", body)["tasks"]
+        if len(tasks) >= limit and not allow_cut:
+            # tasks.list has no cursor (review M19): a full page may hide more, and a caller must
+            # never act on a cut list (a marker search would create a second task). Callers keep
+            # their lists far below the limit; reaching it stops the run loudly instead.
+            raise ApiError(f"Task Buddy tasks.list: {len(tasks)} tasks reached the limit {limit}; "
+                           "the list may be cut (no pagination)")
+        return tasks
 
     def get_task(self, key: str) -> dict:
         """{task (with body_md), documents, comments, ...}: comments only come from here."""
@@ -96,13 +118,19 @@ class TaskBuddy:
         """The task whose body has the exact line "Marker: <marker>" (full get_task result), or None.
         The full-text search only narrows: a near-miss marker shares its tokens."""
         line = marker_line(marker)
-        for hit in self.list_tasks(query=marker):
-            try:
-                found = self.get_task(hit["key"])
-            except NotFound:
-                continue   # deleted between the search and the read
-            if line in (found["task"].get("body_md") or "").splitlines():
-                return found
+        # A quoted phrase (websearch syntax): only text with the marker's tokens in order, in
+        # practice the marker line, so the hits stay far below the list limit (review M19). The
+        # plain token search follows only when the phrase finds nothing, as a second chance in case
+        # the phrase parses differently than expected; it may be cut (every task of a batch shares
+        # most tokens), which is no worse than a search without the phrase.
+        for query, allow_cut in ((f'"{marker}"', False), (marker, True)):
+            for hit in self.list_tasks(query=query, allow_cut=allow_cut):
+                try:
+                    found = self.get_task(hit["key"])
+                except NotFound:
+                    continue   # deleted between the search and the read
+                if line in (found["task"].get("body_md") or "").splitlines():
+                    return found
         return None
 
     # -- task documents (drafts) ------------------------------------------------------------

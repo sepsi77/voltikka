@@ -4,13 +4,16 @@ real: `outreach send` mails their first messages."""
 
 from datetime import timedelta
 
-from press_db import cli, outreach_sync
-from press_db.ledger import Ledger
-from press_db.mail import Gmail
-from press_db.outreach_sync import opt_out_word, own_text
-from press_db.taskbuddy import TaskBuddy
+import pytest
 
-from test_outreach_send import NOW, _approve, _comments, _conversation, _draft, _send, _ts
+from press_db import cli, outreach, outreach_sync, people
+from press_db.ledger import Ledger
+from press_db.mail import Gmail, html_text
+from press_db.outreach_sync import opt_out_word, own_text
+from press_db.taskbuddy import ZWJ, TaskBuddy
+
+from fakes import parse_mentions
+from test_outreach_send import FOOTER, NOW, _approve, _comments, _conversation, _draft, _send, _ts
 
 DAY = timedelta(days=1)
 
@@ -490,3 +493,154 @@ def test_a_follow_up_request_whose_assignment_failed_is_assigned_by_the_next_run
     _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
     assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
     assert _assignee(fake_taskbuddy, key) == "press-outreach" and _follow_up_state(conn, tid) == "handed"
+
+
+# -- review fixes F1c (M7, M16, M18, M19, M21, merge, follow-up handoff) --------------------------
+_OURS = f'<div>Hei,</div><div>markkinakatsaus on julkaistu.</div><div>{FOOTER}</div>'
+GMAIL_HTML = ('<div dir="ltr">Kiitos, kiinnostavaa. Lähetätkö luvut?</div><br><div class="gmail_quote">'
+              # Swedish Gmail (Svenska Yle, HBL): the attribution has no "wrote"/"kirjoitti" to stop at.
+              '<div dir="ltr" class="gmail_attr">Den mån 7 dec. 2026 kl 10:00 skrev Seppo Puusa &lt;<a '
+              'href="mailto:s@voltikka.fi">s@voltikka.fi</a>&gt;:<br></div><blockquote class="gmail_quote" '
+              f'style="margin:0 0 0 .8ex">{_OURS}</blockquote></div>')
+# A client that quotes in a bare blockquote, without any attribution line.
+APPLE_HTML = f'<div>Kiitos, lähetä lisää.</div><div><br><blockquote type="cite">{_OURS}</blockquote></div>'
+
+OUTLOOK_HTML = ('<html><body><div>Kiitos, lähetä lisää.</div><div id="appendonsend"></div>'
+                '<hr style="display:inline-block;width:98%"><div id="divRplyFwdMsg" dir="ltr"><font>'
+                '<b>Från:</b> Seppo Puusa &lt;s@voltikka.fi&gt;<br><b>Skickat:</b> måndag</font>'
+                f'<div>&nbsp;</div></div><div>{_OURS}</div></body></html>')
+OUTLOOK_OLD_HTML = ('<div class="WordSection1"><p>Kiitos, lähetä lisää.</p><div><div style="border:none;'
+                    'border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm"><p><b>Från:</b> Seppo Puusa</p>'
+                    f'</div></div>{_OURS}</div>')
+
+
+@pytest.mark.parametrize("html, own", [(GMAIL_HTML, "Kiitos, kiinnostavaa. Lähetätkö luvut?"),
+                                       (APPLE_HTML, "Kiitos, lähetä lisää."),
+                                       (OUTLOOK_HTML, "Kiitos, lähetä lisää."),
+                                       (OUTLOOK_OLD_HTML, "Kiitos, lähetä lisää.")],
+                         ids=["gmail", "apple", "outlook", "outlook-border-top"])
+def test_an_html_reply_quoting_our_footer_is_a_reply_not_an_opt_out(conn, outreach_settings, fake_gmail,
+                                                                    fake_taskbuddy, html, own):
+    """M7: an HTML-only reply quotes our message, footer "ei kiitos" included; only the own text counts."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_gmail.reply_html(gthread, email, html, at=NOW + DAY)
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    assert ledger.counts["inbound: reply"] == 1 and "inbound: opt_out" not in ledger.counts
+    assert _thread(conn, tid)["closed_at"] is None and not conn.execute("SELECT 1 FROM suppression_list").fetchone()
+    comment = _comments(fake_taskbuddy, key)[-1]
+    assert own in comment and "markkinakatsaus on julkaistu" not in comment and "ei kiitos" not in comment
+    assert own_text(html_text(html)) == own
+
+
+@pytest.mark.parametrize("action", ["delayed", "delivered", "relayed", "expanded"])
+def test_a_delivery_report_that_is_not_a_failure_changes_nothing(conn, outreach_settings, fake_gmail,
+                                                                 fake_taskbuddy, action):
+    """M18: only `Action: failed` marks the address invalid and closes the conversation."""
+    tid, key, _, email, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
+    # A generic subject too, so the Action field alone decides.
+    fake_gmail.bounce(rfc, email, at=NOW + timedelta(minutes=2), action=action,
+                      subject="Delivery Status Notification")
+    ledger = _sync(conn, outreach_settings, NOW + timedelta(hours=1))
+    assert ledger.counts["inbound: auto"] == 1 and "inbound: bounce" not in ledger.counts
+    assert not conn.execute("SELECT 1 FROM email_checks WHERE email = ?", (email,)).fetchone()
+    assert conn.execute("SELECT 1 FROM contacts WHERE value = ?", (email,)).fetchone()
+    assert _thread(conn, tid)["closed_at"] is None and fake_taskbuddy.task(key)["status"] != "done"
+    assert _inbound(conn, tid) == [("auto", "received")]
+
+
+def test_a_failed_action_bounces_even_with_a_delay_subject(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    tid, _, _, email, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
+    fake_gmail.bounce(rfc, email, at=NOW + timedelta(minutes=2), subject="Delivery delayed, then failed")
+    assert _sync(conn, outreach_settings, NOW + timedelta(hours=1)).counts["inbound: bounce"] == 1
+    assert _thread(conn, tid)["close_reason"] == "bounce"
+
+
+def test_a_failed_task_update_after_the_opt_out_label_is_finished_by_the_next_run(conn, outreach_settings,
+                                                                                 fake_gmail, fake_taskbuddy):
+    """M16: the close is stored, then Task Buddy fails; the next run still ends the task, once."""
+    tid, key, _, email, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.act("tasks.update", {"task": key, "add_labels": ["opt-out"]}, "press-outreach")
+    fake_taskbuddy.fail_next("tasks.comment", 1, 503)   # not idempotent: one try
+    ledger = _sync(conn, outreach_settings, NOW + DAY)
+    assert ledger.all_failed() == ["sync"]
+    assert _thread(conn, tid)["close_reason"] == "opt_out"
+    assert conn.execute("SELECT 1 FROM suppression_list WHERE email = ?", (email,)).fetchone()
+    assert fake_taskbuddy.task(key)["status"] != "done"
+
+    ledger = _sync(conn, outreach_settings, NOW + 2 * DAY)                # another day: one comment still
+    assert ledger.counts["opt-out label: closed"] == 1
+    assert fake_taskbuddy.task(key)["status"] == "done"
+    assert sum(c.startswith("Opt-out (") for c in _comments(fake_taskbuddy, key)) == 1
+    assert "opt-out label: closed" not in _sync(conn, outreach_settings, NOW + 3 * DAY).counts
+
+
+def test_a_reply_that_names_an_agent_notifies_nobody(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """M21: the journalist's text goes to the task without a Task Buddy mention; addresses stay."""
+    _, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_gmail.reply(gthread, email, "Kysy @press-outreach tai @Seppo-Puusa, minuun saa yhteyden "
+                                     "maija@example.fi.", at=NOW + DAY)
+    _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    [stored] = [c for c in fake_taskbuddy.task(key)["comments"] if c["body_md"].startswith("Reply from")]
+    assert stored["mentions"] == [] and parse_mentions(stored["body_md"]) == []
+    assert f"@{ZWJ}press-outreach" in stored["body_md"] and "maija@example.fi" in stored["body_md"]
+    assert parse_mentions("Kysy @press-outreach") == ["press-outreach"]      # the parser port does match
+
+
+def test_a_backlog_longer_than_one_gmail_page_is_read_whole(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """M19: every list call follows nextPageToken (fake page size 2)."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_gmail.page_size = 2
+    for i in range(5):
+        fake_gmail.auto_reply(gthread, email, f"Lomalla {i}.", at=NOW + DAY + timedelta(minutes=i))
+    fake_gmail.reply(gthread, email, "Nyt palasin.", at=NOW + DAY + timedelta(minutes=10))
+    ledger = _sync(conn, outreach_settings, NOW + 2 * DAY)
+    assert ledger.counts["inbound: auto"] == 5 and ledger.counts["inbound: reply"] == 1
+    assert fake_gmail.count("list") >= 4
+    assert len(Gmail(outreach_settings).list_ids("in:anywhere")) == len(fake_gmail.messages) == 7
+
+
+def test_a_resumed_follow_up_request_whose_task_the_agent_has_is_not_assigned_again(conn, outreach_settings,
+                                                                                     fake_gmail, fake_taskbuddy):
+    """A stopped run assigned the agent but did not store `handed`: no second assignment (it would start
+    the agent again)."""
+    tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.act("tasks.comment", {"task": key, "body_md": "Follow-up request (2026-12-14)\n\nDraft one."},
+                       "worker")
+    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach", "status": "todo"}, "seppo-puusa")
+    conn.execute("UPDATE outreach_threads SET follow_up_request = 'requested' WHERE id = ?", (tid,))
+    updates, assigned = fake_taskbuddy.count("tasks.update"), len(fake_taskbuddy.assignments)
+    _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
+    assert _follow_up_state(conn, tid) == "handed"
+    assert fake_taskbuddy.count("tasks.update") == updates and len(fake_taskbuddy.assignments) == assigned
+    assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
+
+
+def test_a_merge_leaves_one_open_conversation_and_tells_the_closed_task(conn, outreach_settings, fake_gmail,
+                                                                        fake_taskbuddy):
+    """F1c: both people had an open conversation; the newer stays open, the older closes `merged`, and
+    its task gets one comment naming the kept task, also when Task Buddy fails the first time."""
+    old_tid, old_key, keep, _ = _conversation(conn, fake_taskbuddy, name="Vanha Rivi")
+    new_tid, new_key, drop, _ = _conversation(conn, fake_taskbuddy, name="Uusi Rivi", batch="pitch:2026-W50",
+                                              kind="pitch")
+    conn.execute("UPDATE outreach_threads SET opened_at = ? WHERE id = ?", (_ts(NOW), new_tid))
+    _draft(fake_taskbuddy, old_key, body="Hei,\n\nvanha luonnos.\n")         # approved, never sent
+    people.merge(conn, keep, drop)
+    assert _thread(conn, old_tid)["close_reason"] == "merged" and _thread(conn, new_tid)["closed_at"] is None
+    assert outreach.first_message_block(conn, outreach_settings, keep, _thread(conn, new_tid)["recipient_email"],
+                                        "pitch", NOW.date(), new_tid) != "open conversation"
+
+    fake_taskbuddy.fail_next("tasks.comment", 1, 503)   # not idempotent: one try
+    _sync(conn, outreach_settings, NOW + timedelta(hours=1))
+    assert _thread(conn, old_tid)["merge_notice"] == "pending"
+    ledger = _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    assert ledger.counts["merged: task closed"] == 1 and _thread(conn, old_tid)["merge_notice"] == "posted"
+    task = fake_taskbuddy.task(old_key)
+    assert task["status"] == "done" and "approved" not in task["labels"]
+    [merged] = [c for c in _comments(fake_taskbuddy, old_key) if c.startswith("Merged (")]
+    assert new_key in merged
+    _sync(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert sum(c.startswith("Merged (") for c in _comments(fake_taskbuddy, old_key)) == 1
+    _send(conn, outreach_settings, NOW + timedelta(hours=4))
+    assert fake_gmail.count("send") == 0

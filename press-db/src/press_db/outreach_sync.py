@@ -6,14 +6,16 @@ sync that ended ok (VOL-58 review M10).
 One run: (1) read inbound mail (anything not sent, draft, trash or spam, so archived replies count:
 D10) and sent mail newer than the last ok run's start minus `sync_overlap_days` (first run: 30
 days), skipping Gmail ids press.db already has, oldest first; (2) apply the agent's `opt-out`
-label; (3) the timing rules (follow-up request, closing, expiry of never-approved first drafts).
+label; (2b) tell the tasks of conversations a merge closed; (3) the timing rules (follow-up request,
+closing, expiry of never-approved first drafts).
 
 Inbound mail is matched by Gmail thread id (the thread's current one or the thread of any of its
 recorded messages, so mail in an earlier Gmail thread of the conversation still matches); a
 delivery report by the original Message-ID in its text; an unmatched message from a known
 journalist's address goes to that journalist's newest thread (agent decision D8).
-Classification order: bounce, auto-reply, opt-out (words in the reply's own text, quotes
-excluded), reply. Mail from unknown senders stays in Gmail unrecorded.
+Classification order: bounce (a delivery report whose Action is failed; other reports are
+auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
+unknown senders stays in Gmail unrecorded.
 
 A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
 the message unknown, and the next run (whose window has not moved, since the run did not end ok)
@@ -31,6 +33,7 @@ from . import contacts, outreach
 from .apis import ApiError, NotFound
 from .db import now as db_now
 from .outreach_mail import _COUNTED, OPEN_STATUSES, _Run, _Stop, _ts
+from .taskbuddy import no_mentions
 
 JOB = "outreach_sync"
 FIRST_WINDOW_DAYS = 30
@@ -52,6 +55,7 @@ def sync(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None
     try:
         run.read_mail()
         run.apply_opt_out_labels()
+        run.notify_merged()
         run.timing()
     except _Stop:
         # A stopped run fails even after some successes: the next window starts from the last ok
@@ -93,11 +97,27 @@ def _is_report(msg) -> bool:
         content_type.startswith("multipart/report") and "delivery-status" in content_type)
 
 
+def _failed(msg) -> bool:
+    """A delivery report says the mail failed (review M18): a per-recipient `Action: failed`.
+    delayed, delivered, relayed and expanded do not. A report without a machine-readable status
+    (an old-style plain-text bounce) fails unless its subject says it is a delay notice."""
+    if msg.dsn_actions:
+        return "failed" in msg.dsn_actions
+    return "delay" not in msg.subject.lower()
+
+
 def _is_auto(msg) -> bool:
     auto = (msg.header("Auto-Submitted") or "").strip().lower()
     precedence = (msg.header("Precedence") or "").strip().lower()
     return (bool(auto) and auto != "no") or msg.header("X-Autoreply") is not None \
         or msg.header("X-Autorespond") is not None or precedence in _AUTO_PRECEDENCE
+
+
+def _is_agent(assignee: dict | None, agent: str) -> bool:
+    """The task's assignee is the drafting agent (`agent` is its slug, also as `@slug`/`agent:slug`)."""
+    slug = agent.strip().lstrip("@").rpartition(":")[2].lower()
+    a = assignee or {}
+    return a.get("type") == "agent" and str(a.get("handle") or "").lower() == slug
 
 
 def _parse(at: str) -> datetime:
@@ -158,8 +178,8 @@ class _Sync(_Run):
             thread = self._bounced_thread(msg) or thread
             if not thread:
                 return self.ledger.count("ignored: unmatched delivery report")
-            if "delay" in msg.subject.lower():
-                return self._auto(thread, msg)   # a delay notice is not a failure
+            if not _failed(msg):
+                return self._auto(thread, msg)   # a delay or success notice is not a failure
             return self._bounce(thread, msg)
         auto = _is_auto(msg)
         started = False
@@ -203,7 +223,9 @@ class _Sync(_Run):
         """A reply, or a journalist-started message (manual, D8): approval off, the own text to the
         task, the agent assigned; the conversation reopens."""
         key = thread["tb_task_key"]
-        text = f"Reply from the journalist ({outreach.helsinki_date(msg.date)})\n\n{own[:COMMENT_LIMIT] or '(no text)'}"
+        # The journalist's text never notifies anyone in Task Buddy (review M21).
+        body = no_mentions(own[:COMMENT_LIMIT]) or "(no text)"
+        text = f"Reply from the journalist ({outreach.helsinki_date(msg.date)})\n\n{body}"
         if key:
             try:
                 # Approval off first: a run that stops later must not leave an approved draft to send.
@@ -247,16 +269,47 @@ class _Sync(_Run):
 
     # -- (2) the agent's opt-out label --------------------------------------------------------
     def apply_opt_out_labels(self) -> None:
+        """Every open task with the agent's `opt-out` label: suppress, close, then end the task. A
+        closed conversation is not skipped (review M16): the task is still open, so a run that
+        closed it and then failed in Task Buddy left the task trail unfinished, and this finishes it.
+        Suppression and close repeat harmlessly; the comment is checked by its prefix."""
         for task in self._tb(self.tb.list_tasks, labels=["outreach", "opt-out"], status=OPEN_STATUSES):
             thread = self._thread(task["key"])
-            if thread is None or thread["closed_at"]:
+            if thread is None:
                 continue
             emails = self._suppress([thread["recipient_email"]], f"opt-out reply {self.today}")
             self._close(thread["id"], "opt_out")
             self._end_task(thread, f"Opt-out ({self.today}): the agent read the reply as an opt-out. "
                                    f"Suppressed: {', '.join(emails) or 'no address'}. Nothing is sent; the "
-                                   "conversation is closed.")
+                                   "conversation is closed.", prefix="Opt-out (")
             self.ledger.count("opt-out label: closed")
+
+    # -- (2b) conversations closed by a merge ---------------------------------------------------
+    def notify_merged(self) -> None:
+        """A merge closed this conversation (people.merge, `merge_notice` pending): one comment that
+        names the conversation that goes on, then `approved` off and done. Resumable: the notice
+        stays pending until Task Buddy took both."""
+        for thread in self.conn.execute(
+                "SELECT * FROM outreach_threads WHERE merge_notice = 'pending' ORDER BY id").fetchall():
+            if not thread["tb_task_key"] and thread["marker"]:
+                # A task whose create answer was lost is found by the stored marker.
+                found = self._tb(self.tb.find_by_marker, thread["marker"])
+                if found:
+                    self.conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?",
+                                      (found["task"]["key"], thread["id"]))
+                    thread = self.conn.execute("SELECT * FROM outreach_threads WHERE id = ?",
+                                               (thread["id"],)).fetchone()
+            if thread["tb_task_key"]:
+                kept = self.conn.execute(
+                    "SELECT tb_task_key, batch_key FROM outreach_threads WHERE journalist_id = ? AND closed_at IS NULL "
+                    "ORDER BY opened_at DESC, id DESC LIMIT 1", (thread["journalist_id"],)).fetchone()
+                into = (kept["tb_task_key"] or f"the conversation of batch {kept['batch_key']}") if kept \
+                    else "another conversation"
+                self._end_task(thread, f"Merged ({self.today}): this journalist was merged with a duplicate "
+                                       f"row. This conversation is closed; it was merged into {into}.",
+                               prefix="Merged (")
+            self.conn.execute("UPDATE outreach_threads SET merge_notice = 'posted' WHERE id = ?", (thread["id"],))
+            self.ledger.count("merged: task closed")
 
     # -- (3) timing (D9) ------------------------------------------------------------------------
     def timing(self) -> None:
@@ -299,6 +352,7 @@ class _Sync(_Run):
         has none yet, then the assignment."""
         if thread["follow_up_request"] == "handed":
             return
+        resumed = thread["follow_up_request"] == "requested"
         key = thread["tb_task_key"]
         self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'requested' WHERE id = ?", (thread["id"],))
         try:
@@ -306,7 +360,10 @@ class _Sync(_Run):
             if not any((c.get("body_md") or "").startswith(FOLLOW_UP_HEADING) for c in task.get("comments") or []):
                 self._tb(self.tb.comment, key, f"{FOLLOW_UP_HEADING}{self.today})\n\nNo reply since the first message "
                                                f"of {outreach.helsinki_date(_ts(first_at))}. Draft one follow-up.")
-            self._tb(self.tb.update_task, key, status="todo", assignee=self.agent, remove_labels=["declined"])
+            # A resumed request whose task the agent already has was assigned by the stopped run:
+            # assigning again would start the agent a second time.
+            if not (resumed and _is_agent(task["task"].get("assignee"), self.agent)):
+                self._tb(self.tb.update_task, key, status="todo", assignee=self.agent, remove_labels=["declined"])
         except NotFound:
             return self.ledger.count("task missing")
         self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'handed' WHERE id = ?", (thread["id"],))
@@ -329,13 +386,14 @@ class _Sync(_Run):
         self.ledger.count(f"closed: {reason}")
 
     # -- helpers --------------------------------------------------------------------------------
-    def _end_task(self, thread, text: str) -> None:
-        """The task of a closing conversation: one comment, then `approved` off and done."""
+    def _end_task(self, thread, text: str, prefix: str | None = None) -> None:
+        """The task of a closing conversation: one comment (none when one starting with prefix, by
+        default the whole text, is there), then `approved` off and done."""
         key = thread["tb_task_key"]
         if not key:
             return
         try:
-            if not self._has_comment(key, text):
+            if not self._has_comment(key, prefix or text):
                 self._tb(self.tb.comment, key, text)
             self._tb(self.tb.update_task, key, remove_labels=["approved"], status="done")
         except NotFound:

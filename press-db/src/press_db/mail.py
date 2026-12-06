@@ -9,6 +9,7 @@ No ledger rows: the calls cost nothing.
 from __future__ import annotations
 
 import base64
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -61,6 +62,9 @@ class Message:
     headers: dict[str, str] = field(default_factory=dict)
     label_ids: list[str] = field(default_factory=list)
     text: str = ""
+    # The per-recipient `Action:` values of a delivery report (RFC 3464 message/delivery-status),
+    # lowercased: failed, delayed, delivered, relayed or expanded. Empty for other mail.
+    dsn_actions: list[str] = field(default_factory=list)
 
     def header(self, name: str, default: str | None = None) -> str | None:
         """Case-insensitive header lookup (the first occurrence)."""
@@ -98,12 +102,13 @@ class Gmail:
         data = self._request("POST", "/messages/send", "Gmail send", idempotent=False, json=body)
         return {"id": data["id"], "threadId": data["threadId"]}
 
-    def list_ids(self, q: str, max_results: int = 500) -> list[str]:
-        """Message ids matching a Gmail search, newest first, following nextPageToken."""
+    def list_ids(self, q: str, max_results: int | None = None) -> list[str]:
+        """Message ids matching a Gmail search, newest first, following nextPageToken to the last
+        page (VOL-58 review M19: a backlog after an outage is read whole); max_results caps it."""
         ids: list[str] = []
         token = None
-        while len(ids) < max_results:
-            params = {"q": q, "maxResults": min(500, max_results - len(ids))}
+        while max_results is None or len(ids) < max_results:
+            params = {"q": q, "maxResults": 500 if max_results is None else min(500, max_results - len(ids))}
             if token:
                 params["pageToken"] = token
             data = self._request("GET", "/messages", "Gmail list", params=params)
@@ -111,7 +116,7 @@ class Gmail:
             token = data.get("nextPageToken")
             if not token:
                 break
-        return ids[:max_results]
+        return ids if max_results is None else ids[:max_results]
 
     def get(self, message_id: str) -> Message:
         data = self._request("GET", f"/messages/{message_id}", "Gmail get", params={"format": "full"})
@@ -190,12 +195,12 @@ def parse_message(data: dict) -> Message:
             date = parsedate_to_datetime(lookup.get("date", "")).astimezone(UTC)
         except (TypeError, ValueError):
             date = datetime.now(UTC)
-    plain, html = [], []
-    _walk(payload, plain, html)
+    plain, html, status = [], [], []
+    _walk(payload, plain, html, status)
     if plain:
         text = "\n".join(plain)
     elif html:
-        text = BeautifulSoup("\n".join(html), "lxml").get_text("\n")
+        text = html_text("\n".join(html))
     else:
         text = ""
     return Message(
@@ -209,16 +214,54 @@ def parse_message(data: dict) -> Message:
         headers=headers,
         label_ids=list(data.get("labelIds") or []),
         text=text.strip(),
+        dsn_actions=[a.lower() for block in status for a in _DSN_ACTION.findall(block)],
     )
 
 
-def _walk(part: dict, plain: list[str], html: list[str]) -> None:
+_DSN_ACTION = re.compile(r"^action:\s*([a-z]+)", re.I | re.M)
+# Quoted history in HTML mail (VOL-58 review M7): Gmail, Apple Mail and Thunderbird quote in a
+# blockquote or a gmail_quote/moz-cite-prefix block; Yahoo in yahoo_quoted.
+_QUOTE_SELECTORS = ("blockquote", ".gmail_quote", ".gmail_attr", ".moz-cite-prefix", ".yahoo_quoted")
+
+
+def html_text(html: str) -> str:
+    """The text of an HTML body without its quoted history, so an earlier message of ours (with
+    its opt-out line) is never read as the sender's own words. Outlook does not nest the quote: its
+    reply header (div#divRplyFwdMsg, or the older div with a top border holding "From:",
+    "Lähettäjä:" or "Från:") is followed by the quoted message as siblings, so everything from the
+    header on is dropped."""
+    soup = BeautifulSoup(html, "lxml")
+    for el in soup.select(", ".join(_QUOTE_SELECTORS)):
+        if not el.decomposed:
+            el.decompose()
+    header = soup.find(id="divRplyFwdMsg") or next(
+        (d for d in soup.find_all("div", style=True)
+         if "border-top" in d["style"].replace(" ", "").lower()
+         and re.search(r"\b(from|lähettäjä|från)\s*:", d.get_text(" "), re.I)),
+        None)
+    if header is not None:
+        _cut_from(header)
+    return soup.get_text("\n")
+
+
+def _cut_from(el) -> None:
+    """Remove el and everything after it in document order."""
+    node = el
+    while node is not None and node.parent is not None:
+        for sibling in list(node.next_siblings):
+            sibling.extract()
+        node = node.parent
+    el.extract()
+
+
+def _walk(part: dict, plain: list[str], html: list[str], status: list[str]) -> None:
     """Collect text parts in order. Attachments are skipped; a delivery report's text/rfc822-headers
-    part counts as text, so the bounced message's Message-ID is in Message.text."""
+    part counts as text, so the bounced message's Message-ID is in Message.text, and its
+    message/delivery-status part goes to status."""
     mime = (part.get("mimeType") or "").lower()
     if part.get("parts"):
         for child in part["parts"]:
-            _walk(child, plain, html)
+            _walk(child, plain, html, status)
         return
     if part.get("filename"):
         return
@@ -239,6 +282,8 @@ def _walk(part: dict, plain: list[str], html: list[str]) -> None:
         plain.append(value)
     elif mime == "text/html":
         html.append(value)
+    elif mime == "message/delivery-status":
+        status.append(value)
 
 
 def _decode(value: str) -> str:

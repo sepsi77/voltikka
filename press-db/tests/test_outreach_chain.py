@@ -1,11 +1,16 @@
 """VOL-58 real chain: plan → agent draft → Seppo's edit and approval → send → reply → sync → agent
 answer → send in the same Gmail thread → GDPR delete → tally. Every step runs through `cli.main`
-against a real SQLite press.db file and the fake Gmail and Task Buddy HTTP servers; only the
-market-review check and the plan/tally dates are injected."""
+against a real SQLite press.db file, the fake Gmail and Task Buddy HTTP servers and a loopback
+web server for the market-review check; only the plan/tally dates are injected."""
 
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+from conftest import write_settings
+from test_outreach_plan import _Site
+
 from press_db import cli, outreach
+from press_db.config import load_settings
 from press_db.db import now
 
 PRIVACY = "https://voltikka.fi/tietosuoja#toimittajat"
@@ -20,10 +25,22 @@ def _text(msg) -> str:
     return msg.get_body(("plain",)).get_content().replace("\r\n", "\n")
 
 
-def test_the_real_chain_from_plan_to_deletion_and_tally(conn, outreach_settings, fake_gmail, fake_taskbuddy,
-                                                       monkeypatch):
+@pytest.fixture
+def chain_settings(outreach_settings, fake_gmail, tmp_path):
+    """outreach_settings with site_url on a loopback server that has last month's edition."""
     today = datetime.now(outreach.HELSINKI).date()
-    monkeypatch.setattr(outreach, "edition_published", lambda settings, month: (True, ""))
+    site = _Site(f"{today.replace(day=1) - timedelta(days=1):%Y-%m}")
+    yield load_settings(write_settings(tmp_path, "chain.yaml", (
+        "outreach:\n"
+        f"  site_url: '{site.url}'\n"
+        f"  gmail: {{api_base: '{fake_gmail.url}', token_url: '{fake_gmail.url}/token'}}\n")))
+    site.close()
+
+
+def test_the_real_chain_from_plan_to_deletion_and_tally(conn, chain_settings, fake_gmail, fake_taskbuddy,
+                                                       monkeypatch):
+    outreach_settings = chain_settings
+    today = datetime.now(outreach.HELSINKI).date()
     monkeypatch.setattr(outreach, "helsinki_today", lambda: today.replace(day=3))   # a review check day
 
     outlet = conn.execute("INSERT INTO outlets (key, name, type) VALUES ('chain', 'Ketjulehti', 'regional')").lastrowid
@@ -105,6 +122,13 @@ def test_the_real_chain_from_plan_to_deletion_and_tally(conn, outreach_settings,
     # 7. Next month's tally still counts the anonymous first message and reply.
     next_month = (date(today.year, today.month, 28) + timedelta(days=4)).replace(day=1)
     monkeypatch.setattr(outreach, "helsinki_today", lambda: next_month)
+    # The month waits (exit 0, nothing posted) until a sync and an article fetch ran after it ended.
+    assert _run(outreach_settings, "outreach", "tally") == 0
+    assert not [task for task in fake_taskbuddy.tasks.values() if "outreach-tally" in task["labels"]]
+    after = f"{next_month:%Y-%m}-01T08:00:00Z"
+    for job in ("outreach_sync", "fetch_and_enrich"):
+        conn.execute("INSERT INTO runs (job, started_at, finished_at, status) VALUES (?, ?, ?, 'ok')",
+                     (job, after, after))
     assert _run(outreach_settings, "outreach", "tally") == 0
     [tally] = [task for task in fake_taskbuddy.tasks.values() if "outreach-tally" in task["labels"]]
     [posted] = [c["body_md"] for c in tally["comments"]]

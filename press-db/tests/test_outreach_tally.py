@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from fakes import parse_mentions
 from test_outreach_plan import _article, _journalist, _outlet, _sent_first
 
 from press_db import cli, outreach, outreach_tally
@@ -11,7 +12,16 @@ from press_db.taskbuddy import TaskBuddy
 TODAY = date(2026, 12, 3)
 
 
-def _tally(conn, settings, today=TODAY):
+def _ready(conn, started_at="2026-12-02T08:00:00Z", jobs=outreach_tally.READY_JOBS, status="ok"):
+    """Ok runs of the mailbox sync and the article fetch, started at started_at (UTC)."""
+    for job in jobs:
+        conn.execute("INSERT INTO runs (job, started_at, finished_at, status) VALUES (?, ?, ?, ?)",
+                     (job, started_at, started_at, status))
+
+
+def _tally(conn, settings, today=TODAY, ready=True):
+    if ready:
+        _ready(conn, f"{today:%Y-%m-%d}T06:00:00Z")
     ledger = Ledger(conn, outreach_tally.JOB, None)
     months = outreach_tally.tally(conn, settings, ledger, TaskBuddy(settings), today)
     status = "failed" if ledger.all_failed() else "ok"
@@ -155,8 +165,43 @@ def test_cli_tally_runs_the_job_and_skips_when_not_configured(conn, settings, ou
     a = _outlet(conn, "a")
     _sent_first(conn, _journalist(conn, "Yksi Toimittaja", a), a, date(2026, 11, 6), "review:2026-10")
     monkeypatch.setattr(outreach, "helsinki_today", lambda: TODAY)
+    _ready(conn)
     assert cli.main(["--settings", str(outreach_settings.path), "outreach", "tally"]) == 0
     assert len(_comments(fake_taskbuddy)) == 1
     monkeypatch.setenv("TASKBUDDY_TOKEN", "")
     assert cli.main(["--settings", str(outreach_settings.path), "outreach", "tally"]) == 0
     assert "outreach tally: skipped (not configured: TASKBUDDY_TOKEN)" in capsys.readouterr().out
+
+
+def test_a_month_waits_for_a_sync_and_an_article_fetch_that_started_after_it_ended(conn, outreach_settings,
+                                                                                  fake_taskbuddy):
+    """Review M9: November's tally needs the mail of 30 November and the articles published then."""
+    a = _outlet(conn, "a")
+    _sent_first(conn, _journalist(conn, "Yksi Toimittaja", a), a, date(2026, 11, 6), "review:2026-10")
+    # Nothing ran yet; then only runs before the month ended (30 Nov 23:59 Helsinki = 21:59 UTC),
+    # a failed sync after it, and an ok sync without an article fetch after it.
+    assert _tally(conn, outreach_settings, ready=False) == ([], "ok")
+    _ready(conn, "2026-11-30T21:59:00Z")
+    _ready(conn, "2026-12-01T07:00:00Z", jobs=["outreach_sync"], status="failed")
+    _ready(conn, "2026-12-01T07:00:00Z", jobs=["outreach_sync"])
+    assert _tally(conn, outreach_settings, ready=False) == ([], "ok")
+    assert _comments(fake_taskbuddy) == [] and fake_taskbuddy.calls == []
+    waiting = conn.execute("SELECT counts FROM runs WHERE job = 'outreach_tally' ORDER BY id DESC").fetchone()[0]
+    assert '"waiting": 1' in waiting
+    # The weekly article fetch on Monday 7 December: November posts, once.
+    _ready(conn, "2026-12-07T11:00:00Z", jobs=["fetch_and_enrich"])
+    assert _tally(conn, outreach_settings, date(2026, 12, 8), ready=False) == (["2026-11"], "ok")
+    assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
+    assert [c.splitlines()[0] for c in _comments(fake_taskbuddy)] == ["Outreach tally 2026-11"]
+
+
+def test_an_article_title_mentions_nobody_in_task_buddy(conn, outreach_settings, fake_taskbuddy):
+    a = _outlet(conn, "a")
+    j = _journalist(conn, "Yksi Toimittaja", a)
+    _sent_first(conn, j, a, date(2026, 11, 2), "review:2026-10")
+    _article(conn, j, a, date(2026, 11, 10), title="Voltikka ja @press-outreach kommentoivat", mentions=1)
+    _tally(conn, outreach_settings)
+    [november] = _comments(fake_taskbuddy)
+    assert "Voltikka ja @\u200dpress-outreach kommentoivat" in november
+    assert parse_mentions(november) == []
+    assert parse_mentions("@press-outreach") == ["press-outreach"]   # the port does find a mention

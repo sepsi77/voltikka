@@ -82,6 +82,14 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
                  "(SELECT batch_key FROM outreach_threads WHERE journalist_id = ?)",
                  (f"#merged-{drop_id}", drop_id, keep_id))
     conn.execute("UPDATE outreach_threads SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
+    # One open conversation per journalist: two would block each other's first message ("open
+    # conversation"). The newest stays open; the others close `merged`, and `outreach sync` tells
+    # their tasks (merge_notice, VOL-58). A merge runs without Task Buddy (also inside a pipeline
+    # or outlet-fold transaction), so the notice is left for the sync.
+    conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'merged', merge_notice = 'pending' "
+                 "WHERE journalist_id = ? AND closed_at IS NULL AND id != (SELECT id FROM outreach_threads "
+                 "WHERE journalist_id = ? AND closed_at IS NULL ORDER BY opened_at DESC, id DESC LIMIT 1)",
+                 (now(), keep_id, keep_id))
     conn.execute(
         "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
         "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",

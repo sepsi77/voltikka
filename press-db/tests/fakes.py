@@ -226,15 +226,19 @@ class FakeGmail(_Server):
         return self.deliver(msg, thread_id, at=at)
 
     def bounce(self, rfc_message_id: str, recipient: str, thread_id: str | None = None,
-               at: datetime | None = None) -> str:
+               at: datetime | None = None, action: str = "failed", subject: str | None = None) -> str:
         """A delivery status notification from mailer-daemon (RFC 3464 multipart/report) that quotes
         the original Message-ID in its text/rfc822-headers part and in its text. Its own thread
-        unless thread_id."""
+        unless thread_id. action is the per-recipient Action field (failed, delayed, delivered,
+        relayed, expanded)."""
         b = f"bounce{next(self._ids):x}"
+        subject = subject or ("Delivery Status Notification (Failure)" if action == "failed"
+                              else "Delivery Status Notification (Delay)" if action == "delayed"
+                              else "Delivery Status Notification")
         raw = (
             "From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\r\n"
             f"To: {self.mailbox}\r\n"
-            "Subject: Delivery Status Notification (Failure)\r\n"
+            f"Subject: {subject}\r\n"
             f"Date: {format_datetime(at or datetime.now(UTC))}\r\n"
             f"Message-ID: {make_msgid(domain='mx.google.com')}\r\n"
             "Auto-Submitted: auto-replied\r\n"
@@ -254,8 +258,8 @@ class FakeGmail(_Server):
             "Reporting-MTA: dns; googlemail.com\r\n"
             "\r\n"
             f"Final-Recipient: rfc822; {recipient}\r\n"
-            "Action: failed\r\n"
-            "Status: 5.1.1\r\n"
+            f"Action: {action}\r\n"
+            f"Status: {'5.1.1' if action == 'failed' else '4.4.7' if action == 'delayed' else '2.0.0'}\r\n"
             "Diagnostic-Code: smtp; 550 5.1.1 The email account that you tried to reach does not exist.\r\n"
             f"--{b}\r\n"
             "Content-Type: text/rfc822-headers\r\n"
@@ -266,6 +270,15 @@ class FakeGmail(_Server):
             f"--{b}--\r\n"
         ).encode()
         return self.deliver(raw, thread_id, at=at)
+
+    def reply_html(self, thread_id: str, from_addr: str, html: str, at: datetime | None = None) -> str:
+        """An HTML-only reply in the thread (no text/plain part), as some clients send; html is the
+        whole body, quoted history included as that client writes it."""
+        last = self.parsed(self.thread(thread_id)[-1]["id"])
+        msg = self._new(from_addr, self.mailbox, _re(last["Subject"]), "x")
+        msg.set_content(html, subtype="html")
+        msg["In-Reply-To"] = last["Message-ID"]
+        return self.deliver(msg, thread_id, at=at)
 
     def new_message(self, from_addr: str, subject: str, text: str, at: datetime | None = None) -> str:
         """A journalist starts a new conversation (new thread, inbox)."""
@@ -438,6 +451,18 @@ def _payload(part, part_id: str) -> dict:
 # =========================================================================================
 # Task Buddy
 # =========================================================================================
+def parse_mentions(markdown: str) -> list[str]:
+    """Task Buddy's parseMentions (task-buddy packages/domain/src/markdown.ts), line for line: code
+    spans and blocks out, then `@name` not preceded by a word character, `@` or `.`. JavaScript's
+    \\w and the i flag without u are ASCII-only, hence the explicit ASCII classes."""
+    without_code = re.sub(r"`[^`\n]*`", "", re.sub(r"```[\s\S]*?```", "", markdown))
+    found: list[str] = []
+    for m in re.finditer(r"(?<![A-Za-z0-9_@.])@([A-Za-z0-9][A-Za-z0-9_-]*)", without_code):
+        if m.group(1).lower() not in found:
+            found.append(m.group(1).lower())
+    return found
+
+
 _LABEL = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,39}$")
 _STATUSES = ("backlog", "todo", "in_progress", "waiting", "in_review", "done", "canceled")
 _CODES = {400: "invalid", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict",
@@ -447,8 +472,10 @@ _CODES = {400: "invalid", 401: "unauthorized", 403: "forbidden", 404: "not_found
 class FakeTaskBuddy(_Server):
     """The Task Buddy ops the outreach code uses, over POST /api/ops/<op>, as the contracts document
     describes them: waiting needs waiting_on, labels are normalised, docs keep revisions, tasks.list
-    has no body_md, full-text query matches when every query token is in the title or body.
-    create/update/comment return the assignee and author as {type, id}; get/list add name and handle.
+    has no body_md, full-text query matches when every query token is in the title or body (a
+    query in double quotes: the tokens next to each other, in order), limit caps the list and
+    there is no cursor, as in Task Buddy. create/update/comment return the assignee and author as
+    {type, id}; get/list add name and handle.
 
     HTTP calls act as the worker token. act(op, body, actor) runs an op in process as an agent or a
     user (e.g. Seppo adding "approved"), without faults. assignments logs every assignee change."""
@@ -606,7 +633,11 @@ class FakeTaskBuddy(_Server):
             self._fail(400, "limit: must be between 1 and 200")
         labels = self._labels(body.get("labels"))
         statuses = body.get("status") or []
-        query = self._tokens(body.get("query") or "")
+        raw_query = (body.get("query") or "").strip()
+        # websearch syntax: a query in double quotes is a phrase (its tokens next to each other, in order).
+        quoted = len(raw_query) > 1 and raw_query[0] == raw_query[-1] == '"'
+        phrase = re.findall(r"[a-z0-9]+", raw_query.lower()) if quoted else None
+        query = self._tokens(raw_query)
         assignee = self._assignee(body["assignee"]) if body.get("assignee") else None
         hits = []
         for task in sorted(self.tasks.values(), key=lambda t: t["seq"], reverse=True):
@@ -615,6 +646,9 @@ class FakeTaskBuddy(_Server):
             if not set(labels) <= set(task["labels"]):
                 continue
             if query and not query <= self._tokens(task["title"] + " " + task["body_md"]):
+                continue
+            if phrase and " ".join(phrase) not in " ".join(re.findall(r"[a-z0-9]+", (task["title"] + " "
+                                                                                    + task["body_md"]).lower())):
                 continue
             if assignee and (task["assignee"] or {}).get("id") != assignee["id"]:
                 continue
@@ -660,7 +694,7 @@ class FakeTaskBuddy(_Server):
         if not (body.get("body_md") or "").strip():
             self._fail(400, "body_md: Too small")
         comment = {"id": f"comment-{next(self._seq)}", "author": dict(actor), "body_md": body["body_md"],
-                   "mentions": [], "created_at": _now_iso()}
+                   "mentions": parse_mentions(body["body_md"]), "created_at": _now_iso()}
         task["comments"].append(comment)
         return {"comment": {**comment, "author": self._ref(actor)}, "task": task["key"]}
 

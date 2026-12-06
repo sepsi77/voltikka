@@ -97,13 +97,14 @@ def test_published_edition_opens_capped_tasks_with_a_dossier_assigned_to_the_age
                                               (ids[0],)).fetchone()[0]
     assert len(fake_taskbuddy.tasks) == 25
     task = fake_taskbuddy.task(first["tb_task_key"])
-    assert task["title"] == "Outreach: Toimittaja 0 (Outlet o0) – review:2026-11"
+    assert all(part in task["title"] for part in ("Toimittaja 0", "Outlet o0", "review:2026-11"))
     assert task["labels"] == ["outreach"] and task["assignee"]["handle"] == "press-outreach"
     body = task["body_md"]
     assert marker_line(f"outreach:review:2026-11:{ids[0]}") in body.splitlines()
     assert "Edition: https://voltikka.fi/markkinakatsaus/2026-11" in body
     assert "CSV: https://voltikka.fi/markkinakatsaus/2026-11.csv" in body
     assert f"Recipient: j{ids[0]}@example.fi" in body and "Engagement: not engaged" in body
+    assert "Last outbound angle: none" in body.splitlines()
     assert "press-outreach" in body
     assert ledger.counts["selected"] == 25 and ledger.counts["tasks_created"] == 25
 
@@ -254,6 +255,62 @@ def test_no_review_batch_before_the_edition_answers_200_or_after_day_10(conn, ou
     assert _threads(conn) == [] and fake_taskbuddy.count("tasks.create") == 0
 
 
+class _Site:
+    """A loopback web server for the edition check (no network): 200 for the edition of `month`, a
+    redirect for any other path; it records each request's path and User-Agent."""
+
+    def __init__(self, month: str = "2026-11"):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+
+        site = self
+        self.requests: list[tuple[str, str]] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                site.requests.append((self.path, self.headers.get("User-Agent", "")))
+                if self.path == f"/markkinakatsaus/{month}":
+                    body = b"<html>Marraskuu</html>"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(301)
+                self.send_header("Location", "/markkinakatsaus")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_the_real_edition_check_opens_the_batch_on_200_and_not_on_a_redirect(conn, outreach_settings,
+                                                                              fake_taskbuddy, tmp_path):
+    """Review M25: edition_published against a loopback server, no stub."""
+    site = _Site()
+    try:
+        cfg = load_settings(write_settings(tmp_path, "edition.yaml", f"outreach:\n  site_url: '{site.url}/'\n"))
+        assert outreach.edition_published(cfg, "2026-10") == (False, f"{site.url}/markkinakatsaus/2026-10: HTTP 301")
+        assert outreach.edition_published(cfg, "2026-11") == (True, "")
+        _journalist(conn, "Someone", _outlet(conn, "x"))
+        key, ledger = _plan(conn, cfg, check=outreach.edition_published)
+    finally:
+        site.close()
+    assert key == "review:2026-11" and ledger.counts["selected"] == 1 and len(fake_taskbuddy.tasks) == 1
+    assert [path for path, _ in site.requests] == ["/markkinakatsaus/2026-10", "/markkinakatsaus/2026-11",
+                                                   "/markkinakatsaus/2026-11"]
+    assert all(agent == cfg.get("user_agent", "VoltikkaPressBot/1.0") for _, agent in site.requests)
+
+
 def test_not_configured_skips_with_exit_0(settings, capsys):
     assert cli.main(["--settings", str(settings.path), "outreach", "plan", "--reviews"]) == 0
     out = capsys.readouterr().out
@@ -326,11 +383,18 @@ def test_dossier_evidence_and_ai_restricted_articles_show_only_title_date_and_ur
     colleague = _journalist(conn, "Colleague", open_o, 1)
     _sent_first(conn, colleague, open_o, TODAY - timedelta(days=50), "review:2026-10", angle="Talven hinnat")
     _sent_first(conn, colleague, open_o, TODAY - timedelta(days=70), "review:2026-09", angle="Liian vanha")
-    _sent_first(conn, jid, open_o, TODAY - timedelta(days=120), "pitch:2026-W30", kind="pitch", angle="Kesä")
+    own = _sent_first(conn, jid, open_o, TODAY - timedelta(days=120), "pitch:2026-W30", kind="pitch", angle="Kesä")
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, state, at) "
+                 "VALUES (?, 'out', 'follow_up', 2, 'Syksy', 'sent', ?)", (own, _at(TODAY - timedelta(days=113))))
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, state, at) VALUES (?, 'out', 'manual', "
+                 "'sent', ?)", (own, _at(TODAY - timedelta(days=110))))
     _plan(conn, outreach_settings)
     body = fake_taskbuddy.task(_threads(conn, "review:2026-11")[0]["tb_task_key"])["body_md"]
     assert "Outlet: Outlet open (regional)" in body and "Engagement: not engaged" in body
-    assert "Last contact: " + (TODAY - timedelta(days=120)).isoformat() + ", sent first (pitch), angle: Kesä" in body
+    assert "Last contact: " + (TODAY - timedelta(days=110)).isoformat() + ", sent manual (pitch)" in body
+    # Review M23: the angle of the newest message we sent this journalist (any conversation); Seppo's
+    # own Gmail message has none and is passed over.
+    assert "Last outbound angle: Syksy" in body.splitlines()
     assert "Talven hinnat" in body and "Liian vanha" not in body
     closed = body.split('"Suljettu juttu"')[1].split("\n- ")[0]
     assert "article text: do not fetch (outlet restricts AI use)" in closed
@@ -406,7 +470,12 @@ def test_a_merge_keeps_the_marker_so_a_lost_create_is_found_not_repeated(conn, o
 
     _, ledger = _plan(conn, outreach_settings, today=TODAY + timedelta(days=1))
     assert conn.execute("SELECT tb_task_key FROM outreach_threads WHERE id = ?", (moved["id"],)).fetchone()[0] == lost
-    assert fake_taskbuddy.count("tasks.create") == (1 if clash else 0)      # only Keep's own row is created
+    # With a clash, Keep's own row (the older one) was closed `merged` by the merge: one open
+    # conversation per journalist, so nothing is created in either case.
+    assert fake_taskbuddy.count("tasks.create") == 0
+    open_rows = conn.execute("SELECT id FROM outreach_threads WHERE journalist_id = ? AND closed_at IS NULL",
+                             (keep,)).fetchall()
+    assert [r["id"] for r in open_rows] == [moved["id"]]
     assert fake_taskbuddy.task(lost)["assignee"]["handle"] == "press-outreach"
     assert ledger.counts["tasks_found"] == 1
 

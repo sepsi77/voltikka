@@ -147,8 +147,8 @@ def test_follow_up_and_answer_thread_in_gmail_and_a_second_follow_up_is_refused(
     reply_id = fake_gmail.reply(gmail_thread, "maija.private@example.com", "Kiitos, kerro lisää.")
     reply = fake_gmail.parsed(reply_id)
     conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
-                 "state, at) VALUES (?, 'in', 'reply', ?, ?, 'received', ?)",
-                 (tid, reply["Message-ID"], reply_id, _ts(NOW + timedelta(days=9))))
+                 "gmail_thread_id, state, at) VALUES (?, 'in', 'reply', ?, ?, ?, 'received', ?)",
+                 (tid, reply["Message-ID"], reply_id, gmail_thread, _ts(NOW + timedelta(days=9))))
     _draft(fake_taskbuddy, key, subject=f"Re: {SUBJECT}", body="Hei,\n\ntässä lisää.\n")
     _send(conn, outreach_settings, NOW + timedelta(days=10))
     answer = fake_gmail.sent()[2]
@@ -480,6 +480,27 @@ def test_a_journalist_who_wrote_first_gets_an_answer_in_their_thread_with_its_su
     _sync(conn, outreach_settings, NOW + timedelta(hours=3, days=14))
     assert conn.execute("SELECT close_reason FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] == \
         "replied_closed"
+
+
+def test_an_answer_in_a_journalist_started_thread_references_only_that_threads_mail(conn, outreach_settings,
+                                                                                  fake_gmail, fake_taskbuddy):
+    """F1c: after our first message (Gmail thread A) the journalist writes a new mail (thread B, D8).
+    The answer goes to B, and In-Reply-To/References name only B's messages, never A's."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    first = fake_gmail.sent()[0]
+    new = fake_gmail.new_message(email, "Toinen asia", "Hei, entä kiinteät hinnat?", at=NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    assert _gthread(conn, tid) == fake_gmail.messages[new]["threadId"]
+    _draft(fake_taskbuddy, key, body="Hei,\n\nkiinteistä hinnoista.\n")
+    _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    answer = fake_gmail.sent()[1]
+    theirs = fake_gmail.parsed(new)["Message-ID"]
+    assert answer["In-Reply-To"] == theirs and answer["References"] == theirs
+    assert first["Message-ID"] not in answer["References"]
+    sent_thread = fake_gmail.messages[_out(conn, tid)[-1]["gmail_message_id"]]["threadId"]
+    assert sent_thread == fake_gmail.messages[new]["threadId"]
 
 
 def test_a_follow_up_takes_the_gmail_thread_subject_not_the_drafts(conn, outreach_settings, fake_gmail,

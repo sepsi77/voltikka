@@ -977,7 +977,7 @@ EXPECTED_SCHEDULES = {
                                      ["outreach", "plan", "--pitches"]], [([13], 0, 1, None)]),
     "outreach-mail": ("press-db", [["outreach", "mail"]], [([9, 13, 17], 0, None, None)]),
     "outreach-reviews": ("press-db", [["outreach", "plan", "--reviews"]], [([8], 30, None, list(range(1, 11)))]),
-    "outreach-tally": ("press-db", [["outreach", "tally"]], [([8], 0, None, 1)]),
+    "outreach-tally": ("press-db", [["outreach", "tally"]], [([10], 0, None, list(range(1, 11)))]),
 }
 
 

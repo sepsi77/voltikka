@@ -327,6 +327,7 @@ def dossier(conn, settings, thread, marker: str, today: date) -> tuple[str, str]
         f"Engagement: not engaged (no reply, no article that mentions or links Voltikka; "
         f"{silent} earlier first messages)",
         f"Last contact: {_last_contact(conn, jid)}",
+        f"Last outbound angle: {_last_angle(conn, jid)}",
     ]
     since = (today - timedelta(days=60)).isoformat()
     used = conn.execute(
@@ -354,6 +355,17 @@ def _last_contact(conn, journalist_id: int) -> str:
     verb = "sent" if m["direction"] == "out" else "received"
     angle = f", angle: {m['angle']}" if m["angle"] else ""
     return f"{m['at'][:10]}, {verb} {m['kind']} ({m['thread_kind']}){angle}"
+
+
+def _last_angle(conn, journalist_id: int) -> str:
+    """The angle of the newest message we sent this journalist in any conversation (sent or
+    uncertain), so the agent does not repeat it (review M23); "none". Seppo's own Gmail messages
+    have no Angle line and are passed over."""
+    r = conn.execute(
+        "SELECT m.angle FROM outreach_messages m JOIN outreach_threads t ON t.id = m.thread_id "
+        "WHERE t.journalist_id = ? AND m.direction = 'out' AND m.state IN ('sent', 'uncertain') "
+        "AND m.angle IS NOT NULL ORDER BY m.at DESC, m.id DESC LIMIT 1", (journalist_id,)).fetchone()
+    return r[0] if r else "none"
 
 
 def _articles(conn, journalist_id: int, limit: int = 5) -> list[str]:

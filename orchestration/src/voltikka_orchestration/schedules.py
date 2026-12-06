@@ -138,8 +138,10 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
     "outreach-reviews": ("press-db", [at([8], 30, day=list(range(1, 11)))], job(
         Step(["outreach", "plan", "--reviews"], 20, kind="press-db"),
     )),
-    # Last month's tally comment (and any month a failed run missed).
-    "outreach-tally": ("press-db", [at([8], 0, day=1)], job(
+    # Last month's tally comment (and any month a failed run missed), days 1-10 at 10:00: a month
+    # waits (exit 0) until an ok `outreach mail` sync and an ok weekly `enrich` started after it
+    # ended (VOL-58 review M9), so it posts on the first tick after the first Monday's enrich.
+    "outreach-tally": ("press-db", [at([10], 0, day=list(range(1, 11)))], job(
         Step(["outreach", "tally"], 10, kind="press-db"),
     )),
 }
