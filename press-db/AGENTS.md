@@ -227,7 +227,7 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   that Gmail took after the erasure, `message_id` leftovers, guards on `journalist_id IS NOT NULL`)
   is gone. When it refuses: wait for the tick to finish (or pause the `press-db-outreach`
   schedule) and run it again. A run that crashed stays `running` for ever: check that no outreach
-  process runs, then add `--force` (skips only the check). After the erasure, run the clean-up again
+  process runs, then add `--force` (skips only the check). Known limit (agent decision with D22): a send that the crashed run left `sending`/`uncertain` has no stored Gmail thread, and the sweep skips a desk address another journalist also has; before `--force`, find such a send in Gmail Sent and trash it by hand. After the erasure, run the clean-up again
   after the next tick (below). **Mail after the erasure:** `outreach sync` trashes the Gmail thread
   of inbound mail whose sender is suppressed with an erasure reason (`deleted:…`) and is no longer
   any contact's, check owner's or live conversation's address (ledger `trashed: mail from an erased

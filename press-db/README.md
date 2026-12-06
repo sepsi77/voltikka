@@ -251,7 +251,9 @@ Gmail threads still go).
 send, tally) is in progress, `delete-journalist` changes nothing, says which run blocks it and
 exits 2. Wait for that run to finish (or pause the `press-db-outreach` schedule) and run the
 command again. A run that crashed stays "running" in `runs`: check that no outreach process is
-running, then add `--force`.
+running, then add `--force`. Before that, trash by hand in Gmail Sent any message the crashed run
+left unconfirmed (`sending` or `uncertain`) to a desk address another journalist also has: the
+clean-up does not sweep shared addresses.
 
 Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to
 the suppression list and their conversations are anonymised (no person, address, task, Gmail or
