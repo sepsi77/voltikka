@@ -244,8 +244,11 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   - Mail from an erased address that Gmail puts in Spam after the erasure is not trashed by sync
     (the inbound list leaves spam out). Gmail deletes spam after 30 days, and the sweep at erasure
     time covers spam that already exists.
-  - Task Buddy can finish a create after the client timed out, so the clean-up misses that task.
-    Remedy: run `erasure-cleanup` again after the next tick; the marker search finds it.
+  - Task Buddy can finish a create after the client timed out, so the clean-up misses that task:
+    a `marker` leftover is searched once and dropped when the search finds nothing, so a later run
+    never searches again. Remedy: the clean-up prints each marker whose search found nothing
+    (`searched marker <marker> once …` in its summary line); after the next tick, search Task Buddy for that marker
+    and delete a task found there by hand (round 4).
   - Erasure and clean-up are single-operator commands: do not run two at once.
 
   **Mail after the erasure:** `outreach sync` trashes the inbound message (only that message, not
@@ -260,7 +263,7 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   task: the title becomes `Outreach: poistettu` (Task Buddy keeps a deleted task's title in its
   never-pruned event log; COPY-V-001), then the task is deleted; the body is never cleared, so the
   marker still finds a task whose delete failed. marker: the task `find_by_marker` finds, the same
-  way. gmail_thread: trash. address: `Gmail.list_thread_ids("-in:trash (from:<a> OR to:<a>)",
+  way; one whose search found nothing is printed in the summary (see the known limits). gmail_thread: trash. address: `Gmail.list_thread_ids("-in:trash (from:<a> OR to:<a>)",
   include_spam_trash=True)` (Gmail's `includeSpamTrash=true` brings spam in, `-in:trash` keeps the
   trash out; every page) and each thread is trashed; the outreach sender's own address and anything
   that is not a plain address are never searched. A row is deleted (matching id, kind and value,
@@ -418,8 +421,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   sent: no opt-out line`); the thread stays open for a fixed draft. Answers are exempt. Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer/manual
   (Seppo's Gmail messages count: review M22; `sending`/`sent`/`uncertain`) on the Helsinki date, and for first messages
   `outlet_week_first_messages` on other threads of the same outlet in the ISO week, both of the
-  live clock read at each claim, not of the run's start (round 3: a run that crosses Helsinki
-  midnight counts its later claims on the new day); `approved`
+  claim's own time, not of the run's start (round 3: a run that crosses Helsinki midnight counts
+  its later claims on the new day). Round 4: the clock is read once per claim, and both counts and
+  the claim INSERT run in one `BEGIN IMMEDIATE` transaction with that time, so a claim another run
+  took on the new day is seen (the deferral's Task Buddy comment follows the rollback); `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
   `References` = all of them, auto-replies and bounces excluded; only messages whose

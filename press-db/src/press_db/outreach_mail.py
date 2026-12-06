@@ -304,8 +304,6 @@ class _Run:
             # full privacy URL. An answer to the journalist's own message is exempt.
             return self._refuse(key, f"Not sent: draft-{slot} has no opt-out line. Add this line exactly and "
                                      f"approve again:\n\n{line}", "no opt-out line")
-        if why := self._defer_reason(thread, kind):
-            return self._defer(key, slot, why)
         if kind != "first":
             # Review M3/M27: Gmail threads a message only when its subject matches the thread, so a
             # follow-up or an answer takes the subject of the message it replies to, never the
@@ -395,11 +393,10 @@ class _Run:
             return None
         return "follow_up"
 
-    def _defer_reason(self, thread, kind: str) -> str | None:
-        """The daily cap and the outlet-week limit, on the Helsinki date and ISO week of the live
-        clock the claim reads (CodeRabbit round 3), not the run's start: a run that crosses Helsinki
-        midnight counts a later claim toward the new day."""
-        live = self.clock()
+    def _defer_reason(self, thread, kind: str, live: datetime) -> str | None:
+        """The daily cap and the outlet-week limit, on the Helsinki date and ISO week of `live`, the
+        claim's own time (CodeRabbit rounds 3 and 4), not the run's start: a run that crosses Helsinki
+        midnight counts a later claim toward the new day. Called inside the claim's transaction."""
         day = live.astimezone(outreach.HELSINKI).date()
         cap = int(self.settings.get("outreach.daily_send_cap", 15))
         since = _ts(live - timedelta(days=2))
@@ -441,12 +438,18 @@ class _Run:
             return self._refuse(key, f"Not sent: draft-{slot} could not be composed ({exc}). Fix it and approve "
                                      "again.", "malformed draft")
         recipient = (thread["recipient_email"] or "").strip().lower()
-        at = _ts(self.clock())
+        # CodeRabbit round 4: one clock read per claim. The daily cap, the outlet-week limit and the
+        # claim INSERT use that time in one write transaction, so a run that crosses midnight after
+        # another run's claim on the new day sees that claim and cannot exceed the new day's cap.
+        live = self.clock()
+        at = _ts(live)
+        self.conn.execute("BEGIN IMMEDIATE")
         try:
+            why = self._defer_reason(thread, kind, live)
             # D21: the claim is taken only while the conversation is open with a journalist, the
             # recipient is not suppressed and no reply handoff is pending (D23), in one statement,
             # so after an erasure (rows anonymised, addresses suppressed) or an opt-out no send starts.
-            cur = self.conn.execute(
+            cur = None if why else self.conn.execute(
                 "INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, rfc_message_id, "
                 "state, at) SELECT ?, 'out', ?, ?, ?, ?, 'sending', ? WHERE EXISTS (SELECT 1 FROM outreach_threads "
                 "WHERE id = ? AND closed_at IS NULL AND journalist_id IS NOT NULL) "
@@ -454,8 +457,16 @@ class _Run:
                 "AND NOT EXISTS (SELECT 1 FROM outreach_messages WHERE thread_id = ? AND handoff_pending = 1)",
                 (thread["id"], kind, slot, angle, rfc, at, thread["id"], recipient, thread["id"]))
         except sqlite3.IntegrityError:
+            self.conn.execute("ROLLBACK")
             self.ledger.count("already claimed")   # a send happened or is in doubt: never again
             return
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        if why:
+            self.conn.execute("ROLLBACK")
+            return self._defer(key, slot, why)   # Task Buddy is called only after the lock is released
+        self.conn.execute("COMMIT")
         if cur.rowcount != 1:
             self.ledger.count("skipped: closed or suppressed before the claim")
             return

@@ -251,6 +251,7 @@ def test_cleanup_deletes_a_task_whose_create_answer_was_lost(conn, outreach_sett
         assert fake_taskbuddy.task(lost)["body_md"] == marker_line(marker)
     result = _cleanup(conn, outreach_settings)
     assert result["left"] == 0 and result["tasks_deleted"] == 1 and lost not in fake_taskbuddy.tasks
+    assert "searched marker" not in people.cleanup_summary(result)        # found: nothing for the operator
 
 
 def test_the_address_sweep_leaves_a_shared_desk_address_alone(conn, outreach_settings, fake_taskbuddy, fake_gmail):
@@ -476,3 +477,56 @@ def test_a_confirmed_send_does_not_block_the_erasure(conn):
     _thread(conn, jid, outlet, state="sent")
     people.delete(conn, jid, "pyyntö")
     assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+
+@pytest.mark.parametrize("state", ["sending", "uncertain"])
+def test_an_unconfirmed_send_to_a_shared_desk_address_refuses_and_force_does_not_sweep_it(
+        conn, outreach_settings, fake_taskbuddy, fake_gmail, state):
+    """CodeRabbit round 4 (people.py, D24): the person's unconfirmed send went to a desk address
+    another journalist also has. The erasure refuses without --force; forced, it suppresses the desk
+    address but records no address sweep for it (its mail belongs to the other journalist too), so
+    the operator trashes the send in Gmail Sent by hand, as the D24 limit says."""
+    desk = "toimitus@example.fi"
+    jid, outlet = _journalist(conn)
+    other, _ = _journalist(conn, "Ville Muu")
+    for person in (jid, other):
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (?, 'email', ?, 'found_on_page', 'https://example.fi', ?)", (person, desk, now()))
+    tid = _thread(conn, jid, outlet, task=_task(fake_taskbuddy), state=state, at=_ago(60))
+    conn.execute("UPDATE outreach_threads SET recipient_email = ? WHERE id = ?", (desk, tid))
+    with pytest.raises(people.OutreachRunning, match=f"unconfirmed send: {state} <outreach.{tid}.1.x@voltikka.fi>"):
+        people.delete(conn, jid, "pyyntö")
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone() and _leftovers(conn) == []
+
+    people.delete(conn, jid, "pyyntö", force=True)
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert ("address", desk) not in _leftovers(conn) and ("address", f"j{jid}@example.fi") in _leftovers(conn)
+    assert conn.execute("SELECT reason FROM suppression_list WHERE email = ?", (desk,)).fetchone()[0] == \
+        "deleted: pyyntö"
+    msg = conn.execute("SELECT state, rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()
+    assert tuple(msg) == ("uncertain", None)
+    assert conn.execute("SELECT 1 FROM contacts WHERE journalist_id = ? AND value = ?", (other, desk)).fetchone()
+
+
+def test_a_marker_search_is_printed_because_the_clean_up_does_not_search_it_again(conn, outreach_settings,
+                                                                                 fake_taskbuddy, fake_gmail):
+    """Manager's round 4 item 8: Task Buddy can finish a create after the client timed out. The
+    first clean-up's marker search finds nothing and drops the leftover, so a later run never
+    searches again. The summary prints the marker, and the operator searches Task Buddy for it after
+    the next tick and deletes a task found there by hand (D25: no new machinery)."""
+    from press_db.taskbuddy import marker_line
+
+    jid, outlet = _journalist(conn)
+    marker = f"outreach:pitch:2026-W49:{jid}"
+    conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, "
+                 "opened_at, marker) VALUES (?, 'pitch:2026-W49', 'pitch', ?, ?, ?, ?)",
+                 (jid, f"j{jid}@example.fi", outlet, now(), marker))
+    people.delete(conn, jid, "pyyntö")
+    result = _cleanup(conn, outreach_settings)
+    assert result["tasks_deleted"] == 0 and ("marker", marker) not in _leftovers(conn)
+    assert f"searched marker {marker} once (search Task Buddy for it after the next outreach tick" in \
+        people.cleanup_summary(result)
+    late = fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "x", "labels": ["outreach"],
+                                               "body_md": marker_line(marker)}, "worker")["task"]["key"]
+    assert "markers" not in _cleanup(conn, outreach_settings) and late in fake_taskbuddy.tasks   # the known limit
+    assert TaskBuddy(outreach_settings).find_by_marker(marker)["task"]["key"] == late          # the operator's search

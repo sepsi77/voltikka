@@ -265,8 +265,9 @@ Known limits (D22/D24/D25):
   to it stays in Gmail Sent. Find the erased person's messages there and trash them by hand.
 - Mail from an erased address that Gmail puts in Spam after the erasure is not trashed; Gmail
   deletes spam after 30 days, and the erasure's sweep covers spam that was already there.
-- A Task Buddy task created after the client timed out is missed by the clean-up; the next
-  `erasure-cleanup` run after the next tick finds it by its marker.
+- A Task Buddy task created after the client timed out is missed by the clean-up, and a later
+  run does not search for it again. The clean-up prints each marker whose search found nothing; after the next
+  tick, search Task Buddy for that marker and delete a task found there by hand.
 - Run one erasure or clean-up at a time.
 
 Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to

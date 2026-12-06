@@ -583,8 +583,8 @@ def test_each_claim_has_the_time_it_was_taken(conn, outreach_settings, fake_gmai
         tid, key, _, _ = _conversation(conn, fake_taskbuddy, name=name)
         _draft(fake_taskbuddy, key)
         claims.append(tid)
-    # Each send reads the clock twice: the cap check, then the claim (round 3).
-    times = iter([NOW + timedelta(minutes=7)] * 2 + [NOW + timedelta(minutes=19)] * 2)
+    # Each send reads the clock once: its claim, whose time the cap check also uses (round 4).
+    times = iter([NOW + timedelta(minutes=7), NOW + timedelta(minutes=19)])
     ledger = Ledger(conn, "outreach_send", None)
     outreach_mail.send(conn, outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings),
                        now=NOW, clock=lambda: next(times))
@@ -599,7 +599,7 @@ def test_without_now_or_clock_a_claim_takes_the_live_time(conn, outreach_setting
     on its start; each claim takes the real time of its insert (here 19 minutes later)."""
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
     _draft(fake_taskbuddy, key)
-    times = iter([NOW, NOW + timedelta(minutes=19), NOW + timedelta(minutes=19)])   # start, cap check, claim
+    times = iter([NOW, NOW + timedelta(minutes=19)])                     # start, claim (with its cap check)
 
     class Clock(datetime):
         @classmethod
@@ -1109,9 +1109,44 @@ def test_a_run_across_helsinki_midnight_counts_the_later_claim_on_the_new_day(co
     for _, key, _, _ in convs:
         _draft(fake_taskbuddy, key)
     start = datetime(2026, 12, 13, 21, 50, tzinfo=UTC)                  # Sunday 23:50 Helsinki
-    times = iter([start + timedelta(minutes=5)] * 2 + [start + timedelta(minutes=15)] * 2)
+    times = iter([start + timedelta(minutes=5), start + timedelta(minutes=15)])   # one read per claim
     ledger = Ledger(conn, "outreach_send", None)
     outreach_mail.send(conn, capped, ledger, TaskBuddy(capped), Gmail(capped), now=start, clock=lambda: next(times))
     assert ledger.counts["sent: first"] == 2 and "deferred" not in ledger.counts
     assert [_out(conn, tid)[0]["at"] for tid, _, _, _ in convs] == [_ts(start + timedelta(minutes=5)),
                                                                     _ts(start + timedelta(minutes=15))]
+
+
+@pytest.mark.parametrize("limit", ["daily cap", "outlet week"])
+def test_a_claim_after_midnight_sees_another_runs_claim_on_the_new_day(conn, fake_gmail, fake_taskbuddy,
+                                                                     outreach_settings, tmp_path, monkeypatch,
+                                                                     limit):
+    """CodeRabbit round 4 (outreach_mail.py:72): the run reaches this draft at Sunday 23:58 Helsinki,
+    where the limit (1) has room, and Helsinki midnight passes during its Task Buddy reads before the
+    claim. Another run has already claimed a send at Monday 00:01 (same outlet for the week limit).
+    The limits are counted with the claim's own time in the claim's transaction, so this send is
+    deferred instead of becoming the new day's (and new week's) second."""
+    capped = load_settings(write_settings(tmp_path, "midnight.yaml", (
+        f"outreach:\n  daily_send_cap: {1 if limit == 'daily cap' else 15}\n"
+        f"  gmail: {{api_base: '{fake_gmail.url}', token_url: '{fake_gmail.url}/token'}}\n")))
+    outlet = _outlet(conn, "sama") if limit == "outlet week" else None
+    other, _, _, _ = _conversation(conn, fake_taskbuddy, "Ville Muu", outlet=outlet)
+    monday = datetime(2026, 12, 13, 22, 1, tzinfo=UTC)                  # Monday 00:01 Helsinki, ISO week 51
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, rfc_message_id, state, at) "
+                 "VALUES (?, 'out', 'first', 1, '<other@voltikka.fi>', 'sent', ?)", (other, _ts(monday)))
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy, outlet=outlet)
+    _draft(fake_taskbuddy, key)
+    clock = [datetime(2026, 12, 13, 21, 58, tzinfo=UTC)]                # Sunday 23:58 Helsinki, ISO week 50
+    real_get_task = TaskBuddy.get_task
+
+    def get_task(self, *args, **kwargs):                                # midnight passes during the reads
+        clock[0] = monday + timedelta(minutes=1)
+        return real_get_task(self, *args, **kwargs)
+
+    monkeypatch.setattr(TaskBuddy, "get_task", get_task)
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(conn, capped, ledger, TaskBuddy(capped), Gmail(capped), now=clock[0], clock=lambda: clock[0])
+    assert ledger.counts["deferred"] == 1 and "sent: first" not in ledger.counts
+    assert _out(conn, tid) == [] and fake_gmail.count("send") == 0
+    assert _comments(fake_taskbuddy, key)[-1].startswith("Deferred (draft-1):")
+    assert "approved" in fake_taskbuddy.task(key)["labels"]

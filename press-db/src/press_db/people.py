@@ -272,7 +272,9 @@ def erasure_cleanup(conn, tb, gmail) -> dict:
     `erasure-cleanup` run it. tb and gmail are None when outreach is not configured: their rows are
     then left. task: the title becomes ERASED_TITLE (Task Buddy keeps a deleted task's title in its
     event log; COPY-V-001), then the task is deleted; the body is never cleared, so its marker still
-    finds a task whose delete failed. marker: the task it finds, the same way. gmail_thread: trash.
+    finds a task whose delete failed. marker: the task it finds, the same way; a marker whose search
+    found nothing is not searched again, so it goes to result["markers"] and is printed for the
+    operator to search after the next tick. gmail_thread: trash.
     A row goes when its work succeeded or its target is gone (NotFound), and only the row that was
     worked (same id, kind and value: an id SQLite gave to a newer row is not deleted). address:
     every Gmail thread from or to it outside the trash, spam included (all pages), goes to the trash;
@@ -319,6 +321,8 @@ def _clean_one(kind: str, value: str, tb, gmail, result: dict) -> bool:
         if found:
             erase_task(tb, found["task"]["key"])
             result["tasks_deleted"] += 1
+        else:   # the row goes and is never searched again: printed, so the operator searches it later
+            result.setdefault("markers", []).append(value)
     elif kind == "task":
         erase_task(tb, value)
         result["tasks_deleted"] += 1
@@ -354,6 +358,8 @@ def cleanup_summary(result: dict) -> str:
     """One line for `delete-journalist` and `erasure-cleanup`."""
     text = (f"erasure clean-up: {result['done']} done, {result['left']} left (tasks deleted "
             f"{result['tasks_deleted']}, Gmail threads trashed {result['threads_trashed']})")
+    text += "".join(f"; searched marker {m} once (search Task Buddy for it after the next outreach tick and delete "
+                    "a task found by hand)" for m in result.get("markers", []))
     if result["errors"]:
         text += "; failed: " + "; ".join(result["errors"])
     if result["left"]:
