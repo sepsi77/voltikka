@@ -3,7 +3,7 @@
     <x-site.longread-hero variant="legal" :tone="\App\Support\Season::heroTone('legal-hero')" plate="night-sky-plate" figure="legal-fox-asleep" figure-width="480" figure-height="184">
         <h1 class="vk-hero-h1">Tietosuoja ja evästeet</h1>
         <p class="vk-hero-lead !mt-0">
-            Tällä sivulla kerromme, miten Voltikka käsittelee kävijöiden tietoja ja käyttää evästeitä.
+            Tällä sivulla kerromme, miten Voltikka käsittelee kävijöiden ja toimittajien tietoja ja käyttää evästeitä.
         </p>
     </x-site.longread-hero>
 
@@ -100,7 +100,7 @@
                         joten Google saa latauspyynnön tavanomaiset tekniset tiedot, kuten IP-osoitteen ja selaimen tyypin.
                     </p>
                     <p class="vk-lr-text">
-                        Voltikkan oma analytiikka mittaa sopimussivujen tilaussivulinkkien käyttöä. Selain säilyttää liikenteen
+                        Voltikan oma analytiikka mittaa sopimussivujen tilaussivulinkkien käyttöä. Selain säilyttää liikenteen
                         ensimmäisen lähteen paikallisesti 30 minuutin aktiivisuusjakson ajan. Uusi ulkoinen UTM-kampanja aloittaa
                         uuden jakson. Tieto ei sisällä kävijä- tai istuntotunnistetta. Kun kävijä käyttää tilaussivulinkkiä,
                         lähdetiedot kopioidaan tapahtumariville yhdessä sivulla näytettyjen sopimustietojen kanssa.
@@ -115,7 +115,7 @@
                         <li>millaisilla laitteilla ja selaimilla sivustoa käytetään yleisellä tasolla</li>
                     </ul>
                     <p class="vk-lr-text">
-                        Näitä tietoja käytetään Voltikkan kehittämiseen. Emme käytä analytiikkaa yksittäisten käyttäjien
+                        Näitä tietoja käytetään Voltikan kehittämiseen. Emme käytä analytiikkaa yksittäisten käyttäjien
                         tunnistamiseen, profilointiin tai mainonnan kohdentamiseen.
                     </p>
                 </section>
@@ -154,7 +154,7 @@
                         <li>tietoturvan ylläpitämiseen</li>
                         <li>virheiden ja teknisten ongelmien selvittämiseen</li>
                         <li>palvelun käytön yleiseen mittaamiseen</li>
-                        <li>Voltikkan sisällön ja käytettävyyden parantamiseen</li>
+                        <li>Voltikan sisällön ja käytettävyyden parantamiseen</li>
                     </ul>
                     <p class="vk-lr-text">
                         Tietoja ei myydä ulkopuolisille. Tietoja ei käytetä henkilökohtaiseen mainontaan, käyttäjien
@@ -215,28 +215,29 @@
                 <section id="toimittajat" class="vk-lr-section">
                     <x-site.section-heading size="compact" wave="150">Toimittajien tiedot</x-site.section-heading>
                     <p class="vk-lr-text">
-                        Tämä kohta koskee toimittajia, jotka kirjoittavat sähkön hinnasta. Keräämme heistä työhön liittyviä
-                        tietoja, jotta voimme kertoa Voltikkan aineistosta toimittajille, joiden aiheisiin se liittyy.
+                        Tämä kohta koskee sinua, jos olet toimittaja ja kirjoitat sähkön hinnasta. Keräämme sinusta työhösi
+                        liittyviä tietoja, jotta voimme kertoa Voltikan aineistosta, kun se liittyy aiheisiisi.
                     </p>
 
                     <div class="flex flex-col gap-4">
                         <div class="vk-lr-subsection">
                             <h3 class="vk-lr-h3">Mitä tietoja ja mistä</h3>
                             <ul class="vk-lr-list vk-lr-text">
-                                <li>nimi, media, jolle kirjoitat, sekä työnimike ja osasto, jos media on julkaissut ne</li>
+                                <li>nimesi, media, jolle kirjoitat, sekä työnimikkeesi ja osastosi, jos media on julkaissut ne</li>
                                 <li>sähkön hintaa käsittelevät juttusi: otsikko, osoite, julkaisupäivä, aiheet ja lyhyt tiivistelmä</li>
                                 <li>arvio siitä, kuinka paljon olet kirjoittanut aiheesta viime kuukausina</li>
-                                <li>työsähköpostiosoite, julkaistu työpuhelinnumero, median kirjoittajasivusi ja sosiaalisen median
-                                    profiili, johon kirjoittajasivu linkittää</li>
-                                <li>sähköpostiosoitteen tarkistuksen tulos</li>
-                                <li>lähettämiemme viestien päivät ja tyyppi sekä se, vastasitko tai kieltäydyitkö viesteistä</li>
+                                <li>työsähköpostiosoitteesi, julkaistu työpuhelinnumerosi, median kirjoittajasivusi ja sosiaalisen
+                                    median profiilisi, johon kirjoittajasivu linkittää</li>
+                                <li>sähköpostiosoitteesi tarkistuksen tulos</li>
+                                <li>lähettämiemme viestien päivät, tyyppi ja aihe sekä se, vastasitko tai pyysitkö, ettemme lähetä
+                                    enempää</li>
                             </ul>
                             <p class="vk-lr-text">
-                                Tiedot ovat peräisin julkaistuista jutuista ja niiden kirjoittajatiedoista, jotka löydämme Googlen
-                                uutishausta sekä medioiden uutissyötteistä, sekä medioiden julkaisemista yhteystieto- ja
-                                kirjoittajasivuista. Jos media kertoo sähköpostiosoitteidensa muodon, voimme muodostaa
-                                osoitteesi sen mukaan. Jokaisen yhteystiedon lähde ja keruupäivä tallennetaan. Emme hae tietoja
-                                LinkedInistä tai kirjautumisen takaa, emmekä tallenna juttujen koko tekstiä.
+                                Tiedot saamme julkaistuista jutuista ja niiden kirjoittajatiedoista sekä medioiden omilta
+                                yhteystieto- ja kirjoittajasivuilta. Jutut löydämme Googlen hakutuloksista ja medioiden
+                                uutissyötteistä. Jos media kertoo sähköpostiosoitteidensa muodon, voimme muodostaa osoitteesi sen
+                                mukaan. Jokaisen yhteystiedon lähde ja keruupäivä tallennetaan. Emme hae tietoja LinkedInistä tai
+                                kirjautumisen takaa. Juttujen koko tekstiä emme tallenna.
                             </p>
                         </div>
 
@@ -247,7 +248,7 @@
                                 markkinakatsauksen tai kun aineistomme täydentää juttua, jonka olet kirjoittanut. Viestin lähettää
                                 {{ \App\Livewire\AboutPage::MAINTAINER_NAME }} voltikka.fi-osoitteesta. Ihminen lukee ja hyväksyy
                                 jokaisen viestin ennen lähettämistä. Jos et vastaa, voit saada samaan viestiketjuun yhden
-                                jatkoviestin. Uusia viestejä lähetämme enintään yhden 30 päivässä, ja vain osoitteeseen, jonka
+                                jatkoviestin. Uuden viestiketjun aloitamme enintään kerran 30 päivässä ja vain osoitteeseen, jonka
                                 olemassaolo on tarkistettu.
                             </p>
                             <p class="vk-lr-text">
@@ -260,25 +261,33 @@
                         <div class="vk-lr-subsection">
                             <h3 class="vk-lr-h3">Palveluntarjoajat</h3>
                             <ul class="vk-lr-list vk-lr-text">
-                                <li>Google (Google Workspace): viestit lähetetään ja vastaukset luetaan Voltikkan
+                                <li>Google (Google Workspace): viestit lähetetään ja vastaukset luetaan Voltikan
                                     sähköpostilaatikossa.</li>
+                                <li>DataForSEO hakee puolestamme Googlen hakutuloksia, joista löydämme jutut ja niiden
+                                    kirjoittajat.</li>
+                                <li>Firecrawl hakee julkisen sivun, kuten jutun tai median kirjoittajasivun, kun sivu ei aukea
+                                    meille suoraan.</li>
                                 <li>Bouncer tarkistaa, onko työsähköpostiosoite olemassa. Se kysyy asiaa vastaanottavalta
                                     postipalvelimelta eikä lähetä sinulle viestiä.</li>
                                 <li>OpenRouter välittää jutun ja toimituksen yhteystietosivun tekstin kielimallille, joka poimii
                                     kirjoittajan, aiheet ja tiivistelmän. Emme tallenna koko tekstiä.</li>
-                                <li>Anthropic: kielimalli kirjoittaa viestiluonnoksen julkaistujen juttujesi ja Voltikkan
-                                    aineiston pohjalta. Ihminen tarkistaa luonnoksen.</li>
+                                <li>Task Buddy on Breezilyn oma tehtävienhallintatyökalu. Jokainen viestiketju on siinä tehtävä,
+                                    jossa ovat nimesi, osoitteesi, mediasi ja juttujesi tiedot, viestiluonnokset sekä vastaustesi
+                                    oma teksti ilman lainattua viestiä, enintään 4 000 merkkiä vastausta kohden.</li>
+                                <li>Anthropic: kielimalli lukee Task Buddyn tehtävän ja kirjoittaa sen pohjalta viestiluonnoksen
+                                    tai vastausluonnoksen. Ihminen tarkistaa jokaisen luonnoksen.</li>
                             </ul>
                         </div>
 
                         <div class="vk-lr-subsection">
                             <h3 class="vk-lr-h3">Säilytys</h3>
                             <p class="vk-lr-text">
-                                Säilytämme tietoja niin kauan kuin kirjoitat sähkön hinnasta. Jos sinulta ei ole 120 päivään
-                                ilmestynyt aiheesta juttua pääasiallisessa mediassasi, emme lähetä sinulle enää viestejä. Tiedot jäävät silloin
-                                tietokantaan, kunnes pyydät niiden poistamista. Sähköpostiosoitteen tarkistamme uudelleen
-                                90 päivän välein. Viestit ja vastauksesi säilyvät sähköpostilaatikossamme, kunnes pyydät
-                                poistamista.
+                                Säilytämme tietojasi, kunnes pyydät niiden poistamista. Jos sinulta ei ole 120 päivään ilmestynyt
+                                sähkön hinnasta juttua pääasiallisessa mediassasi, emme aloita kanssasi uusia viestiketjuja. Jo
+                                aloitetussa ketjussa voimme silti lähettää yhden jatkoviestin tai vastata viestiisi.
+                                Sähköpostiosoitteesi tarkistamme uudelleen, kun edellisestä tarkistuksesta on kulunut yli
+                                90 päivää. Viestit, viestiluonnokset ja vastauksesi säilyvät sähköpostilaatikossamme ja
+                                Task Buddyssa, kunnes pyydät poistamista.
                             </p>
                         </div>
 
@@ -286,16 +295,18 @@
                             <h3 class="vk-lr-h3">Kielto ja poisto</h3>
                             <p class="vk-lr-text">
                                 Voit vastustaa käsittelyä milloin tahansa. Kun vastaat mihin tahansa viestiimme ”ei kiitos”,
-                                osoitteesi lisätään estolistalle, emmekä lähetä siihen enää mitään.
+                                lisäämme osoitteesi estolistalle emmekä lähetä siihen enää mitään.
                             </p>
                             <p class="vk-lr-text">
                                 Voit myös pyytää tietojesi poistamista kohdassa
                                 <a href="#yhteys" class="vk-text-link vk-focus">yhteydenotot</a> mainitusta osoitteesta.
-                                Poistamme silloin nimesi, yhteystietosi ja viestiketjusi. Juttujesi tiedot jäävät tietokantaan
-                                ilman nimeäsi, ja viestien määrät jäävät tilastoon ilman tunnistetietoja. Jotta nimesi ei palaisi
-                                uusista jutuista, sähköpostiosoitteesi jää estolistalle ja nimestäsi tallennetaan tiiviste, josta
-                                nimeä ei voi lukea. Poisto ei ulotu varmuuskopioihin, jotka poistuvat noin kahden vuoden kuluessa.
-                                Jos palautamme varmuuskopion, teemme poiston uudelleen.
+                                Poistamme silloin nimesi, yhteystietosi sekä viestiketjusi sähköpostista ja Task Buddysta.
+                                Sähköpostiketjut siirtyvät ensin roskakoriin, josta ne poistuvat lopullisesti 30 päivän kuluessa.
+                                Juttujesi tiedot jäävät tietokantaan ilman nimeäsi, ja viestien määrät jäävät tilastoon ilman
+                                tunnistetietoja. Jotta nimesi ei palaisi uusista jutuista, sähköpostiosoitteesi jää estolistalle ja
+                                nimestäsi tallennetaan tiiviste, josta nimeä ei voi lukea. Poisto ei ulotu varmuuskopioihin. Ne
+                                poistuvat viimeistään noin kolmen vuoden kuluessa. Jos palautamme varmuuskopion, teemme poiston
+                                uudelleen.
                             </p>
                             <p class="vk-lr-text">
                                 Sinulla on oikeus saada pääsy tietoihisi ja pyytää niiden korjaamista. Voit myös tehdä valituksen
@@ -323,7 +334,7 @@
                 <section class="vk-lr-section">
                     <x-site.section-heading size="compact" wave="170">Sivun päivitykset</x-site.section-heading>
                     <p class="vk-lr-text">
-                        Tätä sivua päivitetään, jos Voltikkan tietojen käsittely, analytiikka tai evästeiden käyttö muuttuu.
+                        Tätä sivua päivitetään, jos Voltikan tietojen käsittely, analytiikka tai evästeiden käyttö muuttuu.
                     </p>
                     <p class="vk-lr-updated">Päivitetty viimeksi: {{ $lastUpdated }}</p>
                 </section>

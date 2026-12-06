@@ -22,6 +22,10 @@ class PrivacyPolicyJournalistSectionTest extends TestCase
         $response->assertSee('oikeutettu etu');
         $response->assertSee('Bouncer');
         $response->assertSee('Google Workspace');
+        $response->assertSee('DataForSEO');
+        $response->assertSee('Firecrawl');
+        $response->assertSee('Task Buddy');
+        $response->assertDontSee('Voltikkan');
         $response->assertSee('”ei kiitos”', false);
     }
 }
