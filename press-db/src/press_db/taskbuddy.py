@@ -125,22 +125,22 @@ class TaskBuddy:
         instead (verification V6): absence cannot be established from a cut list. An exact hit on
         any page is a hit."""
         line = marker_line(marker)
-        # A quoted phrase (websearch syntax): only text with the marker's tokens in order, in
-        # practice the marker line, so the hits stay far below the list limit (review M19). The
-        # plain token search follows only when the phrase finds no exact hit, as a second chance in
-        # case the phrase parses differently than expected.
-        for query in (f'"{marker}"', marker):
-            hits = self.list_tasks(query=query, limit=self.search_limit, allow_cut=True)
-            for hit in hits:
-                try:
-                    found = self.get_task(hit["key"])
-                except NotFound:
-                    continue   # deleted between the search and the read
-                if line in (found["task"].get("body_md") or "").splitlines():
-                    return found
-            if len(hits) >= self.search_limit:
-                raise ApiError(f"Task Buddy marker search {query!r}: {len(hits)} tasks reached the limit "
-                               f"{self.search_limit} without the exact marker; absence cannot be established")
+        # A quoted phrase (websearch syntax, `simple` config): only text with the marker's tokens in
+        # order. Checked on Postgres 17 on 2026-12-06: "outreach:review:2026-11:42" matches its own
+        # marker line and not "...:420". No plain-token fallback: for a new marker it would match
+        # every outreach task sharing the batch's words and soon fill the page (V6).
+        query = f'"{marker}"'
+        hits = self.list_tasks(query=query, limit=self.search_limit, allow_cut=True)
+        for hit in hits:
+            try:
+                found = self.get_task(hit["key"])
+            except NotFound:
+                continue   # deleted between the search and the read
+            if line in (found["task"].get("body_md") or "").splitlines():
+                return found
+        if len(hits) >= self.search_limit:
+            raise ApiError(f"Task Buddy marker search {query!r}: {len(hits)} tasks reached the limit "
+                           f"{self.search_limit} without the exact marker; absence cannot be established")
         return None
 
     # -- task documents (drafts) ------------------------------------------------------------

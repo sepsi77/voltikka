@@ -203,7 +203,11 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `approved` does not stop a send that already read the task; only this check does. Otherwise,
   before the database transaction: a thread without `tb_task_key` is looked up by its stored marker
   (a create whose answer was lost) and a found task joins the list; every task loses `approved`
-  (so a task a failed delete leaves behind holds no approval), then the tasks are deleted; an older
+  (so a task a failed delete leaves behind holds no approval), then each task's title becomes
+  `Outreach: poistettu` and its body is emptied (Task Buddy keeps a deleted task's title in its
+  never-pruned event log; COPY-V-001) and the tasks are deleted. Task Buddy's agent session records
+  still hold copies of the dossier and reply comments: no op deletes them yet (owed in Task Buddy;
+  /tietosuoja says so). An older
   `sending`/`uncertain`
   message without a Gmail thread is looked up by its Message-ID (a send whose answer was lost);
   then every distinct Gmail thread of the conversations (the thread rows', every message row's
@@ -403,9 +407,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   pages (`page_size`). Task Buddy `tasks.list` has no cursor (limit 200): `TaskBuddy.list_tasks`
   raises when a page is full instead of acting on a cut list. The outreach lists (approved,
   declined, opt-out labels) hold only open conversations, which the plan caps keep far below 200.
-  `find_by_marker` searches the quoted marker (a websearch phrase: in practice only the marker
-  line), then, only when that finds no exact hit, the plain tokens (a batch's tasks share most
-  tokens). An exact `Marker:` line on either page is a hit; a page that reaches the limit
+  `find_by_marker` searches only the quoted marker (a websearch phrase with the `simple` config;
+  checked on Postgres 17: it matches the marker line and not a longer id). No plain-token fallback:
+  for a new marker it would match every task of the batch and soon fill the page. An exact
+  `Marker:` line on the page is a hit; a page that reaches the limit
   (`TaskBuddy.search_limit`, 200) without one raises `ApiError` (V6), because None means "no such
   task" to every caller (reconcile expires the row, plan creates a task, erasure skips it). Every
   caller already treats a Task Buddy error as stop and retry.

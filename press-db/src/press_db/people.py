@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from .db import now
 from .text import name_key
 
+ERASED_TITLE = "Outreach: poistettu"
+
 # A `sending` claim younger than this may still be on its way to Gmail: erasure waits (V2).
 SEND_IN_FLIGHT = timedelta(minutes=15)
 
@@ -266,6 +268,10 @@ def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dic
             pass
     for key in tasks:
         try:
+            # Task Buddy keeps a deleted task's title in its event log: blank the name first
+            # (copy review COPY-V-001). Its agent session records still hold copies; the privacy
+            # page says so, and deleting them needs a Task Buddy op that does not exist yet.
+            tb.update_task(key, title=ERASED_TITLE, body_md="")
             tb.delete_task(key)
             deleted += 1
         except NotFound:

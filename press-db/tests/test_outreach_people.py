@@ -79,6 +79,7 @@ def test_delete_cancels_deletes_and_trashes_then_anonymises(conn, outreach_setti
     calls = [c for c in fake_taskbuddy.calls if c.startswith("tasks.")]
     assert calls.index("tasks.update") < calls.index("tasks.delete")   # approved off before anything is deleted
     assert not fake_taskbuddy.tasks
+    assert fake_taskbuddy.deleted_titles[1:] == [people.ERASED_TITLE]   # [0]: the task deleted by hand above
     assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
 
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM outreach_threads")}

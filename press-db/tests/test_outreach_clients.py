@@ -392,12 +392,9 @@ def test_taskbuddy_find_by_marker_never_reads_a_full_page_without_the_marker_as_
     target = _open(tb, marker)["key"]                    # newest: on the full page
     assert tb.find_by_marker(marker)["task"]["key"] == target
 
-    other = "outreach:pitch:2026-W50:7"     # no phrase hit, but a full page of the plain token search
-    for i in range(2):
+    other = "outreach:pitch:2026-W50:7"     # its words scattered in other tasks: no phrase hit, so absent
+    for i in range(3):
         tb.create_task(f"Pitch {i}", f"outreach pitch 2026 W50 ja 7 erikseen {i}")
-    with pytest.raises(ApiError, match="absence cannot be established"):
-        tb.find_by_marker(other)
-    monkeypatch.setattr(TaskBuddy, "search_limit", 200)
     assert tb.find_by_marker(other) is None
 
 

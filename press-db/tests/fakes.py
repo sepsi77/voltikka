@@ -491,6 +491,7 @@ class FakeTaskBuddy(_Server):
         self.tasks: dict[str, dict] = {}
         self.docs: dict[str, dict] = {}
         self.assignments: list[dict] = []
+        self.deleted_titles: list[str] = []
         self._numbers = itertools.count(1000)
         self._seq = itertools.count(1)
         super().__init__()
@@ -700,6 +701,8 @@ class FakeTaskBuddy(_Server):
 
     def _tasks_delete(self, body, actor):
         task = self._get_task(body.get("task"))
+        # Real Task Buddy keeps the title in its `task.deleted` event, which is never pruned.
+        self.deleted_titles.append(task["title"])
         del self.tasks[task["key"]]
         for path in [p for p in self.docs if p.startswith(f"tasks/{task['key']}/")]:
             del self.docs[path]
