@@ -30,7 +30,8 @@ final class LocalSqliteDatabaseGuard
         // The same in-memory and URI forms that Laravel's SQLiteConnector passes through.
         if ($database === ''
             || $database === ':memory:'
-            || str_contains($database, 'mode=memory')
+            || str_contains($database, '?mode=memory')
+            || str_contains($database, '&mode=memory')
             || str_starts_with($database, 'file:')) {
             return;
         }

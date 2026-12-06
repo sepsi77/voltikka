@@ -78,6 +78,32 @@ class LocalSqliteDatabaseGuardTest extends TestCase
         ));
     }
 
+    public function test_it_refuses_a_sibling_directory_that_shares_the_prefix(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite(
+            $this->basePath.'-old/database.sqlite',
+        ));
+    }
+
+    public function test_a_relative_path_resolves_against_the_working_directory_first(): void
+    {
+        // Run from outside the checkout, like `php laravel/artisan` from the repository root.
+        chdir($this->tempRoot);
+
+        // Inside the checkout only through the base path: allowed, also before the file exists.
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('database/not-created-yet.sqlite'));
+        $this->addToAssertionCount(1);
+
+        // Exists only relative to the working directory, which SQLiteConnector tries first.
+        $this->expectException(RuntimeException::class);
+
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite(
+            'voltikka/laravel/database/database.sqlite',
+        ));
+    }
+
     public function test_it_allows_the_checkouts_own_database(): void
     {
         foreach ([
@@ -96,11 +122,13 @@ class LocalSqliteDatabaseGuardTest extends TestCase
         $outside = $this->otherCheckout.'/database/database.sqlite';
 
         LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite(':memory:'));
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('file:shared?mode=memory&cache=shared'));
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('named?mode=memory'));
         LocalSqliteDatabaseGuard::check('local', $this->basePath, ['driver' => 'mysql', 'database' => 'voltikka']);
         LocalSqliteDatabaseGuard::check('production', $this->basePath, $this->sqlite($outside));
         LocalSqliteDatabaseGuard::check('testing', $this->basePath, $this->sqlite($outside));
 
-        $this->addToAssertionCount(4);
+        $this->addToAssertionCount(6);
     }
 
     /**
