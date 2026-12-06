@@ -1339,3 +1339,30 @@ def test_a_gone_reply_handoff_leaves_a_task_with_a_newer_approval_or_draft_alone
     assert ledger.counts["handoff resumed: reply gone from Gmail"] == 1 and _pending(conn, tid) == [0]
     assert _assignee(fake_taskbuddy, key) == "press-outreach" and fake_taskbuddy.task(key)["labels"] == labels
     assert sum(c.startswith("Reply from the journalist") for c in _comments(fake_taskbuddy, key)) == 1
+
+
+# -- PR #67 round 6 (CodeRabbit) ------------------------------------------------------------------
+def test_a_gone_reply_handoff_sets_todo_when_the_owner_already_has_the_task(
+        conn, outreach_settings, fake_gmail, fake_taskbuddy, monkeypatch):
+    """CodeRabbit round 6 (outreach_sync.py:360): the sent task is still the owner's and `waiting`.
+    The resume that found the reply gone from Gmail posted its comment and was killed before setting
+    `todo`. The owner holding the task is not a finished handoff: the next sync sets only the status
+    to `todo` (the assignee stays) and clears the flag, so the task returns to the owner's queue."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa" and fake_taskbuddy.task(key)["status"] == "waiting"
+    gid = fake_gmail.reply(gthread, email, "Kerro lisää.", at=NOW + DAY)
+    _die(monkeypatch, TaskBuddy, "get_task")
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    del fake_gmail.messages[gid]                                        # gone from Gmail for good
+    _die(monkeypatch, TaskBuddy, "comment", after=True)
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=2))
+    assert _pending(conn, tid) == [1] and _assignee(fake_taskbuddy, key) == "seppo-puusa"
+    assert fake_taskbuddy.task(key)["status"] == "waiting"
+
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=3))
+    assert ledger.counts["handoff resumed: reply gone from Gmail"] == 1 and _pending(conn, tid) == [0]
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa" and fake_taskbuddy.task(key)["status"] == "todo"
+    assert "approved" not in fake_taskbuddy.task(key)["labels"]
+    assert sum(c.startswith("Reply from the journalist") for c in _comments(fake_taskbuddy, key)) == 1

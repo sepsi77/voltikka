@@ -338,7 +338,8 @@ class _Sync(_Run):
         run did not reach is made, and only while nothing newer happened since the comment (no draft
         written after it, the agent not on the task, no approval); for a reply gone from Gmail, until
         the owner has the task, whoever has it now, unless an approval or a newer draft came after
-        the comment (the agent holding the task alone does not count). Otherwise: approval off first (a
+        the comment (the agent holding the task alone does not count; the owner holding it counts only
+        with status `todo`, else only the status is set). Otherwise: approval off first (a
         run that stops later must not leave an approved draft to send), the comment (own text, or
         the text read from Gmail again when resuming), the agent assigned. When resuming finds the
         reply gone from Gmail (CodeRabbit round 3), the comment says so and names the press.db row,
@@ -356,9 +357,14 @@ class _Sync(_Run):
                     # has the task; the agent holding it (from before the reply) does not count.
                     # Round 5: but an approval or a draft newer than the comment does, as on the
                     # normal path, so the owner never gets a task that still reads `approved`.
-                    if not _is_owner(found["task"].get("assignee"), self.owner) \
+                    # Round 6: handed over means the owner has it AND it is `todo`; a task the owner
+                    # already has (still `waiting` from the send) only gets its status.
+                    task = found["task"]
+                    owner = _is_owner(task.get("assignee"), self.owner)
+                    if not (owner and task.get("status") == "todo") \
                             and not self._handed_since(found, comment, agent_counts=False):
-                        self._tb(self.tb.update_task, key, status="todo", assignee=self.owner)
+                        self._tb(self.tb.update_task, key, status="todo",
+                                 **({} if owner else {"assignee": self.owner}))
                 elif not self._handed_since(found, comment):
                     self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
             else:

@@ -447,6 +447,10 @@ class _Run:
         try:
             live = self.clock()
             at = _ts(live)
+            # Round 6: an outlet fold can move the conversation after the run read it, so the
+            # outlet-week limit reads the outlet under the write lock, like the counts and the claim.
+            row = self.conn.execute("SELECT outlet_id FROM outreach_threads WHERE id = ?", (thread["id"],)).fetchone()
+            thread = dict(thread, outlet_id=row[0] if row else None)
             why = self._defer_reason(thread, kind, live)
             # D21: the claim is taken only while the conversation is open with a journalist, the
             # recipient is not suppressed and no reply handoff is pending (D23), in one statement,

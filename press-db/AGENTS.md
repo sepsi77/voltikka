@@ -247,8 +247,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   - Task Buddy can finish a create after the client timed out, so the clean-up misses that task:
     a `marker` leftover is searched once and dropped when the search finds nothing, so a later run
     never searches again. Remedy: the clean-up prints each marker whose search found nothing
-    (`searched marker <marker> once …` in its summary line); after the next tick, search Task Buddy for that marker
-    and delete a task found there by hand (round 4).
+    (`searched marker <marker> once …` in its summary line); after the next tick, search Task Buddy for that marker,
+    rename a task found there to `Outreach: poistettu` (`people.ERASED_TITLE`; Task Buddy keeps a deleted
+    task's title, which names the journalist) and only then delete it, as the automatic path does
+    (rounds 4 and 6).
   - Erasure and clean-up are single-operator commands: do not run two at once.
 
   **Mail after the erasure:** `outreach sync` trashes the inbound message (only that message, not
@@ -345,6 +347,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **Outlet folds move conversations (Greptile #7, `outlets._fold_one`):** a conversation's
   `outlet_id` follows its journalist to the outlet the fold picks (the weekly one-per-outlet rule
   reads it); any other row at the dropped outlet (an erased person's) goes to the host's default.
+  The send reads `outlet_id` inside its claim transaction, so a fold during a send cannot slip a
+  second first message past the limit (round 6).
 - **Drafts are root-level `tasks/<KEY>/draft-<N>.md`, N a positive decimal without leading zeros**
   (VOL-58 review M6). `taskbuddy.draft_slot` is the one matcher (send, plan, the fake agent): a
   nested copy (`archive/draft-2.md`) or `draft-02.md` is not a draft.
@@ -426,7 +430,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   the claim INSERT run in one `BEGIN IMMEDIATE` transaction with that time, so a claim another run
   took on the new day is seen (the deferral's Task Buddy comment follows the rollback). Round 5:
   the clock is read after the write lock is held, so a lock wait across Helsinki midnight counts
-  and claims on the new day; `approved`
+  and claims on the new day. Round 6: the conversation's `outlet_id` is read again under that lock,
+  so an outlet fold that commits during the wait is counted on the outlet the claim lands on; `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
   `References` = all of them, auto-replies and bounces excluded; only messages whose
@@ -529,7 +534,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   has the task, whoever has it now: the agent holding it is no handover (CodeRabbit round 4). It
   still runs the other newer-than-the-comment checks (`approved`, a draft written after it) and
   then leaves the task alone, so the owner never gets a task that still reads `approved`
-  (CodeRabbit round 5). A pending
+  (CodeRabbit round 5). The handoff is complete only when the owner has the task and its status is
+  `todo`; a task the owner already has (still `waiting` from the send) gets only `todo` (round 6).
+  A pending
   row of an erased or suppressed conversation is just cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
   that answers 404 while its message exists is an `ApiError` (the sync stops and retries), not
   `NotFound`.

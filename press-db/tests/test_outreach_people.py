@@ -513,7 +513,7 @@ def test_a_marker_search_is_printed_because_the_clean_up_does_not_search_it_agai
     """Manager's round 4 item 8: Task Buddy can finish a create after the client timed out. The
     first clean-up's marker search finds nothing and drops the leftover, so a later run never
     searches again. The summary prints the marker, and the operator searches Task Buddy for it after
-    the next tick and deletes a task found there by hand (D25: no new machinery)."""
+    the next tick, renames a task found there to ERASED_TITLE and deletes it (D25: no new machinery)."""
     from press_db.taskbuddy import marker_line
 
     jid, outlet = _journalist(conn)
@@ -524,8 +524,11 @@ def test_a_marker_search_is_printed_because_the_clean_up_does_not_search_it_agai
     people.delete(conn, jid, "pyyntö")
     result = _cleanup(conn, outreach_settings)
     assert result["tasks_deleted"] == 0 and ("marker", marker) not in _leftovers(conn)
-    assert f"searched marker {marker} once (search Task Buddy for it after the next outreach tick" in \
-        people.cleanup_summary(result)
+    summary = people.cleanup_summary(result)
+    assert f"searched marker {marker} once (search Task Buddy for it after the next outreach tick" in summary
+    # Round 6 (CodeRabbit people.py:362): the title names the journalist and Task Buddy keeps a deleted
+    # task's title, so the operator renames the task first, as the automatic path does.
+    assert f"rename a task found there to '{people.ERASED_TITLE}', then delete it" in summary
     late = fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "x", "labels": ["outreach"],
                                                "body_md": marker_line(marker)}, "worker")["task"]["key"]
     assert "markers" not in _cleanup(conn, outreach_settings) and late in fake_taskbuddy.tasks   # the known limit

@@ -267,7 +267,8 @@ Known limits (D22/D24/D25):
   deletes spam after 30 days, and the erasure's sweep covers spam that was already there.
 - A Task Buddy task created after the client timed out is missed by the clean-up, and a later
   run does not search for it again. The clean-up prints each marker whose search found nothing; after the next
-  tick, search Task Buddy for that marker and delete a task found there by hand.
+  tick, search Task Buddy for that marker, rename a task found there to `Outreach: poistettu` (Task Buddy keeps
+  a deleted task's title, and this one names the journalist), and only then delete it.
 - Run one erasure or clean-up at a time.
 
 Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to

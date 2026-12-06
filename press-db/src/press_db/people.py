@@ -358,8 +358,8 @@ def cleanup_summary(result: dict) -> str:
     """One line for `delete-journalist` and `erasure-cleanup`."""
     text = (f"erasure clean-up: {result['done']} done, {result['left']} left (tasks deleted "
             f"{result['tasks_deleted']}, Gmail threads trashed {result['threads_trashed']})")
-    text += "".join(f"; searched marker {m} once (search Task Buddy for it after the next outreach tick and delete "
-                    "a task found by hand)" for m in result.get("markers", []))
+    text += "".join(f"; searched marker {m} once (search Task Buddy for it after the next outreach tick; rename a "
+                    f"task found there to '{ERASED_TITLE}', then delete it)" for m in result.get("markers", []))
     if result["errors"]:
         text += "; failed: " + "; ".join(result["errors"])
     if result["left"]:

@@ -1200,3 +1200,40 @@ def test_a_lock_wait_across_midnight_counts_and_claims_on_the_new_day(conn, fake
     else:
         assert ledger.counts["deferred"] == 1 and "sent: first" not in ledger.counts
         assert _out(conn, tid) == [] and fake_gmail.count("send") == 0
+
+
+# -- PR #67 round 6 (CodeRabbit) ------------------------------------------------------------------
+def test_an_outlet_fold_during_the_lock_wait_counts_the_new_outlet(conn, fake_gmail, fake_taskbuddy,
+                                                                   outreach_settings):
+    """CodeRabbit round 6 (outreach_mail.py:450): the run reads the conversation at outlet A. While
+    its claim waits on BEGIN IMMEDIATE, an outlet fold commits and moves the conversation to outlet B,
+    which already had its first message of the ISO week. The outlet is read under the write lock, so
+    the limit counts outlet B and the send is deferred, not claimed on B as a second first message."""
+    a, b = _outlet(conn, "vanha"), _outlet(conn, "uusi")
+    other, _, _, _ = _conversation(conn, fake_taskbuddy, "Ville Muu", outlet=b)
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, rfc_message_id, state, at) "
+                 "VALUES (?, 'out', 'first', 1, '<other@voltikka.fi>', 'sent', ?)", (other, _ts(NOW - timedelta(hours=1))))
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy, outlet=a)
+    _draft(fake_taskbuddy, key)
+    execute = conn.execute
+    hooked = []
+
+    class Conn:
+        """The lock wait: while BEGIN IMMEDIATE waits, an outlet fold moves the conversation from A to B."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def execute(self, sql, *args):
+            if sql == "BEGIN IMMEDIATE" and not hooked:
+                hooked.append(True)
+                execute("UPDATE outreach_threads SET outlet_id = ? WHERE id = ?", (b, tid))
+            return execute(sql, *args)
+
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(Conn(), outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings),
+                       now=NOW)
+    assert hooked
+    assert ledger.counts["deferred"] == 1 and "sent: first" not in ledger.counts
+    assert _out(conn, tid) == [] and fake_gmail.count("send") == 0
+    assert "ISO week 2026-W50" in _comments(fake_taskbuddy, key)[-1]
