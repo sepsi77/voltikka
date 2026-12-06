@@ -1,0 +1,354 @@
+"""Journalist outreach (VOL-58 U7): `outreach sync`, the reading side of the outreach mailbox.
+
+One run: (1) read inbox and sent mail newer than the last ok run's start minus
+`sync_overlap_days` (first run: 30 days), skipping Gmail ids press.db already has, oldest first;
+(2) apply the agent's `opt-out` label; (3) the timing rules (follow-up request, closing).
+
+Inbound mail is matched by Gmail thread id; a delivery report by the original Message-ID in its
+text; an unmatched message from a known journalist's address goes to that journalist's newest
+thread (agent decision D8). Classification order: bounce, auto-reply, opt-out (words in the
+reply's own text, quotes excluded), reply. Mail from unknown senders stays in Gmail unrecorded.
+
+A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
+the message unknown, and the next run (whose window has not moved, since the run did not end ok)
+repeats the effects. Every effect is idempotent: comments are checked before they are posted, and
+the database changes (suppression, bounce check, close, reopen) can repeat. Opt-outs and bounces
+close the thread first, so `outreach send` refuses it even when Task Buddy is down.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+
+from . import contacts, outreach
+from .apis import ApiError, NotFound
+from .db import now as db_now
+from .outreach_mail import _COUNTED, OPEN_STATUSES, _Run, _Stop, _ts
+
+JOB = "outreach_sync"
+FIRST_WINDOW_DAYS = 30
+COMMENT_LIMIT = 4000
+FOLLOW_UP_HEADING = "Follow-up request ("
+
+# Reply attributions and quoted header blocks: the journalist's own text ends at the first one.
+_ATTRIBUTION = re.compile(r"\b(wrote|kirjoitti)\b.*:\s*$", re.I)
+_SEPARATOR = re.compile(r"^\s*(-{2,}\s*(original message|alkuperäinen viesti|forwarded message|välitetty viesti)"
+                        r"\s*-{2,}|_{10,})\s*$", re.I)
+_HEADER_BLOCK = re.compile(r"^\s*\*?(from|lähettäjä)\s*:", re.I)
+_MESSAGE_ID = re.compile(r"<[^<>\s]+@[^<>\s]+>")
+_AUTO_PRECEDENCE = ("auto_reply", "bulk", "junk")
+
+
+def sync(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None:
+    """One `outreach sync` run. now (UTC) is for tests."""
+    run = _Sync(conn, settings, ledger, tb, gmail, now or datetime.now(UTC))
+    try:
+        run.read_mail()
+        run.apply_opt_out_labels()
+        run.timing()
+    except _Stop:
+        # A stopped run fails even after some successes: the next window starts from the last ok
+        # run, so mail this run did not finish is read again.
+        ledger.outcome("sync", False)
+
+
+def own_text(text: str) -> str:
+    """The reply's own text: lines quoted with `>` dropped, everything from the first reply
+    attribution (`On … wrote:`, `… kirjoitti:`), separator or `From:`/`Lähettäjä:` header block
+    on removed."""
+    out: list[str] = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if _SEPARATOR.match(line) or _HEADER_BLOCK.match(line):
+            break
+        if _ATTRIBUTION.search(line):
+            if out and re.match(r"\s*on\s", out[-1], re.I):
+                out.pop()   # Gmail wraps a long "On <date>, <name>\n<address> wrote:" over two lines
+            break
+        if not line.lstrip().startswith(">"):
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def opt_out_word(text: str, words) -> str | None:
+    """The first opt-out word or phrase in text, matched case-insensitively as whole words (so
+    "poista" is not found in "poistaa"); None."""
+    for word in words:
+        pattern = r"\s+".join(re.escape(w) for w in str(word).split())
+        if re.search(rf"(?<!\w){pattern}(?!\w)", text, re.I):
+            return str(word)
+    return None
+
+
+def _is_report(msg) -> bool:
+    local = msg.from_addr.partition("@")[0]
+    content_type = (msg.header("Content-Type") or "").lower()
+    return local in ("mailer-daemon", "postmaster") or (
+        content_type.startswith("multipart/report") and "delivery-status" in content_type)
+
+
+def _is_auto(msg) -> bool:
+    auto = (msg.header("Auto-Submitted") or "").strip().lower()
+    precedence = (msg.header("Precedence") or "").strip().lower()
+    return (bool(auto) and auto != "no") or msg.header("X-Autoreply") is not None \
+        or msg.header("X-Autorespond") is not None or precedence in _AUTO_PRECEDENCE
+
+
+def _parse(at: str) -> datetime:
+    return datetime.fromisoformat(at)
+
+
+class _Sync(_Run):
+    cmd = "sync"
+
+    def __init__(self, conn, settings, ledger, tb, gmail, now: datetime):
+        super().__init__(conn, settings, ledger, tb, gmail, now)
+        self.agent = settings.get("outreach.agent", "press-outreach")
+        self.sender = gmail.sender.lower()
+        self.words = settings.get("outreach.opt_out_words", [])
+
+    # -- (1) mail ---------------------------------------------------------------------------
+    def window_start(self) -> datetime:
+        r = self.conn.execute("SELECT started_at FROM runs WHERE job = ? AND status = 'ok' AND id != ? "
+                              "ORDER BY id DESC LIMIT 1", (JOB, self.ledger.run_id)).fetchone()
+        if not r:
+            return self.now - timedelta(days=FIRST_WINDOW_DAYS)
+        return _parse(r[0]) - timedelta(days=int(self.settings.get("outreach.sync_overlap_days", 2)))
+
+    def read_mail(self) -> None:
+        after = f"after:{int(self.window_start().timestamp())}"
+        try:
+            inbox = self.gmail.list_ids(f"in:inbox {after}")
+            sent = self.gmail.list_ids(f"in:sent {after}")
+        except ApiError as exc:
+            raise self._down("gmail", exc) from None
+        self.ledger.outcome("gmail", True)
+        lists: dict[str, set[str]] = {}
+        for name, ids in (("inbox", inbox), ("sent", sent)):
+            for i in ids:
+                lists.setdefault(i, set()).add(name)
+        messages = []
+        for gmail_id, where in lists.items():
+            if self.conn.execute("SELECT 1 FROM outreach_messages WHERE gmail_message_id = ?", (gmail_id,)).fetchone():
+                continue
+            try:
+                messages.append((self.gmail.get(gmail_id), where))
+            except NotFound:
+                continue   # deleted between the list and the read
+            except ApiError as exc:
+                raise self._down("gmail", exc) from None
+        for msg, where in sorted(messages, key=lambda m: (m[0].date, m[0].id)):
+            if msg.from_addr == self.sender:
+                # Our own mail is read from the sent list only.
+                if "sent" in where:
+                    self._sent(msg)
+            elif "inbox" in where:
+                self._inbound(msg)
+
+    def _inbound(self, msg) -> None:
+        thread = self._gmail_thread(msg.thread_id)
+        if _is_report(msg):
+            thread = self._bounced_thread(msg) or thread
+            if not thread:
+                return self.ledger.count("ignored: unmatched delivery report")
+            if "delay" in msg.subject.lower():
+                return self._auto(thread, msg)   # a delay notice is not a failure
+            return self._bounce(thread, msg)
+        auto = _is_auto(msg)
+        started = False
+        if thread is None:
+            thread = None if auto else self._journalist_thread(msg.from_addr)
+            if thread is None:
+                return self.ledger.count("ignored: unknown sender" if not auto else "ignored: unmatched auto-reply")
+            started = True
+        own = own_text(msg.text)
+        if auto:
+            return self._auto(thread, msg)
+        if opt_out_word(own, self.words):
+            return self._opt_out(thread, msg)
+        self._reply(thread, msg, "manual" if started else "reply", own)
+
+    def _auto(self, thread, msg) -> None:
+        self._record(thread["id"], "in", "auto", msg, "received")
+        self.ledger.count("inbound: auto")
+
+    def _bounce(self, thread, msg) -> None:
+        day = outreach.helsinki_date(msg.date)
+        email = thread["recipient_email"]
+        if email:
+            contacts.record_check(self.conn, email, "invalid", "bounced", f"outreach bounce {day}", "gmail")
+        self._close(thread["id"], "bounce")
+        self._end_task(thread, f"Bounced ({day}): mail to {email} could not be delivered. The address is marked "
+                               "invalid and the conversation is closed.")
+        self._record(thread["id"], "in", "bounce", msg, "received")
+        self.ledger.count("inbound: bounce")
+
+    def _opt_out(self, thread, msg) -> None:
+        day = outreach.helsinki_date(msg.date)
+        emails = self._suppress([thread["recipient_email"], msg.from_addr], f"opt-out reply {day}")
+        self._close(thread["id"], "opt_out")
+        self._end_task(thread, f"Opt-out ({day}): the journalist asked not to get more messages. "
+                               f"Suppressed: {', '.join(emails)}. Nothing is sent; the conversation is closed.")
+        self._record(thread["id"], "in", "opt_out", msg, "received")
+        self.ledger.count("inbound: opt_out")
+
+    def _reply(self, thread, msg, kind: str, own: str) -> None:
+        """A reply, or a journalist-started message (manual, D8): approval off, the own text to the
+        task, the agent assigned; the conversation reopens."""
+        key = thread["tb_task_key"]
+        text = f"Reply from the journalist ({outreach.helsinki_date(msg.date)})\n\n{own[:COMMENT_LIMIT] or '(no text)'}"
+        if key:
+            try:
+                # Approval off first: a run that stops later must not leave an approved draft to send.
+                self._tb(self.tb.update_task, key, remove_labels=["approved", "declined"])
+                if not self._has_comment(key, text):
+                    self._tb(self.tb.comment, key, text)
+                self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
+            except NotFound:
+                self.ledger.count("task missing")
+        self._reopen(thread["id"])
+        if kind == "manual":
+            # D8: answers go to the thread the journalist started.
+            self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ?",
+                              (msg.thread_id, thread["id"]))
+        self._record(thread["id"], "in", kind, msg, "received")
+        self.ledger.count(f"inbound: {kind}")
+
+    def _sent(self, msg) -> None:
+        """Seppo answered in Gmail: a sent message in a conversation's Gmail thread press.db does not
+        know. Our own sends are known by their Message-ID (recovery of `outreach send` owns them)."""
+        if msg.rfc_message_id and self.conn.execute(
+                "SELECT 1 FROM outreach_messages WHERE direction = 'out' AND rfc_message_id = ?",
+                (msg.rfc_message_id,)).fetchone():
+            return
+        thread = self._gmail_thread(msg.thread_id)
+        if thread is None:
+            return self.ledger.count("ignored: sent mail outside conversations")
+        key = thread["tb_task_key"]
+        if key:
+            text = f"Seppo answered in Gmail ({outreach.helsinki_date(msg.date)})\n\nGmail message at {msg.date}."
+            try:
+                if not self._has_comment(key, text):
+                    self._tb(self.tb.comment, key, text)
+                self._tb(self.tb.update_task, key, remove_labels=["approved"], status="waiting",
+                         waiting_on="journalist reply")
+            except NotFound:
+                self.ledger.count("task missing")
+        self._reopen(thread["id"])
+        self._record(thread["id"], "out", "manual", msg, "sent")
+        self.ledger.count("sent: manual")
+
+    # -- (2) the agent's opt-out label --------------------------------------------------------
+    def apply_opt_out_labels(self) -> None:
+        for task in self._tb(self.tb.list_tasks, labels=["outreach", "opt-out"], status=OPEN_STATUSES):
+            thread = self._thread(task["key"])
+            if thread is None or thread["closed_at"]:
+                continue
+            emails = self._suppress([thread["recipient_email"]], f"opt-out reply {self.today}")
+            self._close(thread["id"], "opt_out")
+            self._end_task(thread, f"Opt-out ({self.today}): the agent read the reply as an opt-out. "
+                                   f"Suppressed: {', '.join(emails) or 'no address'}. Nothing is sent; the "
+                                   "conversation is closed.")
+            self.ledger.count("opt-out label: closed")
+
+    # -- (3) timing (D9) ------------------------------------------------------------------------
+    def timing(self) -> None:
+        follow_days = timedelta(days=int(self.settings.get("outreach.follow_up_after_days", 7)))
+        close_days = timedelta(days=int(self.settings.get("outreach.close_after_days", 14)))
+        for thread in self.conn.execute(
+                "SELECT * FROM outreach_threads WHERE closed_at IS NULL AND tb_task_key IS NOT NULL "
+                "AND journalist_id IS NOT NULL ORDER BY id").fetchall():
+            rows = self.conn.execute("SELECT * FROM outreach_messages WHERE thread_id = ?", (thread["id"],)).fetchall()
+            if any(r["state"] == "sending" for r in rows):
+                continue   # a send in doubt: `outreach send` resolves it first
+            out = [r for r in rows if r["direction"] == "out" and r["state"] in _COUNTED]
+            firsts = [_parse(r["at"]) for r in out if r["kind"] == "first"]
+            if not firsts:
+                continue
+            if any(r["direction"] == "in" and r["kind"] in ("reply", "manual") for r in rows):
+                newest = max(_parse(r["at"]) for r in rows if r["kind"] not in ("auto", "bounce"))
+                if self.now - newest >= close_days:
+                    self._close_timed(thread, "replied_closed", "no message for "
+                                      f"{close_days.days} days after the journalist's reply")
+                continue
+            # Seppo's own Gmail message (manual) counts as the follow-up.
+            follow = [_parse(r["at"]) for r in out if r["kind"] in ("follow_up", "manual")]
+            due = min(firsts) + follow_days + close_days
+            if follow:
+                due = max(due, max(follow) + close_days)
+            if self.now >= due:
+                self._close_timed(thread, "no_reply", "no reply to the first message or the follow-up")
+            elif not follow and self.now >= min(firsts) + follow_days:
+                self._request_follow_up(thread, min(firsts))
+
+    def _request_follow_up(self, thread, first_at: datetime) -> None:
+        key = thread["tb_task_key"]
+        try:
+            task = self._tb(self.tb.get_task, key)
+            if any((c.get("body_md") or "").startswith(FOLLOW_UP_HEADING) for c in task.get("comments") or []):
+                return   # one request per conversation
+            self._tb(self.tb.comment, key, f"{FOLLOW_UP_HEADING}{self.today})\n\nNo reply since the first message of "
+                                           f"{outreach.helsinki_date(_ts(first_at))}. Draft one follow-up.")
+            self._tb(self.tb.update_task, key, status="todo", assignee=self.agent, remove_labels=["declined"])
+        except NotFound:
+            return self.ledger.count("task missing")
+        self.ledger.count("follow-up requested")
+
+    def _close_timed(self, thread, reason: str, why: str) -> None:
+        self._end_task(thread, f"Closed ({self.today}): {why}.")
+        self._close(thread["id"], reason)
+        self.ledger.count(f"closed: {reason}")
+
+    # -- helpers --------------------------------------------------------------------------------
+    def _end_task(self, thread, text: str) -> None:
+        """The task of a closing conversation: one comment, then `approved` off and done."""
+        key = thread["tb_task_key"]
+        if not key:
+            return
+        try:
+            if not self._has_comment(key, text):
+                self._tb(self.tb.comment, key, text)
+            self._tb(self.tb.update_task, key, remove_labels=["approved"], status="done")
+        except NotFound:
+            self.ledger.count("task missing")
+
+    def _suppress(self, emails, reason: str) -> list[str]:
+        done = []
+        for email in dict.fromkeys((e or "").strip().lower() for e in emails):
+            if email:
+                self.conn.execute("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+                                  (email, reason, db_now()))
+                done.append(email)
+        return done
+
+    def _reopen(self, thread_id: int) -> None:
+        self.conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ?", (thread_id,))
+
+    def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> None:
+        self.conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
+                          "state, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (thread_id, direction, kind, msg.rfc_message_id, msg.id, state, msg.date))
+
+    def _gmail_thread(self, gmail_thread_id: str):
+        if not gmail_thread_id:
+            return None
+        return self.conn.execute("SELECT * FROM outreach_threads WHERE gmail_thread_id = ? ORDER BY id DESC LIMIT 1",
+                                 (gmail_thread_id,)).fetchone()
+
+    def _bounced_thread(self, msg):
+        """The thread of our message whose Message-ID the delivery report quotes."""
+        refs = " ".join([msg.text, msg.header("In-Reply-To") or "", msg.header("References") or ""])
+        for rfc in dict.fromkeys(_MESSAGE_ID.findall(refs)):
+            t = self.conn.execute("SELECT t.* FROM outreach_messages m JOIN outreach_threads t ON t.id = m.thread_id "
+                                  "WHERE m.direction = 'out' AND m.rfc_message_id = ?", (rfc,)).fetchone()
+            if t:
+                return t
+        return None
+
+    def _journalist_thread(self, email: str):
+        """D8: the newest conversation (with a task) of the journalist this address belongs to."""
+        return self.conn.execute(
+            "SELECT * FROM outreach_threads WHERE tb_task_key IS NOT NULL AND journalist_id IN ("
+            "SELECT journalist_id FROM contacts WHERE type = 'email' AND value = ? AND journalist_id IS NOT NULL "
+            "UNION SELECT journalist_id FROM outreach_threads WHERE recipient_email = ? AND journalist_id IS NOT NULL) "
+            "ORDER BY opened_at DESC, id DESC LIMIT 1", (email, email)).fetchone()

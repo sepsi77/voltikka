@@ -6,7 +6,7 @@ import argparse
 import sqlite3
 import sys
 
-from . import contacts, discover, export, outreach, outreach_mail, people, pipeline, report, scoring
+from . import contacts, discover, export, outreach, outreach_mail, outreach_sync, people, pipeline, report, scoring
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
@@ -100,6 +100,13 @@ def job_outreach_send(conn, settings) -> str:
                 lambda ledger: outreach_mail.send(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
 
 
+def job_outreach_sync(conn, settings) -> str:
+    """Read the outreach mailbox (replies, opt-outs, bounces, Seppo's Gmail answers) and apply the
+    follow-up and closing rules; see outreach_sync. Runs before `outreach send`."""
+    return _job(conn, settings, outreach_sync.JOB,
+                lambda ledger: outreach_sync.sync(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="press-db", description=__doc__)
     p.add_argument("--settings", help="settings.yaml path (default config/settings.yaml or $PRESS_DB_SETTINGS)")
@@ -161,6 +168,7 @@ def main(argv=None) -> int:
     which.add_argument("--reviews", action="store_true", help="last month's market review, once it is published")
     which.add_argument("--pitches", action="store_true", help="journalists with a new relevant article")
     osub.add_parser("send", help="send approved drafts from the outreach mailbox (Seppo's approval only)")
+    osub.add_parser("sync", help="read replies, opt-outs and bounces from the outreach mailbox; follow-ups, closing")
     args = p.parse_args(argv)
 
     settings = load_settings(args.settings)
@@ -213,6 +221,8 @@ def main(argv=None) -> int:
         statuses.append(job_outreach_plan(conn, settings, "review" if args.reviews else "pitch"))
     elif args.cmd == "outreach" and args.outreach_cmd == "send":
         statuses.append(job_outreach_send(conn, settings))
+    elif args.cmd == "outreach" and args.outreach_cmd == "sync":
+        statuses.append(job_outreach_sync(conn, settings))
     elif args.cmd == "export":
         n = export.journalists_csv(conn, args.out, min_articles=args.min_articles, window_days=args.window_days,
                                    angle=args.angle, outlet_type=args.outlet_type,

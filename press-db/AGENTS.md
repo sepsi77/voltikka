@@ -73,7 +73,8 @@ personal data that must not enter the site database, its local production snapsh
   `outreach.py`: `missing_config`, the first-message rules (`first_message_block`, `engagement`)
   and `outreach plan` (`plan`, `dossier`); CLI `outreach plan --reviews|--pitches` (jobs
   `outreach_plan_reviews`, `outreach_plan_pitches`). `outreach_mail.py`: `outreach send`
-  (`send`, `parse_draft`; job `outreach_send`); sync goes there too.
+  (`send`, `parse_draft`; job `outreach_send`). `outreach_sync.py`: `outreach sync` (`sync`,
+  `own_text`, `opt_out_word`; job `outreach_sync`), reusing `outreach_mail._Run`'s helpers.
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
 ## Decisions and constraints (do not change casually)
@@ -175,6 +176,51 @@ personal data that must not enter the site database, its local production snapsh
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
   `References` = all of them, auto-replies and bounces excluded) with "Re: " unless the subject
   already starts with Re:/VS:.
+- **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; runs before `send`).**
+  Window: Gmail `in:inbox` and `in:sent` `after:` the start of the last `outreach_sync` run that
+  ended ok minus `sync_overlap_days` (first run: 30 days); Gmail ids already in
+  `outreach_messages` are skipped; messages are handled oldest first. Our own address is read from
+  the sent list only. A run that stops (Gmail or Task Buddy down) ends `failed` (ledger kind
+  `sync`) even after some successes, so its window does not move. A message row is written last,
+  after its Task Buddy effects, and every effect is idempotent (comments are checked first), so a
+  stopped run's mail is handled again in full by the next run. Opt-outs and bounces close the
+  thread before Task Buddy is called, so `send` refuses it even if the task update fails.
+- **Inbound matching:** by Gmail thread id → `outreach_threads.gmail_thread_id`. A delivery
+  report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
+  before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
+  original Message-ID in its text or In-Reply-To/References (out rows only), else by thread; a
+  "(Delay)" report is recorded as `auto`. **Agent decision D8:** unmatched mail from a known
+  journalist's address (contacts or any thread's recipient_email) goes to that journalist's newest
+  thread with a task: kind `manual`, routed like a reply, the thread reopened and its
+  `gmail_thread_id` set to the new Gmail thread so answers go there. A journalist without such a
+  thread, an unknown sender, or an unmatched auto-reply → left in Gmail, nothing recorded. A
+  different sender in a matched thread is still a reply.
+- **Classification order** for matched inbound: bounce → auto-reply (Auto-Submitted other than
+  `no`, X-Autoreply, X-Autorespond, Precedence auto_reply/bulk/junk) → opt-out (any of
+  `outreach.opt_out_words`, case-insensitive, as whole words so "poista" does not hit "poistaa", in
+  the reply's own text: `>` lines dropped and everything from a reply attribution `… wrote:` /
+  `… kirjoitti:`, an Original/Alkuperäinen viesti separator or a `From:`/`Lähettäjä:` header block
+  on removed; our own footer with "ei kiitos" is always in the quote) → reply. Effects: bounce →
+  `contacts.record_check(…, "invalid", "bounced", …, "gmail")`, close `bounce`, task done; opt-out →
+  recipient and sender to `suppression_list` (`opt-out reply <date>`), close `opt_out`, task done;
+  auto → recorded only; reply/manual → `approved` and `declined` off first, comment `Reply from the
+  journalist (<date>)` + own text (4,000 characters), status todo, agent assigned, thread reopened.
+  Inbound rows store `rfc_message_id` (send's References skip auto and bounce rows).
+  The agent's label `opt-out` on an open conversation's task acts like an opt-out reply.
+- **Seppo's Gmail answers:** a sent message in a known Gmail thread that press.db does not know
+  (its Message-ID is not one of our out rows) → out row kind `manual`, state `sent`; comment
+  `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`.
+- **Timing (agent decision D9; no conversation stays open forever):** for open threads with a
+  counted first message and no `sending` row. No inbound reply/manual: a follow-up request
+  (comment `Follow-up request (<date>)`, the exact heading the skill's case (c) reads; status todo,
+  agent assigned) once `follow_up_after_days` after the first message, only when no follow-up was
+  sent and no request exists in the task's comments; close `no_reply` at max(first +
+  follow_up_after_days + close_after_days, follow-up + close_after_days). Seppo's manual Gmail
+  message counts as the follow-up here. With an inbound reply/manual: close `replied_closed` when
+  the newest message (auto and bounce excluded) is `close_after_days` old. Closing comments
+  `Closed (<date>): …`, takes `approved` off and sets the task done; a later reply reopens it.
+  `declined` (in `send`): with a counted first message only the task goes done and the thread
+  closes by these rules; without one the conversation closes `declined` at once.
 - **Answers go to the pinned address (agent decision D7):** every send goes to the thread's
   `recipient_email`, pinned at open, even when the journalist wrote from another address.
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the

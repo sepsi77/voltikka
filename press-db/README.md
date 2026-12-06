@@ -239,6 +239,7 @@ and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
 ```bash
 uv run press-db outreach plan --reviews   # notice of last month's market review
 uv run press-db outreach plan --pitches   # this ISO week's pitches
+uv run press-db outreach sync             # read replies, opt-outs, bounces; follow-ups and closing
 uv run press-db outreach send             # mail the approved drafts from the outreach mailbox
 ```
 
@@ -262,7 +263,19 @@ uv run press-db outreach send             # mail the approved drafts from the ou
   the daily cap (15 sends per Helsinki day) or the outlet's first message of the ISO week.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
-  check Gmail). Tasks labelled `declined` close their conversation.
+  check Gmail). A task labelled `declined` closes its conversation when no first message went
+  out; after one, only the task goes done and the timing rules below close the conversation.
+- `sync` reads the outreach mailbox (inbox and sent mail since the last ok run, minus a 2-day
+  overlap). Replies are matched by Gmail thread, delivery failures by the original Message-ID.
+  An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
+  (quotes excluded) suppresses the address and closes the conversation; a delivery failure marks
+  the address invalid and closes it; an out-of-office is recorded and changes nothing. Any other
+  reply, or a new message from a journalist we wrote to, takes `approved` off and goes to the
+  agent with the reply's text in a comment. Seppo's own answers in Gmail are recorded as sent.
+  Seven days after a first message without a reply the task gets one `Follow-up request` comment
+  for the agent. Conversations close 21 days after a silent first message (or 14 days after a
+  follow-up), and 14 days after the last message of a replied one; a later reply reopens them.
+  Mail from unknown senders stays in Gmail unrecorded.
 - Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
   `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and
   `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.

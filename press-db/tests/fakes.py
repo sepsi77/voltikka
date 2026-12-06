@@ -68,6 +68,11 @@ class _Server:
         with self.lock:
             self._faults.setdefault(route, []).extend([status] * n)
 
+    def fail_after(self, route: str, passing: int, status: int = 403) -> None:
+        """The next `passing` calls of route work; the one after them answers status."""
+        with self.lock:
+            self._faults.setdefault(route, []).extend([None] * passing + [status])
+
     def lose_next_response(self, route: str) -> None:
         """The next call of route is carried out, then the connection drops without an answer."""
         with self.lock:

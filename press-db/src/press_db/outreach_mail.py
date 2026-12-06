@@ -11,7 +11,8 @@ finishes them without sending again.
 
 Order of one run: (1) recover `sending` rows of earlier runs, (2) finish Task Buddy updates of
 claimed newest drafts whose task still has `approved`, (3) close the conversations of `declined`
-tasks, (4) send approved drafts, oldest task first.
+tasks (only the task when a first message went out: D9), (4) send approved drafts, oldest task
+first. `outreach sync` (outreach_sync.py) reads the mailbox and runs before it.
 """
 
 from __future__ import annotations
@@ -52,6 +53,8 @@ def send(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None
 
 
 class _Run:
+    cmd = "send"   # the command name in stop messages; outreach_sync's run reuses these helpers
+
     def __init__(self, conn, settings, ledger, tb, gmail, now: datetime):
         self.conn, self.settings, self.ledger, self.tb, self.gmail = conn, settings, ledger, tb, gmail
         self.now = now
@@ -61,8 +64,8 @@ class _Run:
     # -- failures -------------------------------------------------------------------------
     def _down(self, service: str, exc: Exception) -> _Stop:
         self.ledger.outcome(service, False)
-        self.ledger.error(f"outreach send stopped: {exc}")
-        print(f"outreach send: {service} failed, stopping ({exc})")
+        self.ledger.error(f"outreach {self.cmd} stopped: {exc}")
+        print(f"outreach {self.cmd}: {service} failed, stopping ({exc})")
         return _Stop()
 
     def _tb(self, fn, *args, **kwargs):
@@ -156,15 +159,19 @@ class _Run:
 
     # -- (3) declined ---------------------------------------------------------------------
     def close_declined(self) -> None:
+        """A declined first message closes the conversation (`declined`). After a counted first
+        message the agent declined a follow-up or an answer: the task goes done, and the thread stays
+        open until the timing rules of `outreach sync` close it (agent decision D9)."""
         for task in self._tb(self.tb.list_tasks, labels=["outreach", "declined"], status=OPEN_STATUSES):
             thread = self._thread(task["key"])
-            if thread:
+            started = thread is not None and self._has_first(thread["id"])
+            if thread and not started:
                 self._close(thread["id"], "declined")
             try:
                 self._tb(self.tb.update_task, task["key"], status="done")
             except NotFound:
                 continue
-            self.ledger.count("declined: closed")
+            self.ledger.count("declined: task done" if started else "declined: closed")
 
     # -- (4) approved drafts --------------------------------------------------------------
     def send_approved(self) -> None:
@@ -307,6 +314,10 @@ class _Run:
     def _thread(self, key: str):
         return self.conn.execute("SELECT * FROM outreach_threads WHERE tb_task_key = ? ORDER BY id DESC LIMIT 1",
                                  (key,)).fetchone()
+
+    def _has_first(self, thread_id: int) -> bool:
+        return self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND direction = 'out' "
+                                 "AND kind = 'first' AND state IN (?, ?)", (thread_id, *_COUNTED)).fetchone() is not None
 
     def _claim_row(self, thread_id: int, slot: int):
         return self.conn.execute("SELECT * FROM outreach_messages WHERE thread_id = ? AND direction = 'out' "
