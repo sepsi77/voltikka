@@ -57,6 +57,10 @@ CREATE INDEX outreach_threads_gmail ON outreach_threads(gmail_thread_id);
 -- angle: the draft's one-line Angle. state: sending | sent | uncertain | received.
 -- gmail_thread_id: the Gmail thread of this message (NULL while `sending`/`uncertain`); inbound mail
 -- and deletion use every thread of the conversation, not only outreach_threads.gmail_thread_id.
+-- handoff_pending: 1 while the Task Buddy handoff of a reply (or a journalist-started message) is
+-- not finished (VOL-58 D23). `outreach sync` writes the row with 1 in the same transaction as the
+-- conversation's reopen and answer target, clears it after the handoff, and resumes rows still at 1
+-- on its next run; `outreach send` sends nothing on a conversation with such a row.
 -- The partial unique index is the send claim: one out row per draft slot, so a lost run never
 -- sends the same draft twice. Manual Gmail answers have no slot (NULL is distinct).
 CREATE TABLE outreach_messages (
@@ -70,23 +74,27 @@ CREATE TABLE outreach_messages (
     gmail_message_id TEXT UNIQUE,
     gmail_thread_id TEXT,
     state TEXT NOT NULL,
-    at TEXT NOT NULL
+    at TEXT NOT NULL,
+    handoff_pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX outreach_messages_out_slot ON outreach_messages(thread_id, draft_slot) WHERE direction = 'out';
 CREATE INDEX outreach_messages_thread ON outreach_messages(thread_id, at);
 CREATE INDEX outreach_messages_rfc ON outreach_messages(rfc_message_id);
 CREATE INDEX outreach_messages_gmail_thread ON outreach_messages(gmail_thread_id);
 
--- External clean-up an erasure leaves (VOL-58 D21). people.delete records them in its transaction
--- and people.erasure_cleanup works them off after the commit (`delete-journalist`, then
--- `erasure-cleanup` by hand; nothing runs it automatically). A row goes when its work is done; an
--- address row only when a sweep finds nothing left. kind: task (Task Buddy key) | marker (task
--- marker: finds a task whose create answer was lost) | gmail_thread | message_id (of a
--- `sending`/`uncertain` send) | address (Gmail sweep; already on suppression_list). No other personal
--- data. created_at is the time of the newest erasure that recorded the row.
+-- External clean-up an erasure leaves (VOL-58 D21, D22). people.delete records them in its
+-- transaction (it refuses while an outreach run is `running`, so no outreach step is in flight) and
+-- people.erasure_cleanup works them off after the commit (`delete-journalist`, then
+-- `erasure-cleanup` by hand; nothing runs it automatically). A row goes when its work succeeded or
+-- the target is gone (NotFound); an address row goes only when a sweep finds nothing (that empty
+-- sweep is final), so a run that trashed something keeps it for the rerun after the next tick.
+-- kind: task (Task Buddy key) | marker (the task marker of a conversation whose task key was never
+-- stored: finds a task whose create answer was lost) | gmail_thread | address (Gmail sweep; only
+-- with suppression: `delete-journalist --no-suppress` records no address and sweeps nothing). No
+-- other personal data. created_at is the time of the newest erasure that recorded the row.
 CREATE TABLE erasure_leftovers (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('task', 'marker', 'gmail_thread', 'message_id', 'address')),
+    kind TEXT NOT NULL CHECK (kind IN ('task', 'marker', 'gmail_thread', 'address')),
     value TEXT NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE (kind, value)

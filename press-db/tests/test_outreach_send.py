@@ -508,42 +508,6 @@ def test_a_draft_that_changed_after_the_approval_needs_a_new_approval(conn, outr
     assert "uusi versio" in _text(fake_gmail.sent()[0])
 
 
-@pytest.mark.parametrize("own_trash_fails", [False, True])
-def test_a_send_claimed_before_an_erasure_reaches_gmail_after_it(conn, outreach_settings, fake_gmail,
-                                                                fake_taskbuddy, monkeypatch, own_trash_fails):
-    """D21: the erasure commits while Gmail takes a send that was claimed before it. The late write
-    changes nothing (the row is no longer `sending`), and the send step trashes the Gmail thread it
-    just wrote to. When that trash fails, the erasure clean-up finds the message by its Message-ID
-    and the address sweep, and its rerun confirms nothing is left."""
-    tid, key, jid, email = _conversation(conn, fake_taskbuddy)
-    _draft(fake_taskbuddy, key)
-    send = Gmail.send
-
-    def erase_then_send(self, raw, thread_id=None):
-        people.delete(conn, jid, "pyyntö")
-        if own_trash_fails:
-            fake_gmail.fail_next("trash", 1, 403)
-        return send(self, raw, thread_id)
-
-    monkeypatch.setattr(Gmail, "send", erase_then_send)
-    ledger = _send(conn, outreach_settings)
-    assert ledger.counts["sent after erasure"] == 1 and "sent: first" not in ledger.counts
-    [row] = conn.execute("SELECT * FROM outreach_messages").fetchall()
-    assert row["state"] == "uncertain"
-    assert (row["rfc_message_id"], row["gmail_message_id"], row["gmail_thread_id"]) == (None, None, None)
-    t = conn.execute("SELECT * FROM outreach_threads WHERE id = ?", (tid,)).fetchone()
-    assert (t["journalist_id"], t["gmail_thread_id"], t["tb_task_key"]) == (None, None, None)
-    [sent] = [m for m in fake_gmail.messages.values() if "SENT" in m["labelIds"] or "TRASH" in m["labelIds"]]
-    assert ("TRASH" in sent["labelIds"]) is not own_trash_fails
-    assert key in fake_taskbuddy.tasks and not any(c.startswith("Sent") for c in _comments(fake_taskbuddy, key))
-
-    tb, gmail = TaskBuddy(outreach_settings), Gmail(outreach_settings)
-    people.erasure_cleanup(conn, tb, gmail)
-    assert "TRASH" in fake_gmail.messages[sent["id"]]["labelIds"] and key not in fake_taskbuddy.tasks
-    assert people.erasure_cleanup(conn, tb, gmail)["left"] == 0
-    assert not conn.execute("SELECT 1 FROM erasure_leftovers").fetchone()
-
-
 @pytest.mark.parametrize("change", [
     "UPDATE outreach_threads SET closed_at = ?, close_reason = 'deleted' WHERE id = ?",
     "UPDATE outreach_threads SET journalist_id = NULL WHERE ? != '' AND id = ?",   # anonymised (D21)
@@ -608,6 +572,111 @@ def test_each_claim_has_the_time_it_was_taken(conn, outreach_settings, fake_gmai
     assert ledger.counts["sent: first"] == 2
     assert [_out(conn, tid)[0]["at"] for tid in claims] == [_ts(NOW + timedelta(minutes=7)),
                                                             _ts(NOW + timedelta(minutes=19))]
+
+
+def test_without_now_or_clock_a_claim_takes_the_live_time(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                          monkeypatch):
+    """CodeRabbit (outreach_mail.py:66): the CLI passes neither now nor clock. The run's date stays
+    on its start; each claim takes the real time of its insert (here 19 minutes later)."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    times = iter([NOW, NOW + timedelta(minutes=19)])
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(times)
+
+    monkeypatch.setattr(outreach_mail, "datetime", Clock)
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(conn, outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings))
+    assert ledger.counts["sent: first"] == 1
+    assert _out(conn, tid)[0]["at"] == _ts(NOW + timedelta(minutes=19))
+
+
+@pytest.mark.parametrize("change, skipped", [
+    ("unlabel", "skipped: approval removed"),
+    ("reassign", "skipped: reassigned"),
+])
+def test_a_removed_approval_wins_over_an_edited_draft(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                      monkeypatch, change, skipped):
+    """CodeRabbit (outreach_mail.py:348): Seppo edits the draft and takes the approval off (or gives
+    the task away) before the claim. The task is read last on every path, so the worker skips: it
+    takes nothing off and posts nothing on a task it no longer holds."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    get_doc = TaskBuddy.get_doc
+    reads = []
+
+    def get_doc_then_change(self, task_key, path):
+        doc = get_doc(self, task_key, path)
+        reads.append(path)
+        if len(reads) == 1:
+            fake_taskbuddy.act("docs.write", {"task": key, "path": "draft-1.md", "body_md":
+                               f"Subject: {SUBJECT}\nAngle: uusi\n\nHei,\n\nmuokattu.\n\n{FOOTER}\n"},
+                               "seppo-puusa")
+            if change == "unlabel":
+                fake_taskbuddy.act("tasks.update", {"task": key, "remove_labels": ["approved"]}, "seppo-puusa")
+            else:
+                fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
+        return doc
+
+    monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_change)
+    labels = list(fake_taskbuddy.task(key)["labels"])
+    ledger = _send(conn, outreach_settings)
+    assert ledger.counts[skipped] == 1 and not [k for k in ledger.counts if k.startswith("approval removed")]
+    assert fake_gmail.count("send") == 0 and _out(conn, tid) == [] and _comments(fake_taskbuddy, key) == []
+    if change == "reassign":
+        assert fake_taskbuddy.task(key)["labels"] == labels               # `approved` was not taken off
+
+
+@pytest.mark.parametrize("change, skipped", [
+    ("unlabel", "skipped after the claim: approval removed"),
+    ("reassign", "skipped after the claim: reassigned"),
+    ("down", None),
+])
+def test_approval_removed_while_the_claim_waits_deletes_the_claim(conn, outreach_settings, fake_gmail,
+                                                                  fake_taskbuddy, monkeypatch, change, skipped):
+    """Lead's addendum: label and assignee are read once more after the claim insert, right before
+    Gmail. An approval gone by then deletes the unsent `sending` claim and sends nothing; a failed
+    read deletes it too, so no recovery ever calls it uncertain. A new approval sends it."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    execute = conn.execute
+    hooked = []
+
+    class Conn:
+        """Changes the task right after the claim insert (sqlite3 connections cannot be patched)."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def execute(self, sql, *args):
+            cur = execute(sql, *args)
+            if sql.startswith("INSERT INTO outreach_messages") and "'sending'" in sql and not hooked:
+                hooked.append(True)
+                if change == "unlabel":
+                    fake_taskbuddy.act("tasks.update", {"task": key, "remove_labels": ["approved"]}, "seppo-puusa")
+                elif change == "reassign":
+                    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
+                else:
+                    fake_taskbuddy.fail_next("tasks.get", TaskBuddy.attempts, 503)
+            return cur
+
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(Conn(), outreach_settings, ledger, TaskBuddy(outreach_settings), Gmail(outreach_settings),
+                       now=NOW)
+    assert hooked and fake_gmail.count("send") == 0
+    assert _out(conn, tid) == []                                         # the claim is gone
+    if skipped:
+        assert ledger.counts[skipped] == 1 and ledger.all_failed() == []
+    else:
+        assert ledger.all_failed()                                       # Task Buddy down: the run fails
+    if change == "unlabel":
+        _approve(fake_taskbuddy, key)
+    elif change == "reassign":
+        fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "seppo-puusa"}, "seppo-puusa")
+    assert _send(conn, outreach_settings, NOW + timedelta(hours=1)).counts["sent: first"] == 1
 
 
 @pytest.mark.parametrize("kind", ["first", "follow_up"])

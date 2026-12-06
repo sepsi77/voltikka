@@ -338,7 +338,9 @@ class FakeGmail(_Server):
     def _list(self, query, **_):
         # One level of parentheses around an OR group, as in "(from:a OR to:a)".
         terms = [t.strip("()") for t in (query.get("q") or "").split()]
-        anywhere = query.get("includeSpamTrash") == "true" or "in:anywhere" in terms
+        # Only the API parameter brings spam and trash in (VOL-58 D22): a query term like
+        # `in:anywhere` does not, so a test proves the parameter is set.
+        anywhere = query.get("includeSpamTrash") == "true"
         # Like Gmail, OR binds tighter than the implied AND between terms: "a b OR c" is a AND (b OR c).
         groups: list[list[str]] = []
         for i, t in enumerate(terms):

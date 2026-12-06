@@ -116,17 +116,19 @@ class Gmail:
         page (VOL-58 review M19: a backlog after an outage is read whole); max_results caps it."""
         return [m["id"] for m in self._list(q, max_results)]
 
-    def list_thread_ids(self, q: str) -> list[str]:
+    def list_thread_ids(self, q: str, include_spam_trash: bool = False) -> list[str]:
         """The Gmail threads of every message matching a search (all pages), each once, newest
-        first. Gmail leaves out the trash and spam unless the query says `in:anywhere` (the
-        erasure sweep does, with `-in:trash`: VOL-58 D21)."""
-        return list(dict.fromkeys(m["threadId"] for m in self._list(q, None)))
+        first. Gmail leaves out the trash and spam unless include_spam_trash (the API's
+        includeSpamTrash; the erasure sweep sets it and keeps `-in:trash` in q: VOL-58 D22)."""
+        return list(dict.fromkeys(m["threadId"] for m in self._list(q, None, include_spam_trash)))
 
-    def _list(self, q: str, max_results: int | None) -> list[dict]:
+    def _list(self, q: str, max_results: int | None, include_spam_trash: bool = False) -> list[dict]:
         found: list[dict] = []
         token = None
         while max_results is None or len(found) < max_results:
             params = {"q": q, "maxResults": 500 if max_results is None else min(500, max_results - len(found))}
+            if include_spam_trash:
+                params["includeSpamTrash"] = "true"
             if token:
                 params["pageToken"] = token
             data = self._request("GET", "/messages", "Gmail list", params=params)
@@ -137,10 +139,20 @@ class Gmail:
         return found if max_results is None else found[:max_results]
 
     def get(self, message_id: str) -> Message:
+        """The message; NotFound when the message itself is gone. A text part Gmail serves by
+        attachmentId (no body.data) is fetched (CodeRabbit); a 404 on that part is ApiError, not
+        NotFound: the message exists, its text just could not be read, so `outreach sync` fails
+        and reads it again instead of passing it over as deleted (and `outreach mail` sends nothing)."""
         data = self._request("GET", f"/messages/{message_id}", "Gmail get", params={"format": "full"})
-        # A text part Gmail serves by attachmentId (no body.data) is fetched (CodeRabbit).
-        return parse_message(data, lambda attachment_id: self._request(
-            "GET", f"/messages/{message_id}/attachments/{attachment_id}", "Gmail attachment").get("data") or "")
+
+        def attachment(attachment_id: str) -> str:
+            try:
+                return self._request("GET", f"/messages/{message_id}/attachments/{attachment_id}",
+                                     "Gmail attachment").get("data") or ""
+            except NotFound as exc:
+                raise ApiError(str(exc), exc.status) from None
+
+        return parse_message(data, attachment)
 
     def find_by_rfc_message_id(self, rfc_message_id: str) -> Message | None:
         """The message with this Message-ID header (sent or received), or None."""
@@ -338,11 +350,15 @@ def _walk(part: dict, plain: list[str], html: list[str], status: list[str], atta
 
 
 def _message_ids(part: dict) -> list[str]:
-    """The Message-ID headers anywhere under an attached message part."""
-    found = [h.get("value", "").strip() for h in part.get("headers") or [] if h.get("name", "").lower() == "message-id"]
-    for child in part.get("parts") or []:
-        found += _message_ids(child)
-    return [f for f in found if f]
+    """The attached message's own Message-ID: from the message/rfc822 part's headers, or from its
+    first child (the attached message's top-level part, as Gmail nests it). Never from deeper parts:
+    a message attached inside the returned original is another message (CodeRabbit)."""
+    for node in [part, *(part.get("parts") or [])[:1]]:
+        found = [h.get("value", "").strip() for h in node.get("headers") or []
+                 if h.get("name", "").lower() == "message-id" and h.get("value", "").strip()]
+        if found:
+            return found[:1]
+    return []
 
 
 def _decode(value: str) -> str:

@@ -88,8 +88,9 @@ uv run press-db --settings config/test/settings.yaml run-all
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli erasure-cleanup'
   ```
 
-  Run `erasure-cleanup` once more after the next `outreach-mail` tick, and again until it exits 0
-  (see "Delete a person").
+  If `delete-journalist` is refused (exit 2) because an outreach run is in progress, run it again
+  when the run has finished. Run `erasure-cleanup` once more after the next `outreach-mail` tick,
+  and again until it exits 0 (see "Delete a person").
 
   A write (delete, suppress, merge) is a production data change. A deletion does not reach
   existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
@@ -242,19 +243,28 @@ uv run press-db delete-journalist 123 --reason "erasure request 2026-12-05"
 This removes the journalist, their contacts, author links and review flags. Their articles stay,
 anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored bylines). Their email
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
-future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
+future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request:
+it neither suppresses the addresses nor sweeps them from Gmail (the conversations' own tasks and
+Gmail threads still go).
+
+**The erasure refuses while outreach runs (VOL-58 D22).** If any outreach run (plan, mail, sync,
+send, tally) is in progress, `delete-journalist` changes nothing, says which run blocks it and
+exits 2. Wait for that run to finish (or pause the `press-db-outreach` schedule) and run the
+command again. A run that crashed stays "running" in `runs`: check that no outreach process is
+running, then add `--force`.
 
 Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to
 the suppression list and their conversations are anonymised (no person, address, task, Gmail or
 Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally; an open
 conversation closes `deleted`, a send in doubt becomes `uncertain`). From that commit on no new
-send, task or reply handoff starts for the person. The transaction also records what is left to
-do outside press.db (`erasure_leftovers`): the conversation tasks, their Gmail threads, sends in
-doubt, and the person's addresses. The command then does that work: each task is renamed
-`Outreach: poistettu` and deleted, each Gmail thread goes to the trash (Gmail empties it after 30
-days), and every thread from or to the person's addresses, spam included, goes there too (an
-address another journalist also has, such as a desk address, is left out). It prints what failed
-and exits 1 while anything is left. Then run
+send, task or reply handoff starts for the person, and `outreach sync` trashes later mail from
+the erased addresses. The transaction also records what is left to do outside press.db
+(`erasure_leftovers`): the conversation tasks, their Gmail threads, and the person's addresses.
+The command then does that work: each task is renamed `Outreach: poistettu` and deleted, each
+Gmail thread goes to the trash (Gmail empties it after 30 days), and every thread from or to the
+person's addresses, spam included, goes there too (an address another journalist also has, such
+as a desk address, is left out). It prints what failed and exits 1 while anything is left. Then
+run
 
 ```bash
 uv run press-db erasure-cleanup
@@ -283,8 +293,9 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 - `--reviews` runs on Helsinki days 1–10 only, and only once
   `<site_url>/markkinakatsaus/<last month>` answers 200 itself (no redirect). It selects up to 25
   eligible journalists by `topic_score_90d`. Batch `review:YYYY-MM`.
-- `--pitches` selects up to 8 journalists with a relevant article published in the last 7 Helsinki
-  days (today included, nothing dated later), newest article first. Batch `pitch:YYYY-Www`.
+- `--pitches` selects up to 8 journalists with a relevant article published from 7 Helsinki days
+  before today through today (eight Helsinki dates; nothing dated later), newest article first.
+  Batch `pitch:YYYY-Www`.
 - A batch is selected once: later runs only finish its tasks (a declined task still counts).
   Every run first settles the earlier batches of its kind that a failed run left without tasks:
   a task that was created after all is linked, any other row closes `expired`. At

@@ -91,7 +91,8 @@ def test_delete_then_cleanup_deletes_tasks_and_trashes_threads(conn, outreach_se
     fake_taskbuddy.act("tasks.delete", {"task": closed_key}, "seppo-puusa")   # already gone: counts as done
 
     result = people.delete(conn, jid, "pyyntö")
-    assert result["outreach_threads_anonymised"] == 2 and result["cleanup_items"] == 6
+    # Two tasks, two Gmail threads, one address; no marker (both rows have their task key).
+    assert result["outreach_threads_anonymised"] == 2 and result["cleanup_items"] == 5
     assert fake_taskbuddy.calls == [] and fake_gmail.count("trash") == 0   # nothing external in the transaction
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM outreach_threads")}
     for tid in (t_open, t_closed):
@@ -251,29 +252,6 @@ def test_cleanup_deletes_a_task_whose_create_answer_was_lost(conn, outreach_sett
     assert result["left"] == 0 and result["tasks_deleted"] == 1 and lost not in fake_taskbuddy.tasks
 
 
-@pytest.mark.parametrize("state", ["sending", "uncertain"])
-def test_cleanup_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, outreach_settings, fake_taskbuddy,
-                                                                         fake_gmail, state):
-    from email.message import EmailMessage
-
-    jid, outlet = _journalist(conn)
-    tid = _thread(conn, jid, outlet, state=state)
-    rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
-    conn.execute("UPDATE outreach_messages SET gmail_message_id = NULL WHERE thread_id = ?", (tid,))
-    msg = EmailMessage()                                     # Gmail took the send; press.db never heard back
-    msg["From"], msg["To"], msg["Subject"], msg["Message-ID"] = "outreach@voltikka.fi", f"j{jid}@example.fi", "Hei", rfc
-    msg.set_content("Viesti")
-    sent = fake_gmail.deliver(msg, labels=("SENT",))
-    other = _gmail_thread(fake_gmail)                        # someone else's mail stays
-    people.delete(conn, jid, "pyyntö")
-    assert ("message_id", rfc) in _leftovers(conn)
-    # The Message-ID lookup alone finds it (the address sweep would too; take it out here).
-    conn.execute("DELETE FROM erasure_leftovers WHERE kind = 'address'")
-    assert _cleanup(conn, outreach_settings)["threads_trashed"] == 1
-    assert "TRASH" in fake_gmail.messages[sent]["labelIds"]
-    assert "TRASH" not in fake_gmail.messages[other]["labelIds"]
-
-
 def test_the_address_sweep_leaves_a_shared_desk_address_alone(conn, outreach_settings, fake_taskbuddy, fake_gmail):
     """A desk address another journalist also has is suppressed but not swept: its threads belong
     to other people. The person's own address is swept."""
@@ -307,12 +285,152 @@ def test_the_address_sweep_covers_rejected_addresses_spam_and_every_page(conn, o
     conn.execute("INSERT INTO email_check_owners (email, journalist_id) VALUES (?, ?)", (rejected, jid))
     spam = fake_gmail.deliver(fake_gmail._new(rejected, "outreach@voltikka.fi", "Hei", "Roskapostissa"),
                               labels=("SPAM",))
+    trashed = fake_gmail.new_message(f"j{jid}@example.fi", "Vanha", "Jo roskakorissa")
+    fake_gmail.messages[trashed]["labelIds"] = ["TRASH"]
     inbox = [fake_gmail.new_message(f"j{jid}@example.fi", f"Viesti {i}", "x") for i in range(3)]
     fake_gmail.page_size = 1
 
     people.delete(conn, jid, "pyyntö")
     assert ("address", rejected) in _leftovers(conn)
     first = _cleanup(conn, outreach_settings)
+    # The fake hides spam unless includeSpamTrash is set (D22), and -in:trash keeps the trash out.
     assert first["threads_trashed"] == 4 and first["left"] == 2
     assert all("TRASH" in fake_gmail.messages[m]["labelIds"] for m in [spam, *inbox])
     assert _cleanup(conn, outreach_settings)["left"] == 0 and _leftovers(conn) == []
+
+
+# -- erasure refuses while an outreach run is `running` (VOL-58 D22) ------------------------------------
+@pytest.mark.parametrize("job", ["outreach_send", "outreach_sync", "outreach_plan_pitches", "outreach_tally"])
+def test_delete_refuses_while_an_outreach_run_is_running_and_force_proceeds(conn, settings, capsys, job):
+    from press_db.ledger import Ledger
+
+    jid, outlet = _journalist(conn)
+    _thread(conn, jid, outlet, task="VOL-1", gmail_thread="g-thread")
+    Ledger(conn, job, None)                                   # a run in flight (or one that crashed)
+    Ledger(conn, "discover", None)                            # not an outreach run: no effect
+    with pytest.raises(people.OutreachRunning, match=job):
+        people.delete(conn, jid, "pyyntö")
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert not conn.in_transaction and _leftovers(conn) == []
+    assert not conn.execute("SELECT 1 FROM suppression_list").fetchone()
+
+    assert _cli(settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 2
+    out = capsys.readouterr().out
+    assert "refused, nothing changed" in out and job in out and "--force" in out
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+    _cli(settings, "delete-journalist", str(jid), "--reason", "pyyntö", "--force")
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+
+def test_a_finished_outreach_run_does_not_block_the_erasure(conn):
+    from press_db.ledger import Ledger
+
+    jid, outlet = _journalist(conn)
+    for status in ("ok", "failed", "budget_stopped"):
+        Ledger(conn, "outreach_send", None).finish(status)
+    people.delete(conn, jid, "pyyntö")
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+
+def test_a_run_row_waits_while_the_erasure_holds_the_write_lock(conn, settings, monkeypatch):
+    """D22: the refusal check and the erasure are one BEGIN IMMEDIATE transaction, and an outreach
+    run inserts its `running` row with one autocommit statement that needs the same write lock. A
+    second connection cannot insert its run row while the erasure holds the lock, so no run starts
+    between the check and the commit; after the commit it can (and the run then sees the erasure)."""
+    import sqlite3
+
+    from press_db.ledger import Ledger
+
+    jid, outlet = _journalist(conn)
+    other = sqlite3.connect(str(settings.database), isolation_level=None, timeout=0.2)
+    erase = people._erase
+    blocked = []
+
+    def erase_with_a_run_starting(*args, **kwargs):
+        result = erase(*args, **kwargs)                       # after the check, before the commit
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            Ledger(other, "outreach_send", None)
+        blocked.append(True)
+        return result
+
+    monkeypatch.setattr(people, "_erase", erase_with_a_run_starting)
+    people.delete(conn, jid, "pyyntö")
+    assert blocked
+    assert not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_send'").fetchone()
+    Ledger(other, "outreach_send", None)                      # after the commit the run starts
+    assert conn.execute("SELECT status FROM runs WHERE job = 'outreach_send'").fetchone()[0] == "running"
+    other.close()
+
+
+def test_delete_without_suppression_records_no_address_sweep(conn, outreach_settings, fake_taskbuddy, fake_gmail):
+    """CodeRabbit (007_outreach.sql:85): `--no-suppress` (data clean-up) neither suppresses nor sweeps
+    the address; the conversation's own task and Gmail thread still go."""
+    jid, outlet = _journalist(conn)
+    key, g1 = _task(fake_taskbuddy), _gmail_thread(fake_gmail)
+    _thread(conn, jid, outlet, task=key, gmail_thread=g1)
+    unrelated = fake_gmail.new_message(f"j{jid}@example.fi", "Toinen asia", "Ei tämän keskustelun posti")
+    people.delete(conn, jid, "väärin jäsennetty nimi", suppress=False)
+    assert _leftovers(conn) == [("gmail_thread", g1), ("task", key)]
+    assert not conn.execute("SELECT 1 FROM suppression_list").fetchone()
+    assert _cleanup(conn, outreach_settings)["left"] == 0
+    assert "TRASH" not in fake_gmail.messages[unrelated]["labelIds"]
+
+
+def test_a_marker_is_recorded_only_for_a_conversation_without_a_task_key(conn):
+    """D22: a stored task key is enough; the marker leftover is for a task whose key was never stored."""
+    jid, outlet = _journalist(conn)
+    with_key = _thread(conn, jid, outlet, task="VOL-7")
+    taskless = _thread(conn, jid, outlet, batch="pitch:2026-W49")
+    conn.execute("UPDATE outreach_threads SET marker = 'outreach:x:' || id WHERE id IN (?, ?)", (with_key, taskless))
+    people.delete(conn, jid, "pyyntö")
+    assert [v for k, v in _leftovers(conn) if k in ("task", "marker")] == [f"outreach:x:{taskless}", "VOL-7"]
+
+
+def test_cleanup_deletes_only_the_leftover_it_worked(conn, outreach_settings, fake_taskbuddy, fake_gmail,
+                                                     monkeypatch):
+    """CodeRabbit (people.py:267): while one clean-up works a row, another removes it and a new
+    erasure's row gets the same id (SQLite reuses the highest id). The first clean-up's delete
+    matches id, kind and value, so the new row stays."""
+    jid, outlet = _journalist(conn)
+    key = _task(fake_taskbuddy)
+    _thread(conn, jid, outlet, task=key)
+    people.delete(conn, jid, "pyyntö", suppress=False)
+    [row] = conn.execute("SELECT * FROM erasure_leftovers").fetchall()
+    clean = people._clean_one
+
+    def clean_then_replaced(kind, value, *args):
+        done = clean(kind, value, *args)
+        conn.execute("DELETE FROM erasure_leftovers WHERE id = ?", (row["id"],))
+        conn.execute("INSERT INTO erasure_leftovers (id, kind, value, created_at) VALUES (?, 'address', "
+                     "'uusi@example.fi', ?)", (row["id"], now()))
+        return done
+
+    monkeypatch.setattr(people, "_clean_one", clean_then_replaced)
+    _cleanup(conn, outreach_settings)
+    assert _leftovers(conn) == [("address", "uusi@example.fi")]
+
+
+def test_a_run_that_starts_just_before_the_erasure_takes_the_lock_makes_it_refuse(conn, settings):
+    """D22: the check reads `runs` inside the BEGIN IMMEDIATE transaction, so a run row committed
+    right before the erasure took the lock is seen (a check before the lock would miss it)."""
+    import sqlite3
+
+    from press_db.ledger import Ledger
+
+    jid, outlet = _journalist(conn)
+    other = sqlite3.connect(str(settings.database), isolation_level=None, timeout=5)
+
+    class Conn:
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def execute(self, sql, *args):
+            if sql == "BEGIN IMMEDIATE":
+                Ledger(other, "outreach_sync", None)          # the tick starts at that moment
+            return conn.execute(sql, *args)
+
+    with pytest.raises(people.OutreachRunning, match="outreach_sync"):
+        people.delete(Conn(), jid, "pyyntö")
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    other.close()

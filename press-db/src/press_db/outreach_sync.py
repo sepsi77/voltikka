@@ -3,11 +3,12 @@
 `outreach mail` (cli) runs this sync and then `outreach send` in one process; the send only after a
 sync that ended ok (VOL-58 review M10).
 
-One run: (1) read inbound mail (anything not sent, draft, trash or spam, so archived replies count:
-D10) and sent mail newer than the last ok run's start minus `sync_overlap_days` (first run: 30
-days), skipping Gmail ids press.db already has, oldest first; (2) apply the agent's `opt-out`
-label; (2b) tell the tasks of conversations a merge closed; (3) the timing rules (follow-up request,
-closing, expiry of never-approved first drafts).
+One run: (0) finish the reply handoffs an earlier run left pending (D23); (1) read inbound mail
+(anything not sent, draft, trash or spam, so archived replies count: D10) and sent mail newer than
+the last ok run's start minus `sync_overlap_days` (first run: 30 days), skipping Gmail ids press.db
+already has, oldest first; (2) apply the agent's `opt-out` label; (2b) tell the tasks of
+conversations a merge closed; (3) the timing rules (follow-up request, closing, expiry of
+never-approved first drafts).
 
 Inbound mail is matched by Gmail thread id (the thread's current one or the thread of any of its
 recorded messages, so mail in an earlier Gmail thread of the conversation still matches); a
@@ -16,11 +17,11 @@ journalist's address goes to that journalist's newest thread (agent decision D8)
 conversation a merge closed goes to the conversation it was merged into (`merged_into`, V4); a
 merged or erased (`deleted`) row is never reopened. An erasure (people.delete, VOL-58 D21) clears
 the Gmail ids, addresses and task key of the person's rows and deletes their contacts in one
-transaction, so later mail matches none of them; it stays in Gmail for the erasure clean-up's
-address sweep. A row anonymised after this run read it (journalist_id NULL) is never reopened,
-retargeted or given a message row: the check is in each statement (ledger `ignored: conversation
-erased`). A reply or journalist-started message makes its Gmail thread the answer target, so the answer goes
-where the journalist wrote (V4).
+transaction, so later mail matches none of them, and it refuses while an outreach run is
+`running` (D22), so no sync is in flight when it commits. Mail that arrives later from an address
+the erasure suppressed (reason `deleted: …`, and no other journalist has it) goes to the Gmail
+trash unread (CodeRabbit); an opt-out's suppression does not. A reply or journalist-started message
+makes its Gmail thread the answer target, so the answer goes where the journalist wrote (V4).
 Classification order: bounce (a delivery report whose Action is failed; other reports are
 auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
 unknown senders stays in Gmail unrecorded. DMARC aggregate reports come to this mailbox on purpose
@@ -31,8 +32,12 @@ sender alone (dmarconi@…) is a person.
 
 A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
 the message unknown, and the next run (whose window has not moved, since the run did not end ok)
-repeats the effects. A reply is the exception (CodeRabbit): its row is written before the handoff
-and removed again when the handoff stops on Task Buddy, so a replay never undoes a newer approval. Every effect is idempotent: comments are checked before they are posted, and
+repeats the effects. A reply is the exception (D23): one transaction writes its row with
+`handoff_pending = 1`, the reopen and the new answer target; then the Task Buddy handoff (approval
+off, the reply comment with a `Gmail message: <id>` line, the agent assigned); then the flag is
+cleared. A run that stops in between (Task Buddy down, the process killed) leaves the row pending,
+never deletes it; the next sync resumes it before reading mail, and `outreach send` sends nothing on
+the conversation meanwhile. Every effect is idempotent: comments are checked before they are posted, and
 the database changes (suppression, bounce check, close, reopen) can repeat. Opt-outs and bounces
 close the thread first, so `outreach send` refuses it even when Task Buddy is down.
 """
@@ -52,6 +57,9 @@ JOB = "outreach_sync"
 FIRST_WINDOW_DAYS = 30
 COMMENT_LIMIT = 4000
 FOLLOW_UP_HEADING = "Follow-up request ("
+REPLY_HEADING = "Reply from the journalist ("
+# The line of a reply comment that names its Gmail message: a resumed handoff finds its own comment.
+GMAIL_LINE = "Gmail message: "
 
 # Reply attributions and quoted header blocks: the journalist's own text ends at the first one.
 _ATTRIBUTION = re.compile(r"\b(wrote|kirjoitti)\b.*:\s*$", re.I)
@@ -66,6 +74,7 @@ def sync(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None
     """One `outreach sync` run. now (UTC) is for tests."""
     run = _Sync(conn, settings, ledger, tb, gmail, now or datetime.now(UTC))
     try:
+        run.resume_handoffs()
         run.read_mail()
         run.apply_opt_out_labels()
         run.notify_merged()
@@ -201,6 +210,17 @@ class _Sync(_Run):
     def _inbound(self, msg) -> None:
         if _is_dmarc_report(msg):
             return self.ledger.count("ignored: dmarc report")
+        if self._erased_sender(msg.from_addr):
+            # CodeRabbit (people.py:302): mail from an erased person after the clean-up swept the
+            # address matches nothing; it goes to the trash unread. Not recorded, and the inbound
+            # list leaves the trash out, so it is not read again.
+            try:
+                self.gmail.trash_thread(msg.thread_id)
+            except NotFound:
+                pass
+            except ApiError as exc:
+                raise self._down("gmail", exc) from None
+            return self.ledger.count("trashed: mail from an erased address")
         thread = self._gmail_thread(msg.thread_id)
         if _is_report(msg):
             thread = self._bounced_thread(msg) or thread
@@ -224,36 +244,33 @@ class _Sync(_Run):
         self._reply(thread, msg, "manual" if started else "reply", own)
 
     def _auto(self, thread, msg) -> None:
-        if self._record(thread["id"], "in", "auto", msg, "received"):
-            self.ledger.count("inbound: auto")
+        self._record(thread["id"], "in", "auto", msg, "received")
+        self.ledger.count("inbound: auto")
 
     def _bounce(self, thread, msg) -> None:
+        """A failed delivery report. The conversation's pinned address (recipient_email) is marked
+        invalid only when the report names it as the failed recipient. A report that names no
+        failed recipient (an old plain-text bounce) invalidates nothing: it is recorded as a bounce,
+        the conversation stays open and the task gets a note for Seppo. Task comments never carry
+        the address (CodeRabbit)."""
         day = outreach.helsinki_date(msg.date)
-        email = thread["recipient_email"]
-        if msg.dsn_failed and (email or "").strip().lower() not in msg.dsn_failed:
+        email = (thread["recipient_email"] or "").strip().lower()
+        if not msg.dsn_failed:
+            self._note(thread, f"Bounce with unknown recipient ({day}): a delivery report came back that does not "
+                               "say which address failed. No address is marked invalid and the conversation stays "
+                               "open; check the report in Gmail.", prefix=f"Bounce with unknown recipient ({day})")
+            self._record(thread["id"], "in", "bounce", msg, "received")
+            return self.ledger.count("inbound: bounce, recipient unknown")
+        if not email or email not in msg.dsn_failed:
             # CodeRabbit: the report names who failed. Mail to someone else in the thread (Seppo's
             # own Gmail message to a colleague) bounced: the conversation's address is fine.
             return self._auto(thread, msg)
-        # D21: an erasure that committed after this run matched the report leaves the conversation
-        # without a journalist; then nothing is written (no address to email_checks, no comment).
-        # The check and the address write are one transaction, so no erasure falls between them.
-        self.conn.execute("BEGIN IMMEDIATE")
-        try:
-            live = self.conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND journalist_id IS NOT NULL",
-                                     (thread["id"],)).fetchone()
-            if live and email:
-                contacts.record_check(self.conn, email, "invalid", "bounced", f"outreach bounce {day}", "gmail")
-        except BaseException:
-            self.conn.execute("ROLLBACK")
-            raise
-        self.conn.execute("COMMIT")
-        if not live:
-            return self.ledger.count("ignored: conversation erased")
+        contacts.record_check(self.conn, email, "invalid", "bounced", f"outreach bounce {day}", "gmail")
         self._close(thread["id"], "bounce")
-        self._end_task(thread, f"Bounced ({day}): mail to {email} could not be delivered. The address is marked "
-                               "invalid and the conversation is closed.")
-        if self._record(thread["id"], "in", "bounce", msg, "received"):
-            self.ledger.count("inbound: bounce")
+        self._end_task(thread, f"Bounced ({day}): the mail could not be delivered. The conversation's address is "
+                               "marked invalid and the conversation is closed.")
+        self._record(thread["id"], "in", "bounce", msg, "received")
+        self.ledger.count("inbound: bounce")
 
     def _opt_out(self, thread, msg) -> None:
         day = outreach.helsinki_date(msg.date)
@@ -261,45 +278,108 @@ class _Sync(_Run):
         self._close(thread["id"], "opt_out")
         self._end_task(thread, f"Opt-out ({day}): the journalist asked not to get more messages. "
                                f"Suppressed: {', '.join(emails)}. Nothing is sent; the conversation is closed.")
-        if self._record(thread["id"], "in", "opt_out", msg, "received"):
-            self.ledger.count("inbound: opt_out")
+        self._record(thread["id"], "in", "opt_out", msg, "received")
+        self.ledger.count("inbound: opt_out")
 
     def _reply(self, thread, msg, kind: str, own: str) -> None:
         """A reply, or a journalist-started message (manual, D8): approval off, the own text to the
         task, the agent assigned; the conversation reopens.
 
         D21: a suppressed address (an opt-out, an erasure) gets no handoff: checked right before it.
-        The message row is recorded before the handoff (CodeRabbit), so a replay of a handed-over
-        reply finds it known and changes nothing (a newer approval stays); a handoff that stops on
-        Task Buddy removes the row again, so the next run repeats it. A row an erasure anonymised
-        takes no message row, so no handoff starts."""
+        D23: one transaction writes the message row with `handoff_pending = 1` (when there is a task),
+        the reopen and the new answer target, so a run that stops later has lost none of them; the
+        handoff follows and clears the flag. A stopped handoff leaves the row pending for the next
+        sync (`resume_handoffs`); a replay of the mail finds the Gmail id known and changes nothing."""
         key = thread["tb_task_key"]
         if self.conn.execute("SELECT 1 FROM suppression_list WHERE email IN (?, ?)",
                              ((thread["recipient_email"] or "").strip().lower(), msg.from_addr)).fetchone():
             return self.ledger.count("ignored: suppressed address")
-        if not self._record(thread["id"], "in", kind, msg, "received"):
-            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            row_id = self._record(thread["id"], "in", kind, msg, "received", handoff_pending=bool(key))
+            self._reopen(thread["id"])
+            # Answers go where the journalist wrote: the thread they started (D8), or the earlier
+            # Gmail thread of the conversation they replied in (V4).
+            self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ?",
+                              (msg.thread_id, thread["id"]))
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+        if key:
+            self._handoff(row_id, key, msg.id, msg.date, own)
+        self.ledger.count(f"inbound: {kind}")
+
+    # -- (0) pending handoffs (D23) -------------------------------------------------------------
+    def resume_handoffs(self) -> None:
+        """Rows an earlier sync left `handoff_pending` (it stopped after writing the reply): finish
+        their handoff before any new mail is read. The reply text is read from Gmail again."""
+        for m in self.conn.execute(
+                "SELECT m.id, m.gmail_message_id, m.at, t.tb_task_key, t.recipient_email FROM outreach_messages m "
+                "JOIN outreach_threads t ON t.id = m.thread_id WHERE m.handoff_pending = 1 ORDER BY m.id").fetchall():
+            if not m["tb_task_key"] or self.conn.execute(
+                    "SELECT 1 FROM suppression_list WHERE email = ?",
+                    ((m["recipient_email"] or "").strip().lower(),)).fetchone():
+                # No task to hand over to, or the address was suppressed since (D21): nothing goes out.
+                self._handoff_done(m["id"])
+                self.ledger.count("handoff dropped: no task or suppressed")
+                continue
+            self._handoff(m["id"], m["tb_task_key"], m["gmail_message_id"], m["at"], None)
+            self.ledger.count("handoff resumed")
+
+    def _handoff(self, row_id: int, key: str, gmail_id: str, at: str, own: str | None) -> None:
+        """The Task Buddy side of a reply, then the flag cleared. When the task already has the reply
+        comment (its `Gmail message: <id>` line), the stopped run got that far: nothing is taken off
+        again (a newer approval stays) and nothing is posted twice; only an assignment the stopped
+        run did not reach is made, and only while nothing newer happened since the comment (no draft
+        written after it, the agent not on the task, no approval). Otherwise: approval off first (a
+        run that stops later must not leave an approved draft to send), the comment (own text, or
+        the text read from Gmail again when resuming), the agent assigned. A Task Buddy failure
+        leaves the flag set (_Stop)."""
+        try:
+            found = self._tb(self.tb.get_task, key)
+            comment = next((c for c in found.get("comments") or []
+                            if f"{GMAIL_LINE}{gmail_id}" in (c.get("body_md") or "").splitlines()), None)
+            if comment is not None:
+                if not self._handed_since(found, comment):
+                    self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
+            else:
+                self._tb(self.tb.update_task, key, remove_labels=["approved", "declined"])
+                text = self._reply_text(gmail_id, at, own)
+                self._tb(self.tb.comment, key, text)
+                self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
+        except NotFound:
+            self.ledger.count("task missing")
+        self._handoff_done(row_id)
+
+    def _handed_since(self, found: dict, comment: dict) -> bool:
+        """After the reply comment something newer happened: the agent has the task, Seppo approved,
+        or a draft was written after the comment (the agent handed back). A time that cannot be read
+        counts as newer, so the task is left alone."""
+        task = found["task"]
+        if _is_agent(task.get("assignee"), self.agent) or "approved" in (task.get("labels") or []):
+            return True
+        try:
+            posted = _parse(comment["created_at"])
+            return any(draft_slot(d.get("path") or "", task["key"]) and _parse(d["updated_at"]) > posted
+                       for d in found.get("documents") or [])
+        except (KeyError, TypeError, ValueError):
+            return True
+
+    def _reply_text(self, gmail_id: str, at: str, own: str | None) -> str:
+        if own is None:
+            try:
+                own = own_text(self.gmail.get(gmail_id).text)
+            except NotFound:
+                own = "(the message is no longer in Gmail)"
+            except ApiError as exc:
+                raise self._down("gmail", exc) from None
         # The journalist's text never notifies anyone in Task Buddy (review M21).
         body = no_mentions(own[:COMMENT_LIMIT]) or "(no text)"
-        text = f"Reply from the journalist ({outreach.helsinki_date(msg.date)})\n\n{body}"
-        if key:
-            try:
-                # Approval off first: a run that stops later must not leave an approved draft to send.
-                self._tb(self.tb.update_task, key, remove_labels=["approved", "declined"])
-                if not self._has_comment(key, text):
-                    self._tb(self.tb.comment, key, text)
-                self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
-            except NotFound:
-                self.ledger.count("task missing")
-            except _Stop:
-                self.conn.execute("DELETE FROM outreach_messages WHERE gmail_message_id = ?", (msg.id,))
-                raise
-        self._reopen(thread["id"])
-        # Answers go where the journalist wrote: the thread they started (D8), or the earlier Gmail
-        # thread of the conversation they replied in (V4). Never on a row an erasure anonymised meanwhile.
-        self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ? AND journalist_id IS NOT NULL",
-                          (msg.thread_id, thread["id"]))
-        self.ledger.count(f"inbound: {kind}")
+        return f"{REPLY_HEADING}{outreach.helsinki_date(at)})\n{GMAIL_LINE}{gmail_id}\n\n{body}"
+
+    def _handoff_done(self, row_id: int) -> None:
+        self.conn.execute("UPDATE outreach_messages SET handoff_pending = 0 WHERE id = ?", (row_id,))
 
     def _sent(self, msg) -> None:
         """Seppo answered in Gmail: a sent message in a conversation's Gmail thread press.db does not
@@ -322,8 +402,8 @@ class _Sync(_Run):
             except NotFound:
                 self.ledger.count("task missing")
         self._reopen(thread["id"])
-        if self._record(thread["id"], "out", "manual", msg, "sent"):
-            self.ledger.count("sent: manual")
+        self._record(thread["id"], "out", "manual", msg, "sent")
+        self.ledger.count("sent: manual")
 
     # -- (2) the agent's opt-out label --------------------------------------------------------
     def apply_opt_out_labels(self) -> None:
@@ -352,12 +432,11 @@ class _Sync(_Run):
                 "SELECT * FROM outreach_threads WHERE merge_notice = 'pending' AND journalist_id IS NOT NULL "
                 "ORDER BY id").fetchall():
             if not thread["tb_task_key"] and thread["marker"]:
-                # A task whose create answer was lost is found by the stored marker. Never stored on a
-                # row an erasure anonymised meanwhile (its marker leftover deletes the task).
+                # A task whose create answer was lost is found by the stored marker.
                 found = self._tb(self.tb.find_by_marker, thread["marker"])
                 if found:
-                    self.conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ? "
-                                      "AND journalist_id IS NOT NULL", (found["task"]["key"], thread["id"]))
+                    self.conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?",
+                                      (found["task"]["key"], thread["id"]))
                     thread = self.conn.execute("SELECT * FROM outreach_threads WHERE id = ?",
                                                (thread["id"],)).fetchone()
             if thread["tb_task_key"]:
@@ -466,9 +545,10 @@ class _Sync(_Run):
     # -- helpers --------------------------------------------------------------------------------
     def _end_task(self, thread, text: str, prefix: str | None = None) -> None:
         """The task of a closing conversation: one comment (none when one starting with prefix, by
-        default the whole text, is there), then `approved` off and done."""
+        default the whole text, is there), then `approved` off and done. Only while the conversation
+        still owns the task, read right before (CodeRabbit)."""
         key = thread["tb_task_key"]
-        if not key:
+        if not self._owns(thread["id"], key):
             return
         try:
             if not self._has_comment(key, prefix or text):
@@ -476,6 +556,32 @@ class _Sync(_Run):
             self._tb(self.tb.update_task, key, remove_labels=["approved"], status="done")
         except NotFound:
             self.ledger.count("task missing")
+
+    def _note(self, thread, text: str, prefix: str) -> None:
+        """One comment on the conversation's task (none when one starting with prefix is there),
+        nothing else changed; only while the conversation still owns the task."""
+        key = thread["tb_task_key"]
+        if not self._owns(thread["id"], key):
+            return
+        try:
+            if not self._has_comment(key, prefix):
+                self._tb(self.tb.comment, key, text)
+        except NotFound:
+            self.ledger.count("task missing")
+
+    def _owns(self, thread_id: int, key: str | None) -> bool:
+        return bool(key) and self.conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND tb_task_key = ?",
+                                               (thread_id, key)).fetchone() is not None
+
+    def _erased_sender(self, email: str) -> bool:
+        """The address was suppressed by an erasure (reason `deleted: …`; an opt-out's is not) and no
+        journalist has it now (a shared desk address stays: its mail belongs to other people too)."""
+        return bool(email) and self.conn.execute(
+            "SELECT 1 FROM suppression_list WHERE email = ? AND reason LIKE 'deleted:%' "
+            "AND NOT EXISTS (SELECT 1 FROM contacts WHERE type = 'email' AND value = ? AND journalist_id IS NOT NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM email_check_owners WHERE email = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM outreach_threads WHERE recipient_email = ? AND journalist_id IS NOT NULL)",
+            (email, email, email, email)).fetchone() is not None
 
     def _suppress(self, emails, reason: str) -> list[str]:
         done = []
@@ -488,24 +594,19 @@ class _Sync(_Run):
 
     def _reopen(self, thread_id: int) -> None:
         """A closed conversation opens again, except one a merge (`merged`) or an erasure (`deleted`)
-        closed, or one an erasure anonymised (journalist_id NULL, a closed one too): those never come
-        back (V4, D21). The check is in the statement, so an erasure after the read holds."""
+        closed: those never come back (V4, D21). An erasure leaves no Gmail id, address or task key
+        on its rows, so no mail matches them."""
         self.conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ? "
-                          "AND COALESCE(close_reason, '') NOT IN ('merged', 'deleted') AND journalist_id IS NOT NULL",
-                          (thread_id,))
+                          "AND COALESCE(close_reason, '') NOT IN ('merged', 'deleted')", (thread_id,))
 
-    def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> bool:
-        """One message row; False (nothing written) when an erasure anonymised the conversation after
-        it was read (D21): no Gmail id comes back, and the mail stays for the address sweep."""
-        cur = self.conn.execute(
+    def _record(self, thread_id: int, direction: str, kind: str, msg, state: str,
+                handoff_pending: bool = False) -> int:
+        """One message row; its id."""
+        return self.conn.execute(
             "INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
-            "gmail_thread_id, state, at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM outreach_threads "
-            "WHERE id = ? AND journalist_id IS NOT NULL)",
-            (thread_id, direction, kind, msg.rfc_message_id, msg.id, msg.thread_id, state, msg.date, thread_id))
-        if cur.rowcount != 1:
-            self.ledger.count("ignored: conversation erased")
-            return False
-        return True
+            "gmail_thread_id, state, at, handoff_pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (thread_id, direction, kind, msg.rfc_message_id, msg.id, msg.thread_id, state, msg.date,
+             int(handoff_pending))).lastrowid
 
     def _gmail_thread(self, gmail_thread_id: str):
         """The conversation of a Gmail thread: its current reply target (outreach_threads) or the

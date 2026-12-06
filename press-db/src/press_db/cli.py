@@ -169,7 +169,12 @@ def main(argv=None) -> int:
     d = sub.add_parser("delete-journalist", help="GDPR erasure of one person")
     d.add_argument("journalist_id", type=int)
     d.add_argument("--reason", required=True)
-    d.add_argument("--no-suppress", action="store_true", help="for data clean-up only, e.g. a misparsed name")
+    d.add_argument("--no-suppress", action="store_true",
+                   help="for data clean-up only, e.g. a misparsed name: the addresses are not suppressed and "
+                        "not swept from Gmail (the conversations' own Gmail threads and tasks still go)")
+    d.add_argument("--force", action="store_true",
+                   help="erase even though an outreach run is `running` (only after checking that no outreach "
+                        "process runs: a crashed run stays `running`)")
     sub.add_parser("erasure-cleanup", help="retry the Task Buddy and Gmail clean-up of earlier erasures "
                                            "(exit 1 while anything is left)")
     s = sub.add_parser("suppress", help="add an email address (or with --name a person's name) to the suppression lists")
@@ -270,8 +275,16 @@ def main(argv=None) -> int:
         print(f"wrote {n} journalists to {args.out}")
     elif args.cmd == "delete-journalist":
         # press.db first, in one transaction; then the Task Buddy and Gmail clean-up it recorded
-        # (VOL-58 D21). What is left is retried by `erasure-cleanup`.
-        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
+        # (VOL-58 D21). What is left is retried by `erasure-cleanup`. D22: refused while an
+        # outreach run is `running`.
+        try:
+            result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
+                                   force=args.force)
+        except people.OutreachRunning as exc:
+            print(f"delete-journalist refused, nothing changed: {exc}. Wait for the run to finish (or pause the "
+                  "press-db-outreach schedule) and run it again. A run that crashed stays `running`: check that no "
+                  "outreach process runs, then add --force.")
+            return 2
         print(f"deleted journalist {args.journalist_id}: {result}")
         return erasure_cleanup(conn, settings)
     elif args.cmd == "erasure-cleanup":

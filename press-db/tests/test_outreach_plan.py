@@ -337,9 +337,72 @@ def test_an_unconfirmed_create_waits_for_the_next_run(conn, outreach_settings, f
     fake_taskbuddy.fail_next("tasks.create", 1, 503)          # 5xx on a create: Uncertain, nothing was made
     _, ledger = _plan(conn, outreach_settings)
     assert ledger.counts["tasks_uncertain"] == 1 and _threads(conn)[0]["tb_task_key"] is None
-    assert ledger.all_failed() == ["taskbuddy"]                 # CodeRabbit: a run that opened no task fails
+    assert ledger.all_failed() == ["plan"]                      # CodeRabbit: a run that opened no task fails
     _plan(conn, outreach_settings)
     assert len(fake_taskbuddy.tasks) == 1 and _threads(conn)[0]["tb_task_key"]
+
+
+def test_an_unconfirmed_create_stops_the_run_even_after_a_task_was_opened(conn, outreach_settings, fake_taskbuddy):
+    """CodeRabbit (outreach.py:295) and the lead's addendum: an unconfirmed create stops the loop and
+    fails the run although an earlier create of the run succeeded; its reservation and marker stay,
+    and the journalists after it wait for the next run."""
+    first, second, third = (_journalist(conn, name, _outlet(conn, name), score)
+                            for name, score in (("Eka", 9), ("Toka", 8), ("Kolmas", 7)))
+    fake_taskbuddy.fail_after("tasks.create", 1, 503)          # the second create: Uncertain, nothing made
+    _, ledger = _plan(conn, outreach_settings)
+    assert ledger.counts["tasks_created"] == 1 and ledger.counts["tasks_uncertain"] == 1
+    assert fake_taskbuddy.count("tasks.create") == 2           # the third journalist was not tried
+    assert ledger.all_failed() == ["plan"]
+    rows = {t["journalist_id"]: t for t in _threads(conn)}
+    assert rows[first]["tb_task_key"] and rows[second]["tb_task_key"] is None and rows[second]["marker"]
+    assert rows[third]["tb_task_key"] is None and rows[third]["closed_at"] is None
+
+    _, ledger = _plan(conn, outreach_settings)
+    assert ledger.all_failed() == [] and all(t["tb_task_key"] for t in _threads(conn))
+    assert len(fake_taskbuddy.tasks) == 3
+
+
+def test_a_reconciliation_failure_fails_the_run_even_when_its_own_batch_succeeds(conn, outreach_settings,
+                                                                                fake_taskbuddy):
+    """CodeRabbit (outreach.py:324): the marker search of an earlier batch's taskless row fails, the
+    run goes on and opens its own batch's task, and still ends failed; the old row waits."""
+    today = outreach.helsinki_today()
+    old = _journalist(conn, "Vanha Erä", _outlet(conn, "old"))
+    conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, opened_at, marker) "
+                 "VALUES (?, 'pitch:2026-W40', 'pitch', ?, ?, 'outreach:pitch:2026-W40:1')",
+                 (old, f"j{old}@example.fi", now()))
+    o = _outlet(conn, "new")
+    new = _journalist(conn, "Uusi Erä", o)
+    _article(conn, new, o, today)
+    fake_taskbuddy.fail_next("tasks.list", TaskBuddy.attempts, 503)     # the reconciliation's marker search
+    _, ledger = _plan(conn, outreach_settings, kind="pitch", today=today)
+    assert ledger.counts["tasks_created"] == 1
+    assert ledger.all_failed() == ["plan"]
+    stale = conn.execute("SELECT * FROM outreach_threads WHERE journalist_id = ?", (old,)).fetchone()
+    assert stale["closed_at"] is None and stale["tb_task_key"] is None
+
+
+def test_a_batch_another_run_reserved_meanwhile_is_not_selected_again(conn, outreach_settings, fake_taskbuddy,
+                                                                      monkeypatch):
+    """CodeRabbit (outreach.py:148): a manual run reserved the batch after this run's empty-batch
+    check; the check repeats under the write lock and this run reserves and opens nothing."""
+    mine = _journalist(conn, "Tämä Ajo", _outlet(conn, "m1"), 9)
+    theirs = _journalist(conn, "Toinen Ajo", _outlet(conn, "m2"), 8)
+    select = outreach._select
+
+    def select_then_other_run(*args, **kwargs):
+        chosen = select(*args, **kwargs)
+        conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, opened_at, "
+                     "marker) VALUES (?, 'review:2026-11', 'review', ?, ?, ?)",
+                     (theirs, f"j{theirs}@example.fi", now(), outreach.task_marker("review:2026-11", theirs)))
+        return chosen
+
+    monkeypatch.setattr(outreach, "_select", select_then_other_run)
+    _, ledger = _plan(conn, outreach_settings)
+    assert ledger.counts["batch reserved by another run"] == 1 and "selected" not in ledger.counts
+    assert [t["journalist_id"] for t in _threads(conn)] == [theirs]
+    assert mine not in [t["journalist_id"] for t in _threads(conn)]
+    assert fake_taskbuddy.count("tasks.create") == 0
 
 
 def test_task_buddy_down_stops_the_run_and_the_next_run_resumes(conn, outreach_settings, fake_taskbuddy,
@@ -586,25 +649,23 @@ def test_reconciliation_leaves_the_other_kind_and_the_current_batch_alone(conn, 
     assert _threads(conn, "pitch:2026-W49")[0]["tb_task_key"]
 
 
-# -- erasure and suppression right before each external step (VOL-58 D21) -----------------------
-def test_an_erasure_between_selection_and_reservation_reserves_nothing(conn, outreach_settings, fake_taskbuddy,
-                                                                      monkeypatch):
-    from press_db import people
-
-    erased = _journalist(conn, "Erased Meanwhile", _outlet(conn, "e1"), 9)
+# -- suppression right before each step (VOL-58 D21); erasure refuses during a run (D22) -----------
+def test_an_address_suppressed_between_selection_and_reservation_reserves_nothing(conn, outreach_settings,
+                                                                                 fake_taskbuddy, monkeypatch):
+    """A `suppress` by hand commits after the selection read: the reservation checks it again."""
+    suppressed = _journalist(conn, "Suppressed Meanwhile", _outlet(conn, "e1"), 9)
     kept = _journalist(conn, "Kept", _outlet(conn, "e2"), 8)
     select = outreach._select
 
-    def select_then_erase(*args, **kwargs):
+    def select_then_suppress(*args, **kwargs):
         chosen = select(*args, **kwargs)
-        people.delete(conn, erased, "pyyntö")             # commits before the reservation
+        conn.execute("INSERT INTO suppression_list (email, reason, added_at) VALUES (?, 'pyyntö', ?)",
+                     (f"j{suppressed}@example.fi", now()))
         return chosen
 
-    monkeypatch.setattr(outreach, "_select", select_then_erase)
+    monkeypatch.setattr(outreach, "_select", select_then_suppress)
     _, ledger = _plan(conn, outreach_settings)
     assert [t["journalist_id"] for t in _threads(conn)] == [kept] and ledger.counts["selected"] == 1
-    assert not conn.execute("SELECT 1 FROM outreach_threads WHERE recipient_email = ?",
-                            (f"j{erased}@example.fi",)).fetchone()
     assert len(fake_taskbuddy.tasks) == 1
 
 
@@ -623,29 +684,36 @@ def test_an_address_suppressed_before_the_create_gets_no_task(conn, outreach_set
     assert _threads(conn)[0]["close_reason"] == "blocked"
 
 
-def test_a_task_created_while_its_row_is_erased_is_deleted_again(conn, outreach_settings, fake_taskbuddy,
-                                                                 monkeypatch):
-    """D21: the erasure commits while tasks.create runs. The key finds no row to store on
-    (rowcount 0), so the plan deletes the task it made; the erasure's marker leftover is then done
-    without a task to find."""
+def test_an_erasure_during_a_plan_run_is_refused_and_changes_nothing(conn, outreach_settings, fake_taskbuddy,
+                                                                     monkeypatch):
+    """D22: the plan run's row is `running` while tasks.create is in flight, so an erasure started
+    then refuses inside its transaction; the task is linked as usual, and the erasure run after
+    the plan run ended deletes it."""
     from press_db import people
     from press_db.mail import Gmail
 
     jid = _journalist(conn, "Erased During Create", _outlet(conn, "c1"))
     create = TaskBuddy.create_task
+    refused = []
 
     def create_then_erase(self, *args, **kwargs):
         made = create(self, *args, **kwargs)
-        people.delete(conn, jid, "pyyntö")
+        with pytest.raises(people.OutreachRunning, match="outreach_plan_reviews"):
+            people.delete(conn, jid, "pyyntö")
+        refused.append(True)
         return made
 
     monkeypatch.setattr(TaskBuddy, "create_task", create_then_erase)
     _, ledger = _plan(conn, outreach_settings)
-    assert ledger.counts["task deleted: conversation erased"] == 1
-    assert fake_taskbuddy.tasks == {} and fake_taskbuddy.deleted_titles == [people.ERASED_TITLE]
-    assert _threads(conn)[0]["tb_task_key"] is None and _threads(conn)[0]["journalist_id"] is None
-    result = people.erasure_cleanup(conn, TaskBuddy(outreach_settings), Gmail(outreach_settings))
-    assert result["left"] == 0 and result["tasks_deleted"] == 0
+    assert refused and ledger.counts["tasks_created"] == 1
+    [row] = _threads(conn)
+    assert row["journalist_id"] == jid and row["tb_task_key"] in fake_taskbuddy.tasks
+    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert not conn.execute("SELECT 1 FROM erasure_leftovers").fetchone()
+
+    people.delete(conn, jid, "pyyntö")                   # the run has ended
+    assert people.erasure_cleanup(conn, TaskBuddy(outreach_settings), Gmail(outreach_settings))["left"] == 0
+    assert fake_taskbuddy.tasks == {}
 
 
 def test_the_pitch_window_is_the_utc_span_of_the_helsinki_days(conn, outreach_settings, fake_taskbuddy):

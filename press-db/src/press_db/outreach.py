@@ -148,10 +148,15 @@ def plan(conn, settings, ledger, tb, kind: str, today: date, check_edition=None)
         conn.execute("BEGIN IMMEDIATE")
         reserved = 0
         try:
+            if conn.execute("SELECT 1 FROM outreach_threads WHERE batch_key = ?", (key,)).fetchone():
+                # CodeRabbit: another run (a manual `outreach plan` beside the schedule) reserved this
+                # batch after the check above; a second selection would break the batch's cap.
+                conn.execute("ROLLBACK")
+                ledger.count("batch reserved by another run")
+                return key
             for journalist_id, email, outlet_id in chosen:
-                # The selection read was outside this transaction: an erasure that committed since
-                # (journalist gone, address suppressed, the id given to someone new) gets no row with
-                # the person's data (D21). The address must still be this active journalist's.
+                # The selection read was outside this transaction: the address must still be this
+                # active journalist's and not suppressed (a `suppress` by hand meanwhile).
                 reserved += conn.execute(
                     "INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, "
                     "opened_at, marker) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM journalists j "
@@ -259,7 +264,8 @@ def _batch_rows(conn, key: str) -> list:
 def _reconcile(conn, settings, ledger, tb, kind: str, key: str) -> None:
     """Taskless open rows of earlier batches of this kind (VOL-58 review M11): link the task the
     marker finds (assigning the agent as `_ensure_task` does), else close the row `expired`. A
-    Task Buddy failure ends the reconciliation; the run goes on with its own batch."""
+    Task Buddy failure ends the reconciliation and the run fails (ledger kind `plan`, CodeRabbit),
+    even when its own batch, which it still works, succeeds."""
     prefix = f"outreach:{key}:"
     agent = settings.get("outreach.agent", "press-outreach")
     for t in conn.execute("SELECT * FROM outreach_threads WHERE kind = ? AND tb_task_key IS NULL AND closed_at IS NULL "
@@ -271,12 +277,12 @@ def _reconcile(conn, settings, ledger, tb, kind: str, key: str) -> None:
                 _assign_if_new(tb, agent, found)
         except ApiError as exc:
             ledger.outcome("taskbuddy", False)
+            ledger.outcome("plan", False)
             ledger.error(f"outreach plan reconciliation stopped: {exc}")
             print(f"outreach plan: Task Buddy failed during reconciliation ({exc})")
             return
         if found:
-            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ? AND journalist_id IS NOT NULL",
-                         (found["task"]["key"], t["id"]))
+            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?", (found["task"]["key"], t["id"]))
             ledger.count("reconciled: linked")
         else:
             conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'expired' WHERE id = ? "
@@ -298,8 +304,8 @@ def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
         marker = t["marker"]
 
         def may_create(t=t) -> bool:
-            # D21: checked right before tasks.create. An erasure since the reservation anonymised
-            # the row and suppressed the address; an opt-out suppressed it.
+            # D21: checked right before tasks.create, so an address suppressed since the reservation
+            # (an opt-out, a `suppress` by hand, an erasure before this run) gets no task.
             return conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND journalist_id IS NOT NULL",
                                 (t["id"],)).fetchone() is not None and not conn.execute(
                 "SELECT 1 FROM suppression_list WHERE email = ?",
@@ -308,9 +314,10 @@ def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
             task_key, how = _ensure_task(tb, agent, marker, *dossier(conn, settings, t, marker, today),
                                          may_create=may_create)
         except ApiError as exc:
-            # Task Buddy is down: stop here and change nothing else; the next run resumes. A kind
-            # with only failures makes the job fail, so the step reports it.
+            # Task Buddy is down: stop here and change nothing else; the next run resumes. The run
+            # fails (kind `plan`) even after tasks it opened before the stop (CodeRabbit).
             ledger.outcome("taskbuddy", False)
+            ledger.outcome("plan", False)
             ledger.error(f"outreach plan stopped: {exc}")
             print(f"outreach plan: Task Buddy failed, stopping ({exc})")
             return
@@ -319,20 +326,16 @@ def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
             conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'blocked' WHERE id = ? "
                          "AND closed_at IS NULL", (now(), t["id"]))
             continue
-        # CodeRabbit: a create that could not be confirmed is a failure, so a run that opened no
-        # task ends failed; the reservation and its marker stay for the next run.
-        ledger.outcome("taskbuddy", how != "tasks_uncertain")
-        if task_key and conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ? "
-                                     "AND journalist_id IS NOT NULL", (task_key, t["id"])).rowcount != 1 \
-                and how == "tasks_created":
-            # The row was erased while the task was created (D21): the new task goes again.
-            from .people import erase_task
-            try:
-                erase_task(tb, task_key)
-                ledger.count("task deleted: conversation erased")
-            except ApiError as exc:
-                ledger.error(f"task {task_key} of an erased conversation not deleted ({exc}); "
-                             "run `press-db erasure-cleanup`")
+        if how == "tasks_uncertain":
+            # CodeRabbit: a create that could not be confirmed stops the loop and fails the run, even
+            # after earlier creates of this run succeeded; the reservation and its marker stay, so
+            # the next run finds the task by the marker or creates it.
+            ledger.outcome("plan", False)
+            ledger.error(f"outreach plan stopped: the task create for {marker} could not be confirmed")
+            print("outreach plan: a task create could not be confirmed, stopping")
+            return
+        ledger.outcome("taskbuddy", True)
+        conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?", (task_key, t["id"]))
 
 
 def _ensure_task(tb, agent: str, marker: str, title: str, body: str,

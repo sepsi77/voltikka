@@ -121,24 +121,43 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         conn.execute("COMMIT")
 
 
-def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict:
+class OutreachRunning(RuntimeError):
+    """`delete-journalist` refused: an outreach run is `running` (VOL-58 D22)."""
+
+
+# Every outreach job's run row (cli: outreach_plan_reviews, outreach_plan_pitches, outreach_send,
+# outreach_sync, outreach_tally) starts with this; the tally's per-month rows are written `ok`.
+OUTREACH_JOB_PREFIX = "outreach_"
+
+
+def delete(conn, journalist_id: int, reason: str, suppress: bool = True, force: bool = False) -> dict:
     """GDPR erasure: remove the person, their contacts and author links; keep anonymised articles.
 
     With suppress (the default) every address the person had (contacts, `email_check_owners`,
     their conversations' recipients) goes to the suppression list and a hash of their name blocks
     re-creation from future bylines.
 
-    One SQLite transaction (BEGIN IMMEDIATE, so no send claim or mail record interleaves), no
-    outreach client needed (VOL-58 D21): it records the external clean-up in `erasure_leftovers`
-    (task keys, markers of taskless rows, Gmail thread ids, Message-IDs of `sending`/`uncertain`
-    sends, and the addresses for the Gmail sweep except one another journalist also has), then
-    anonymises the outreach rows (kind, batch, outlet, dates and outcome stay for the tally; an open
-    conversation closes `deleted`; a `sending` claim becomes `uncertain`). After the commit no new
-    send starts (the claim needs an open conversation with a journalist and an unsuppressed
-    recipient), `outreach plan` creates no task for a suppressed recipient and `outreach sync` hands
-    no reply over. `erasure_cleanup` does the Task Buddy and Gmail work."""
+    One SQLite transaction (BEGIN IMMEDIATE), no outreach client needed (VOL-58 D21). D22: it
+    refuses (OutreachRunning, nothing changed) while any outreach run has a `running` runs row. The
+    check is inside the transaction, and every outreach job inserts its run row as one autocommit
+    statement that needs the same write lock, so the two serialize: a run that started first makes
+    the erasure refuse, and a run that starts after the commit sees the suppression and the
+    anonymised rows (the D21 checks before each external step). A crashed run stays `running` and
+    makes it refuse too: force skips the check after the operator has made sure no outreach process
+    runs. The transaction records the external clean-up in `erasure_leftovers` (task keys, markers of
+    conversations whose task key was never stored, Gmail thread ids, and with suppress the addresses
+    for the Gmail sweep except one another journalist also has), then anonymises the outreach rows
+    (kind, batch, outlet, dates and outcome stay for the tally; an open conversation closes
+    `deleted`; a `sending` claim becomes `uncertain`). `erasure_cleanup` does the Task Buddy and
+    Gmail work."""
     conn.execute("BEGIN IMMEDIATE")
     try:
+        running = [] if force else conn.execute(
+            "SELECT id, job, started_at FROM runs WHERE status = 'running' AND substr(job, 1, ?) = ? ORDER BY id",
+            (len(OUTREACH_JOB_PREFIX), OUTREACH_JOB_PREFIX)).fetchall()
+        if running:
+            raise OutreachRunning("outreach run in progress: " + ", ".join(
+                f"{r['job']} (run {r['id']}, started {r['started_at']})" for r in running))
         result = _erase(conn, journalist_id, reason, suppress)
     except BaseException:
         conn.execute("ROLLBACK")
@@ -156,7 +175,7 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
                            "WHERE journalist_id = ?", (journalist_id,)).fetchall()
     thread_ids = [t["id"] for t in threads]
     marks = ",".join("?" * len(thread_ids))
-    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state FROM outreach_messages "
+    messages = conn.execute(f"SELECT gmail_thread_id FROM outreach_messages "
                             f"WHERE thread_id IN ({marks})", thread_ids).fetchall() if thread_ids else []
     # Every address the person had. A rejected address has left contacts but keeps its owner row.
     addresses = list(dict.fromkeys(
@@ -174,15 +193,14 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
         (journalist_id, journalist_id, journalist_id)) if a}
     leftovers = list(dict.fromkeys(
         [("task", t["tb_task_key"]) for t in threads if t["tb_task_key"]]
-        # The marker finds a task whose create answer was lost, or one a plan run created after
-        # this transaction read the row.
-        + [("marker", t["marker"]) for t in threads if t["marker"]]
+        # A conversation whose task key was never stored: the marker finds a task whose create
+        # answer was lost.
+        + [("marker", t["marker"]) for t in threads if t["marker"] and not t["tb_task_key"]]
         + [("gmail_thread", g) for g in [t["gmail_thread_id"] for t in threads]
            + [m["gmail_thread_id"] for m in messages] if g]
-        # A send whose answer was lost (or is still on its way) is found by its Message-ID.
-        + [("message_id", m["rfc_message_id"]) for m in messages
-           if m["state"] in ("sending", "uncertain") and m["rfc_message_id"]]
-        + [("address", a) for a in addresses if a not in shared]))
+        # Without suppression (data clean-up, e.g. a misparsed name) no Gmail sweep: the address may
+        # be a real person's whose mail is not ours to trash (CodeRabbit).
+        + [("address", a) for a in addresses if suppress and a not in shared]))
     stamp = now()
     conn.executemany("INSERT INTO erasure_leftovers (kind, value, created_at) VALUES (?, ?, ?) "
                      "ON CONFLICT (kind, value) DO UPDATE SET created_at = excluded.created_at",
@@ -212,7 +230,7 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
     if thread_ids:
         conn.execute(f"UPDATE outreach_messages SET rfc_message_id = NULL, gmail_message_id = NULL, "
-                     f"gmail_thread_id = NULL, angle = NULL, "
+                     f"gmail_thread_id = NULL, angle = NULL, handoff_pending = 0, "
                      f"state = CASE state WHEN 'sending' THEN 'uncertain' ELSE state END "
                      f"WHERE thread_id IN ({marks})", thread_ids)
         conn.execute(f"UPDATE outreach_threads SET journalist_id = NULL, recipient_email = NULL, tb_task_key = NULL, "
@@ -235,11 +253,13 @@ def erasure_cleanup(conn, tb, gmail) -> dict:
     then left. task: the title becomes ERASED_TITLE (Task Buddy keeps a deleted task's title in its
     event log; COPY-V-001), then the task is deleted; the body is never cleared, so its marker still
     finds a task whose delete failed. marker: the task it finds, the same way. gmail_thread: trash.
-    message_id: trash the thread of the message it finds. A row goes when its work is done
-    (NotFound counts as done). address: every Gmail thread from or to it outside the trash, spam
-    included (all pages), goes to the trash; the row goes only when a sweep finds nothing left, so
-    a run that trashed something keeps it and the next run confirms. Our own address and anything
-    that is not a plain address are never searched. Any other error keeps the row, and that
+    A row goes when its work succeeded or its target is gone (NotFound), and only the row that was
+    worked (same id, kind and value: an id SQLite gave to a newer row is not deleted). address:
+    every Gmail thread from or to it outside the trash, spam included (all pages), goes to the trash;
+    the row goes only when a sweep finds nothing left (that empty sweep is final), so a run that
+    trashed something keeps it and the rerun after the next outreach tick confirms. Mail that comes
+    from the address later is trashed by `outreach sync` (D22). Our own address and anything that is
+    not a plain address are never searched. Any other error keeps the row, and that
     service's later rows wait for the next run. {done, left, tasks_deleted, threads_trashed, errors}."""
     from .apis import ApiError, NotFound
 
@@ -264,7 +284,8 @@ def erasure_cleanup(conn, tb, gmail) -> dict:
         if not finished:
             result["left"] += 1
             continue
-        conn.execute("DELETE FROM erasure_leftovers WHERE id = ?", (row["id"],))
+        conn.execute("DELETE FROM erasure_leftovers WHERE id = ? AND kind = ? AND value = ?",
+                     (row["id"], row["kind"], row["value"]))
         result["done"] += 1
     return result
 
@@ -284,15 +305,12 @@ def _clean_one(kind: str, value: str, tb, gmail, result: dict) -> bool:
     elif kind == "gmail_thread":
         gmail.trash_thread(value)
         result["threads_trashed"] += 1
-    elif kind == "message_id":
-        found = gmail.find_by_rfc_message_id(value)
-        if found:
-            gmail.trash_thread(found.thread_id)
-            result["threads_trashed"] += 1
     elif kind == "address":
         if value == gmail.sender.strip().lower() or not _SEARCHABLE.fullmatch(value):
             return True
-        threads = gmail.list_thread_ids(f"in:anywhere -in:trash (from:{value} OR to:{value})")
+        # includeSpamTrash brings spam in whatever Gmail makes of the query; -in:trash keeps
+        # what is already trashed out (CodeRabbit).
+        threads = gmail.list_thread_ids(f"-in:trash (from:{value} OR to:{value})", include_spam_trash=True)
         for thread_id in threads:
             try:
                 gmail.trash_thread(thread_id)

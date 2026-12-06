@@ -194,51 +194,59 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `people.delete`. (Filament shows these two statuses by their raw value.)
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
-- **Deletion contract for outreach (VOL-58 D21, `people.delete`, `people.erasure_cleanup`):**
+- **Deletion contract for outreach (VOL-58 D21/D22, `people.delete`, `people.erasure_cleanup`):**
   `people.delete` is one SQLite transaction (`BEGIN IMMEDIATE`) and needs no outreach client. In
-  it: every address the person had (contacts, `email_check_owners`, their conversations'
-  `recipient_email`) goes to `suppression_list` and the name hash to `suppressed_names`; the
-  external clean-up is recorded in `erasure_leftovers` (task keys; the markers of every conversation
-  with a marker, which find a task whose create answer was lost or one a plan run created after the
-  transaction read the row; every Gmail thread id of the thread and message rows; the Message-IDs of
-  `sending`/`uncertain` sends; the addresses for the Gmail sweep, except one another journalist
-  also has, a shared desk address, whose threads belong to other people); then the rows are
-  anonymised: threads lose journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker
-  (kind, batch_key, outlet_id, dates and close_reason stay; an open one closes `deleted`), messages
-  lose rfc_message_id, gmail_message_id, gmail_thread_id and angle (`sending` becomes `uncertain`).
-  The tally keeps counting them. **No fence and no wait:** every other writer checks right before
-  its external step, in the statement that depends on it, so it sees the committed erasure:
-  `outreach plan` reserves a row only for an active journalist who still has that address and is
-  not suppressed (one `INSERT … SELECT … WHERE EXISTS … AND NOT EXISTS`), and checks again right
-  before `tasks.create` (`may_create`: the row still has a journalist, the recipient is not
-  suppressed; else the row closes `blocked`); `outreach sync` checks the suppression list right
-  before a reply handoff (ledger `ignored: suppressed address`) and its reopen, answer-target,
-  message-insert and marker-key writes carry `journalist_id IS NOT NULL`, and a bounce it matched
-  before the erasure committed writes neither `email_checks` nor a comment (check and write in one
-  `BEGIN IMMEDIATE`; ledger `ignored: conversation erased`); `outreach send` claims
-  only an open conversation with a journalist and an unsuppressed recipient (ledger `skipped:
-  closed or suppressed before the claim`). A step that created an external object and then finds
-  its row erased when it stores the key (rowcount 0) removes it: the plan deletes the task it
-  created (ledger `task deleted: conversation erased`), and a send claimed before the erasure that
-  Gmail took after it writes nothing back (`_mark_sent` updates only rows still `sending`) and
-  trashes the Gmail thread it wrote to (ledger `sent after erasure`; only when the row was really
-  erased: a claim another run's recovery set `uncertain` is left alone, ledger `sent; claim changed
-  meanwhile`). If that removal fails, the
-  erasure's own leftovers (marker, Message-ID, address) still find it.
+  it, first, the refusal check (D22, below); then every address the person had (contacts,
+  `email_check_owners`, their conversations' `recipient_email`) goes to `suppression_list` and the
+  name hash to `suppressed_names`; the external clean-up is recorded in `erasure_leftovers` (kinds
+  `task`, `marker`, `gmail_thread`, `address`: each stored task key; the marker of a conversation
+  whose task key was never stored, which finds a task whose create answer was lost; every Gmail
+  thread id of the thread and message rows; the addresses for the Gmail sweep, only when the
+  erasure suppresses (`--no-suppress` records none) and except one another journalist also has, a
+  shared desk address, whose threads belong to other people); then the rows are anonymised:
+  threads lose journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker (kind,
+  batch_key, outlet_id, dates and close_reason stay; an open one closes `deleted`), messages lose
+  rfc_message_id, gmail_message_id, gmail_thread_id and angle and their `handoff_pending` flag
+  (`sending` becomes `uncertain`). The tally keeps counting them. The writers still check the
+  suppression list right before each external step (D21): `outreach plan` reserves a row only for
+  an active journalist who still has that address and is not suppressed (one `INSERT … SELECT …
+  WHERE EXISTS … AND NOT EXISTS`) and checks again right before `tasks.create` (`may_create`; else
+  the row closes `blocked`); `outreach send` claims only an open conversation with a journalist and
+  an unsuppressed recipient (ledger `skipped: closed or suppressed before the claim`); `outreach
+  sync` checks recipient and sender right before a reply handoff (ledger `ignored: suppressed
+  address`). These checks cover a `suppress` or opt-out committed mid-run; an erasure cannot
+  commit mid-run at all (D22).
+- **Erasure and concurrency (D21/D22):** in-flight races between an erasure and an outreach run are
+  excluded, not compensated. Inside its `BEGIN IMMEDIATE`, `people.delete` refuses
+  (`people.OutreachRunning`; `delete-journalist` prints "refused, nothing changed" and exits 2) when
+  any `runs` row of an outreach job (`job` starting `outreach_`) is `running`. A run inserts its
+  `running` row (`Ledger.__init__`, one autocommit INSERT) under the same SQLite write lock, so a
+  run either started before the erasure's lock (the erasure sees it and refuses) or waits for the
+  commit and then sees the erasure. So no plan, send or sync step can hold a row the erasure
+  changed, and the old compensation (deleting a task created for an erased row, trashing a send
+  that Gmail took after the erasure, `message_id` leftovers, guards on `journalist_id IS NOT NULL`)
+  is gone. When it refuses: wait for the tick to finish (or pause the `press-db-outreach`
+  schedule) and run it again. A run that crashed stays `running` for ever: check that no outreach
+  process runs, then add `--force` (skips only the check). After the erasure, run the clean-up again
+  after the next tick (below). **Mail after the erasure:** `outreach sync` trashes the Gmail thread
+  of inbound mail whose sender is suppressed with an erasure reason (`deleted:…`) and is no longer
+  any contact's, check owner's or live conversation's address (ledger `trashed: mail from an erased
+  address`); mail from an opt-out address (`opt-out reply …`) is not trashed.
   **Clean-up (`people.erasure_cleanup`, best effort, idempotent):** `delete-journalist` runs it
   after the commit, prints what failed and exits 1 while anything is left; `press-db
   erasure-cleanup` is the one retry entry point (same exit rule). Nothing runs it automatically.
   task: the title becomes `Outreach: poistettu` (Task Buddy keeps a deleted task's title in its
   never-pruned event log; COPY-V-001), then the task is deleted; the body is never cleared, so the
   marker still finds a task whose delete failed. marker: the task `find_by_marker` finds, the same
-  way. gmail_thread: trash. message_id: trash the thread of the message it finds. address:
-  `Gmail.list_thread_ids("in:anywhere -in:trash (from:<a> OR to:<a>)")` (spam included, every page)
-  and each thread is trashed; the outreach sender's own address and anything that is not a plain
-  address are never searched. A key, marker, thread or Message-ID row goes when its work is done
-  (`NotFound` counts as done) and stays on any other error (that service's later rows wait for the
-  next run). An address row goes only when a sweep finds nothing left to trash, so the first run
-  keeps it. **Procedure:** run `delete-journalist`, then run `press-db erasure-cleanup` once more
-  after the next `outreach-mail` tick (it catches mail that arrived or was sent meanwhile), and
+  way. gmail_thread: trash. address: `Gmail.list_thread_ids("-in:trash (from:<a> OR to:<a>)",
+  include_spam_trash=True)` (Gmail's `includeSpamTrash=true` brings spam in, `-in:trash` keeps the
+  trash out; every page) and each thread is trashed; the outreach sender's own address and anything
+  that is not a plain address are never searched. A row is deleted (matching id, kind and value,
+  so a row a concurrent clean-up replaced stays) only when its work is done (`NotFound` counts as
+  done) and stays on any other error (that service's later rows wait for the next run). An address
+  row goes only when a sweep finds nothing left to trash, so an empty sweep is final and a run that
+  trashed something keeps it for the next run. **Procedure:** run `delete-journalist` (again after
+  a refusal), then run `press-db erasure-cleanup` once more after the next `outreach-mail` tick, and
   again until it exits 0. Without outreach configured the press.db part is done and the leftovers
   wait. Task Buddy's agent session records still hold copies of the dossier and reply comments: no
   op deletes them yet (owed in Task Buddy; /tietosuoja says so).
@@ -279,6 +287,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **A batch is selected once** (agent decision D5, VOL-58): the first `outreach plan` run of a batch
   key inserts every selected thread in one transaction (recipient_email, outlet_id and the task
   marker `outreach:<batch_key>:<journalist_id>` pinned in `outreach_threads.marker`, unique);
+  the empty-batch check repeats under that transaction's write lock, so a run that another run
+  beat to the batch reserves nothing (ledger `batch reserved by another run`, CodeRabbit);
   when the batch has rows, a run only resumes the task step, for the rows whose marker starts with
   `outreach:<batch_key>:` (a merged row under `#merged-t<id>` included). The marker is never
   recomputed: every find and create uses the stored one (VOL-58 review M8). So the cap counts declined tasks and
@@ -288,18 +298,21 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   redirects) applies only to selection.
 - **Tasks are found before they are created**: `tasks.create` runs only after a marker search found
   nothing; a create whose answer was lost (`Uncertain`) is searched again in the same run, and if
-  still missing the thread keeps `tb_task_key` NULL for the next run. A found task with no assignee
+  still missing the loop stops and the run fails (ledger `tasks_uncertain`, kind `plan`), even
+  after earlier creates of the run succeeded; the row keeps its reservation, its marker and
+  `tb_task_key` NULL, and the next run finds or creates the task. A found task with no assignee
   and no draft gets the agent. Task Buddy down stops the loop and fails the job (ledger kind
-  `taskbuddy` with only failures). A row whose journalist is erased or no longer `active` closes
-  `blocked` instead of getting a task.
+  `plan`). A row whose journalist is erased or no longer `active` closes `blocked` instead of
+  getting a task.
 - **Stranded batches are reconciled (VOL-58 review M11, `outreach._reconcile`):** a batch whose run
   stopped after selection is never resumed by its own key (pitches run once a week, reviews only on
   days 1-10), and its taskless open rows would block their journalists ("open conversation") for
   ever. So every `plan` run, before its gate, takes the taskless open rows of earlier batches of
   the same kind: a task found by the stored marker is linked (and gets the agent when it has no
   assignee and no draft); otherwise the row closes `expired` (ledger `reconciled: linked` /
-  `reconciled: expired`). A Task Buddy failure ends the reconciliation and the run goes on with its
-  own batch. Rows with a task keep the D11 expiry in `outreach sync`.
+  `reconciled: expired`). A Task Buddy failure ends the reconciliation; the run goes on with its
+  own batch but ends failed (ledger kind `plan`, CodeRabbit). Rows with a task keep the D11 expiry
+  in `outreach sync`.
 - **Pitch candidates by Helsinki days (CodeRabbit, `outreach._candidates`):** `published_at` is
   stored in UTC, so the window compares it with the UTC bounds of the Helsinki days
   `today - pitch.article_days` through today (`outreach._utc`): an article at 00:30 Helsinki on the
@@ -320,7 +333,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   time, so Seppo's edits go out. **Live re-check before the claim (review M13,
   `_approval_changed`):** after the block, opt-out-line and defer checks the drafts are read again
   and then, last, the task (label and assignee, CodeRabbit: so a label removed while the drafts
-  were read stops the send); when
+  were read stops the send; on every path, so a removed approval or a reassignment wins over
+  "draft edited" and nothing is taken off or posted on a task Seppo took back); when
   `approved` is gone or the assignee is no longer `OUTREACH_OWNER` (handle, `@handle` or
   `user:handle`), nothing is sent, nothing is commented and the task is not touched (ledger
   `skipped: …`); the next run decides again. **The approval is bound to the draft (VOL-58 V1,
@@ -337,8 +351,13 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   accepted limit. The claim itself refuses a closed or anonymised conversation and a suppressed
   recipient (one `INSERT … SELECT … WHERE EXISTS` open thread with a journalist `AND NOT EXISTS`
   suppression; ledger `skipped: closed or suppressed before the claim`), so an erasure or opt-out
-  committed after the read is never raced (V2, D21). The claim's `at` is taken when it is
-  inserted, not when the run started (Greptile #2). The `sending` row (Message-ID
+  committed after the read is never raced (V2, D21). The claim also refuses a conversation with a
+  reply handoff pending (D23; ledger `waiting: reply handoff pending`), so nothing is sent before
+  the agent saw the reply. The claim's `at` is taken when it is inserted, not when the run started
+  (Greptile #2; the CLI path passes no clock, so `send` uses the live clock). **Re-read after the
+  claim (lead addendum):** label and assignee are read once more after the claim insert, right
+  before Gmail; an approval gone by then (or a failed read) deletes the unsent `sending` claim
+  (ledger `skipped after the claim: …`), so it never becomes `uncertain`. The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -396,8 +415,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `outreach_messages` are skipped; messages are handled oldest first. Our own address is read from
   the sent list only. A run that stops (Gmail or Task Buddy down) ends `failed` (ledger kind
   `sync`) even after some successes, so its window does not move. A message row is written last,
-  after its Task Buddy effects, and every effect is idempotent (comments are checked first), so a
-  stopped run's mail is handled again in full by the next run. Opt-outs and bounces close the
+  after its Task Buddy effects (except a reply/manual, D23 below), and every effect is idempotent
+  (comments are checked first), so a stopped run's mail is handled again in full by the next run. Opt-outs and bounces close the
   thread before Task Buddy is called, so `send` refuses it even if the task update fails.
 - **Inbound matching:** by Gmail thread id → `outreach_threads.gmail_thread_id` (the current reply
   target) or the `gmail_thread_id` of any message row of the conversation (VOL-58 review M2), so a
@@ -407,8 +426,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   journalist last wrote, also back to an earlier thread. A match on a conversation a merge closed
   goes to the conversation it was merged into (`_live`, `merged_into`); `merged` and `deleted`
   rows are never reopened. An erased conversation has no ids or addresses left, so later mail
-  matches nothing and is left in Gmail for the clean-up's address sweep (D21, see the deletion
-  contract). Delivery reports matched by Message-ID stay on the row they name.
+  matches nothing; sync trashes it when its sender is an erased address, and the clean-up's
+  address sweep catches the rest (D21/D22, see the deletion contract). Delivery reports matched by Message-ID stay on the row they name.
   Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
@@ -422,6 +441,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   the `message/delivery-status` part (`mail.Message.dsn_actions`) decide; `failed` bounces, while
   `delayed`, `delivered`, `relayed` and `expanded` are recorded as `auto` and change nothing. A
   report without that part (an old plain-text bounce) bounces unless its subject says "delay".
+  **Unknown recipient (lead addendum):** a failure report that names no failed recipient
+  invalidates no address and keeps the conversation open; it is recorded as a `bounce` row and the
+  task gets one comment `Bounce with unknown recipient (<date>): …` with no address in it (ledger
+  `inbound: bounce, recipient unknown`). An address is invalidated only when the failed recipient
+  is known and equals the pinned address. **A bounce matches only the returned original's own
+  top-level Message-ID** (`mail._message_ids`: the `message/rfc822` part's headers or its first
+  child's, never a quoted message deeper inside). Bounce comments name no address, and the task
+  is updated only while the conversation still owns it (`_owns`, checked right before the update).
   **Agent decision D8:** unmatched mail from a known journalist's address (contacts or any
   thread's recipient_email) goes to that journalist's newest thread with a task: kind `manual`, routed like a reply, the thread reopened and its
   `gmail_thread_id` set to the new Gmail thread so answers go there. A journalist without such a
@@ -445,11 +472,20 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   recipient and sender to `suppression_list` (`opt-out reply <date>`), close `opt_out`, task done;
   auto → recorded only; reply/manual → the suppression list is checked first (recipient and
   sender; suppressed → ledger `ignored: suppressed address`, nothing recorded or handed over),
-  then the message row is recorded **before** the handoff (CodeRabbit: a replay of a handed-over
-  reply finds the row and changes nothing, so a newer approval stays; a handoff that stops on Task
-  Buddy deletes the row again so the next run repeats it), then `approved` and `declined` off,
-  comment `Reply from the journalist (<date>)` + own text (4,000 characters), status todo, agent
-  assigned, thread reopened.
+  then **the handoff is crash-safe (D23):** one transaction inserts the message row with
+  `handoff_pending = 1`, sets the reply target (`gmail_thread_id`, the message's Gmail thread)
+  and reopens the thread; then the Task Buddy handoff: `approved` and `declined` off, comment
+  `Reply from the journalist (<date>)` + a line `Gmail message: <id>` + own text (4,000
+  characters), status todo, agent assigned; then the flag is cleared. A replay of a handed-over
+  reply finds the row and changes nothing, so a newer approval stays. A handoff that stops (Task
+  Buddy down, or a crash) never deletes the row: it stays pending, and step (0) of the next sync
+  (`resume_handoffs`) finishes it. When the task already has the comment with that Gmail line,
+  only the assignment is repeated, and only when nothing is newer since the comment (the agent is
+  not the assignee, no `approved`, no draft written after it: agent decision, modelled on V11);
+  labels are not touched again. A pending row of an erased or suppressed conversation is just
+  cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
+  that answers 404 while its message exists is an `ApiError` (the sync stops and retries), not
+  `NotFound`.
   **No mentions from outside text (review M21, `taskbuddy.no_mentions`):** Task Buddy notifies every
   `@name` in a comment (`parseMentions` in task-buddy `packages/domain/src/markdown.ts`: `@` not
   after an ASCII word character, `@` or `.`, then a letter or digit). The journalist's text and
