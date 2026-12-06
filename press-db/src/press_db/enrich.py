@@ -69,8 +69,9 @@ def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_n
             quotes.append({"organisation": org, "person_name": person, "person_title": title})
     # Competitor names are checked in the text itself; the model's list is not trusted alone.
     competitors = set(mentioned_competitors(topic, shown_text))
-    voltikka = bool(result.get("mentions_voltikka")) or any(
-        re.search(rf"\b{re.escape(fold(b))}", folded) for b in topic.own_brand)
+    # The alias match alone is kept apart (voltikka_alias_match): outreach trusts it, not the model flag.
+    alias = any(re.search(rf"\b{re.escape(fold(b))}", folded) for b in topic.own_brand)
+    voltikka = bool(result.get("mentions_voltikka")) or alias
 
     people: list[str] = []
     agencies: list[str] = []
@@ -84,7 +85,7 @@ def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_n
     return {
         "is_relevant": relevant, "angles": angles if relevant else [], "summary_fi": summary,
         "quoted_sources": quotes, "competitors_mentioned": sorted(competitors),
-        "mentions_voltikka": voltikka, "byline_people": people, "byline_agencies": agencies,
+        "mentions_voltikka": voltikka, "voltikka_alias_match": alias, "byline_people": people, "byline_agencies": agencies,
     }
 
 

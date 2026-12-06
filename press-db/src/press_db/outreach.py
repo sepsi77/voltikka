@@ -56,7 +56,8 @@ def batch_key(kind: str, today: date) -> str:
 def engagement(conn, journalist_id: int) -> str | None:
     """Why the journalist counts as engaged, or None. Engaged: an inbound reply (or a new message
     from them) on any of their threads, not an opt-out, auto-reply or bounce; or an article they
-    wrote that mentions or links Voltikka."""
+    wrote that names Voltikka in its text (the own_brand alias match, not the model flag alone:
+    agent decision D13) or links to voltikka.fi."""
     r = conn.execute(
         "SELECT m.at FROM outreach_messages m JOIN outreach_threads t ON t.id = m.thread_id "
         "WHERE t.journalist_id = ? AND m.direction = 'in' AND m.kind IN ('reply', 'manual') "
@@ -64,12 +65,12 @@ def engagement(conn, journalist_id: int) -> str | None:
     if r:
         return f"replied on {r['at'][:10]}"
     a = conn.execute(
-        "SELECT a.title, a.published_at, a.mentions_voltikka FROM article_authors aa "
+        "SELECT a.title, a.published_at, a.voltikka_alias_match FROM article_authors aa "
         "JOIN articles a ON a.id = aa.article_id WHERE aa.journalist_id = ? "
-        "AND (a.mentions_voltikka = 1 OR a.links_voltikka = 1) ORDER BY a.published_at DESC LIMIT 1",
+        "AND (a.voltikka_alias_match = 1 OR a.links_voltikka = 1) ORDER BY a.published_at DESC LIMIT 1",
         (journalist_id,)).fetchone()
     if a:
-        what = "mentions" if a["mentions_voltikka"] == 1 else "links to"
+        what = "mentions" if a["voltikka_alias_match"] == 1 else "links to"
         return f'wrote "{a["title"]}" ({(a["published_at"] or "")[:10]}), which {what} Voltikka'
     return None
 

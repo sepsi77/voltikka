@@ -241,6 +241,7 @@ uv run press-db outreach plan --reviews   # notice of last month's market review
 uv run press-db outreach plan --pitches   # this ISO week's pitches
 uv run press-db outreach sync             # read replies, opt-outs, bounces; follow-ups and closing
 uv run press-db outreach send             # mail the approved drafts from the outreach mailbox
+uv run press-db outreach tally            # monthly tally comment on the task "Outreach tally"
 ```
 
 - `--reviews` runs on Helsinki days 1–10 only, and only once
@@ -279,6 +280,17 @@ uv run press-db outreach send             # mail the approved drafts from the ou
   A conversation whose first draft was not approved within 14 days of opening closes as
   `expired` (an approved draft waiting on a send limit stays).
   Mail from unknown senders stays in Gmail unrecorded.
+- `tally` posts one comment per complete Helsinki month (from the month of the first conversation
+  through last month) on the standing task "Outreach tally" (label `outreach-tally`, assigned to
+  `OUTREACH_OWNER`, created once): first messages, follow-ups, replies, opt-outs, bounces, and
+  stories. A story is an article published that month by a journalist who got a first message in
+  the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
+  copies count once. A month is posted once; a month missed while Task Buddy was down is posted by
+  the next run.
+- "Engaged" and the tally trust only what the text shows: `articles.voltikka_alias_match` (the
+  `own_brand` alias in the text the model saw) or `articles.links_voltikka` (an `<a href>` to
+  voltikka.fi or a subdomain in the article's content root; NULL when only the page head was
+  read). The model's `mentions_voltikka` flag alone does not count.
 - Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
   `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and
   `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.

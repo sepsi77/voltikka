@@ -1203,3 +1203,63 @@ def test_a_new_accept_all_domain_stops_after_the_threshold_in_the_same_run(conn,
     contacts.verify_emails(conn, settings, ledger)
     assert len(asked) == 5   # the threshold, then the rest of the domain is skipped
     assert ledger.counts["emails_skipped_unverifiable_domain"] == 7
+
+
+# -- VOL-58 U8: links_voltikka and the alias match ------------------------------------------------
+def _linked(body, url="https://www.kaleva.fi/uutiset/1", head=""):
+    return extract(_page(head, body), url, AGENCIES).links_voltikka
+
+
+def test_links_voltikka_reads_hrefs_in_the_content_root():
+    text = "<p>" + "Sähkön hinta nousee taas. " * 10 + "</p>"
+    assert _linked(f'<article>{text}<a href="https://voltikka.fi/sahkosopimus">vertailu</a></article>')
+    assert _linked(f'<article>{text}<a href="https://www.voltikka.fi/x">x</a></article>')        # subdomain
+    assert _linked(f'<article>{text}<a href="HTTP://Voltikka.FI./x">x</a></article>')            # case, root dot
+    # Relative links resolve against the page URL: ours only on a voltikka.fi page.
+    assert _linked(f'<article>{text}<a href="/tilastot">x</a></article>', url="https://voltikka.fi/a/1")
+    assert not _linked(f'<article>{text}<a href="/tilastot">x</a></article>')
+    # Lookalike hosts, other schemes and plain text are not links to us.
+    for href in ("https://voltikka.fi.evil.com/x", "https://notvoltikka.fi/x", "https://evil.com/voltikka.fi",
+                 "https://evil.com/?u=https://voltikka.fi", "mailto:info@voltikka.fi", "ftp://voltikka.fi/x"):
+        assert not _linked(f'<article>{text}<a href="{href}">x</a></article>'), href
+    assert not _linked(f"<article>{text} voltikka.fi</article>")
+    # Outside the content root (page chrome, or outside <article>) does not count.
+    assert not _linked(f'<article>{text}</article><aside><a href="https://voltikka.fi">x</a></aside>')
+    assert not _linked(f'<nav><a href="https://voltikka.fi">x</a></nav><article>{text}</article>')
+    assert not _linked(f'<article>{text}</article><div><a href="https://voltikka.fi">x</a></div>')
+    assert _linked(f'<div><a href="https://voltikka.fi">x</a></div><p>{text}</p>')   # no <article>: body
+
+
+def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
+    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+            "competitors_mentioned": []}
+    said = clean(settings, {**base, "mentions_voltikka": True}, shown_text="Sähkön hinta nousee.",
+                 byline_text="", agency_names=AGENCIES)
+    assert said["mentions_voltikka"] and not said["voltikka_alias_match"]
+    named = clean(settings, {**base, "mentions_voltikka": False}, shown_text="Hinnat ovat Voltikka.fi:n mukaan nousussa.",
+                  byline_text="", agency_names=AGENCIES)
+    assert named["mentions_voltikka"] and named["voltikka_alias_match"]
+
+
+@pytest.mark.parametrize("scope, links, expected", [("body", True, 1), ("body", False, 0), ("head", True, None)])
+def test_apply_stores_links_voltikka_only_for_a_body_read(conn, scope, links, expected):
+    from press_db.extract import Extracted
+    from press_db.outlets import Outlets
+    from press_db.pipeline import Outcome, apply
+
+    class L:
+        def count(self, *a): pass
+
+    aid, _ = _article(conn, "https://yle.fi/a/74-78", "yle")
+    conn.execute("UPDATE articles SET status = 'new' WHERE id = ?", (aid,))
+    row = dict(conn.execute("SELECT * FROM articles WHERE id = ?", (aid,)).fetchone())
+    ext = Extracted(canonical="https://yle.fi/a/74-78", title="Pörssisähkö", links_voltikka=links)
+    enriched = {"is_relevant": False, "angles": [], "summary_fi": None, "quoted_sources": [],
+                "competitors_mentioned": [], "mentions_voltikka": True, "voltikka_alias_match": False,
+                "byline_people": [], "byline_agencies": []}
+    # head: an ai_restricted outlet or a page without body text; only the page head reached the model.
+    apply(conn, Outlets(conn), row, Outcome(aid, fetch_method="direct", ext=ext, title="Pörssisähkö",
+                                            llm_scope=scope, enriched=enriched), L(), {})
+    a = conn.execute("SELECT links_voltikka, voltikka_alias_match, mentions_voltikka FROM articles WHERE id = ?",
+                     (aid,)).fetchone()
+    assert tuple(a) == (expected, 0, 1)

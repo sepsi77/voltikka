@@ -1,0 +1,162 @@
+"""`outreach tally` (VOL-58 U8, DW7): monthly counts and stories, posted once per month."""
+
+from datetime import date
+
+from test_outreach_plan import _article, _journalist, _outlet, _sent_first
+
+from press_db import cli, outreach, outreach_tally
+from press_db.ledger import Ledger
+from press_db.taskbuddy import TaskBuddy
+
+TODAY = date(2026, 12, 3)
+
+
+def _tally(conn, settings, today=TODAY):
+    ledger = Ledger(conn, outreach_tally.JOB, None)
+    months = outreach_tally.tally(conn, settings, ledger, TaskBuddy(settings), today)
+    status = "failed" if ledger.all_failed() else "ok"
+    ledger.finish(status)
+    return months, status
+
+
+def _msg(conn, tid, direction, kind, at, state=None):
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, state, at) VALUES (?, ?, ?, ?, ?)",
+                 (tid, direction, kind, state or ("sent" if direction == "out" else "received"), at))
+
+
+def _tally_tasks(fake):
+    return [t for t in fake.tasks.values() if "outreach-tally" in t["labels"]]
+
+
+def _comments(fake):
+    return [c["body_md"] for t in _tally_tasks(fake) for c in t["comments"]]
+
+
+def _seed(conn):
+    """A November with every kind of event. Times are UTC; months are Helsinki months."""
+    a, b, c = _outlet(conn, "a"), _outlet(conn, "b"), _outlet(conn, "c")
+    j1 = _journalist(conn, "Yksi Toimittaja", a)
+    t1 = _sent_first(conn, j1, a, date(2026, 11, 2), "review:2026-10")
+    _msg(conn, t1, "out", "follow_up", "2026-11-10T09:00:00Z")
+    _msg(conn, t1, "in", "reply", "2026-11-12T09:00:00Z")
+    _msg(conn, t1, "in", "auto", "2026-11-12T10:00:00Z")                      # not a reply
+    _msg(conn, t1, "out", "answer", "2026-11-13T09:00:00Z")                   # not a first or follow-up
+    j2 = _journalist(conn, "Kaksi Toimittaja", b)
+    t2 = _sent_first(conn, j2, b, date(2026, 11, 5), "review:2026-10", state="uncertain")   # counts
+    _msg(conn, t2, "in", "bounce", "2026-11-06T09:00:00Z")
+    j3 = _journalist(conn, "Kolme Toimittaja", c)
+    _sent_first(conn, j3, c, date(2026, 11, 20), "pitch:2026-W47", kind="pitch", state="sending")  # not counted
+    j4 = _journalist(conn, "Neljä Toimittaja", a)
+    t4 = _sent_first(conn, j4, a, date(2026, 10, 15), "pitch:2026-W42", kind="pitch")          # October
+    _msg(conn, t4, "in", "opt_out", "2026-10-31T23:30:00Z")                   # 1 November in Helsinki
+    j5 = _journalist(conn, "Viisi Toimittaja", b)
+    t5 = _sent_first(conn, j5, b, date(2026, 10, 20), "pitch:2026-W43", kind="pitch")
+    conn.execute("UPDATE outreach_threads SET close_reason = 'opt_out', closed_at = '2026-11-25T10:00:00Z' "
+                 "WHERE id = ?", (t5,))                                        # agent label: no inbound row
+    j6 = _journalist(conn, "Kuusi Toimittaja", c)
+    _sent_first(conn, j6, c, date(2026, 7, 25), "pitch:2026-W30", kind="pitch")   # 99 days before 1 Nov
+
+    # Stories.
+    s1 = _article(conn, j1, a, date(2026, 11, 15), title="Voltikka: hinnat nousevat", mentions=1)
+    copy = _article(conn, j1, b, date(2026, 11, 16), title="Voltikka: hinnat nousevat!", mentions=None, links=1)
+    conn.execute("UPDATE articles SET syndication_of = ? WHERE id = ?", (s1, copy))
+    _article(conn, j1, a, date(2026, 11, 16), title="Mallin mielestä mainitsee", mentions=1, alias=0)  # model only
+    _article(conn, j4, a, date(2026, 11, 20), title="Linkki vertailuun", links=1)        # first 15 Oct: in window
+    _article(conn, j6, c, date(2026, 11, 1), title="Liian myöhään", mentions=1)          # first 99 days earlier
+    _article(conn, j2, b, date(2026, 11, 1), title="Ennen viestiä", mentions=1)          # before the first message
+    _article(conn, j3, c, date(2026, 11, 25), title="Vain varaus", links=1)               # sending only: no first
+    _article(conn, j1, a, date(2026, 12, 1), title="Joulukuussa", mentions=1)            # December: not yet due
+    return {"j1": j1, "s1": s1}
+
+
+def test_seeded_month_gives_correct_counts_and_is_posted_once(conn, outreach_settings, fake_taskbuddy):
+    _seed(conn)
+    months, status = _tally(conn, outreach_settings)
+    assert status == "ok" and months == ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
+    [task] = _tally_tasks(fake_taskbuddy)
+    assert task["title"] == "Outreach tally" and task["status"] == "todo"
+    assert task["assignee"]["handle"] == "seppo-puusa"
+    assert "Marker: outreach:tally" in task["body_md"].splitlines()
+    comments = _comments(fake_taskbuddy)
+    assert [c.splitlines()[0] for c in comments] == [f"Outreach tally {m}" for m in months]
+
+    november = comments[-1]
+    for line in ("- First messages: 2", "- Follow-ups: 1", "- Replies: 1", "- Opt-outs: 2", "- Bounces: 1",
+                 "- Stories that mention or link Voltikka: 2"):
+        assert line in november.splitlines(), line
+    # One line per story: the syndicated copy is the same story, listed at its first qualifying copy.
+    assert '- 2026-11-15 Outlet a: "Voltikka: hinnat nousevat" https://example.fi/' in november
+    assert "(mention)" in november and '"Linkki vertailuun"' in november and "(link)" in november
+    for absent in ("hinnat nousevat!", "Mallin mielestä", "Liian myöhään", "Ennen viestiä", "Vain varaus",
+                   "Joulukuussa"):
+        assert absent not in november
+    october = comments[-2]
+    assert "- First messages: 2" in october.splitlines() and "- Opt-outs: 0" in october.splitlines()
+    assert "- Stories that mention or link Voltikka: 0" in october.splitlines() and "- none" in october
+
+    # Rerun: every month has its runs row, so nothing is read or posted.
+    calls = len(fake_taskbuddy.calls)
+    assert _tally(conn, outreach_settings) == ([], "ok")
+    assert len(fake_taskbuddy.calls) == calls and len(_comments(fake_taskbuddy)) == 5
+    # Without the runs rows (a run that posted and then failed): the heading check stops a repost.
+    conn.execute("DELETE FROM runs WHERE job LIKE 'outreach_tally:%'")
+    assert _tally(conn, outreach_settings)[1] == "ok"
+    assert len(_comments(fake_taskbuddy)) == 5 and len(_tally_tasks(fake_taskbuddy)) == 1
+    assert conn.execute("SELECT COUNT(*) FROM runs WHERE job = 'outreach_tally:2026-11' AND status = 'ok'"
+                        ).fetchone()[0] == 1
+    # Next month: only December is due, and it uses the same task.
+    _tally(conn, outreach_settings, date(2027, 1, 1))
+    assert [c.splitlines()[0] for c in _comments(fake_taskbuddy)][-1] == "Outreach tally 2026-12"
+    assert "Joulukuussa" in _comments(fake_taskbuddy)[-1] and len(_tally_tasks(fake_taskbuddy)) == 1
+
+
+def test_no_conversation_means_nothing_to_post(conn, outreach_settings, fake_taskbuddy):
+    assert _tally(conn, outreach_settings) == ([], "ok")
+    assert fake_taskbuddy.calls == []
+
+
+def test_taskbuddy_down_posts_nothing_and_the_next_run_posts_the_missed_months(conn, outreach_settings,
+                                                                               fake_taskbuddy):
+    a = _outlet(conn, "a")
+    j = _journalist(conn, "Yksi Toimittaja", a)
+    _sent_first(conn, j, a, date(2026, 10, 6), "review:2026-09")
+    _sent_first(conn, j, a, date(2026, 11, 9), "pitch:2026-W46", kind="pitch")
+    # 1 November: October is due, but Task Buddy is down.
+    fake_taskbuddy.fail_next("tasks.list", TaskBuddy.attempts)
+    assert _tally(conn, outreach_settings, date(2026, 11, 1)) == ([], "failed")
+    assert fake_taskbuddy.tasks == {}
+    # The December run posts the missed October and November.
+    assert _tally(conn, outreach_settings) == (["2026-10", "2026-11"], "ok")
+    assert [c.splitlines()[0] for c in _comments(fake_taskbuddy)] == ["Outreach tally 2026-10",
+                                                                      "Outreach tally 2026-11"]
+
+
+def test_a_failure_after_some_months_fails_the_job_and_posts_only_the_rest_next_time(conn, outreach_settings,
+                                                                                    fake_taskbuddy):
+    a = _outlet(conn, "a")
+    _sent_first(conn, _journalist(conn, "Yksi Toimittaja", a), a, date(2026, 10, 6), "review:2026-09")
+    fake_taskbuddy.fail_after("tasks.comment", 1, status=403)
+    assert _tally(conn, outreach_settings) == (["2026-10"], "failed")
+    assert _tally(conn, outreach_settings) == (["2026-11"], "ok")
+    assert [c.splitlines()[0] for c in _comments(fake_taskbuddy)] == ["Outreach tally 2026-10",
+                                                                      "Outreach tally 2026-11"]
+
+
+def test_a_lost_create_answer_finds_the_task_instead_of_creating_a_second(conn, outreach_settings, fake_taskbuddy):
+    a = _outlet(conn, "a")
+    _sent_first(conn, _journalist(conn, "Yksi Toimittaja", a), a, date(2026, 11, 6), "review:2026-10")
+    fake_taskbuddy.lose_next_response("tasks.create")
+    assert _tally(conn, outreach_settings) == (["2026-11"], "ok")
+    assert len(_tally_tasks(fake_taskbuddy)) == 1 and len(_comments(fake_taskbuddy)) == 1
+
+
+def test_cli_tally_runs_the_job_and_skips_when_not_configured(conn, settings, outreach_settings, fake_taskbuddy,
+                                                             monkeypatch, capsys):
+    a = _outlet(conn, "a")
+    _sent_first(conn, _journalist(conn, "Yksi Toimittaja", a), a, date(2026, 11, 6), "review:2026-10")
+    monkeypatch.setattr(outreach, "helsinki_today", lambda: TODAY)
+    assert cli.main(["--settings", str(outreach_settings.path), "outreach", "tally"]) == 0
+    assert len(_comments(fake_taskbuddy)) == 1
+    monkeypatch.setenv("TASKBUDDY_TOKEN", "")
+    assert cli.main(["--settings", str(outreach_settings.path), "outreach", "tally"]) == 0
+    assert "outreach tally: skipped (not configured: TASKBUDDY_TOKEN)" in capsys.readouterr().out

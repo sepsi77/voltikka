@@ -43,13 +43,15 @@ def _journalist(conn, name, outlet, score=1.0, status="active", email="auto", co
 
 
 def _article(conn, jid, outlet, day, title="Sähkön hinta nousee", mentions=None, links=None, relevant=1,
-             summary="Tiivistelmä hinnoista.", angles=("spot_market",), scope="body"):
+             summary="Tiivistelmä hinnoista.", angles=("spot_market",), scope="body", alias="mentions"):
+    """alias: voltikka_alias_match; by default the same as mentions (the model flag held by the text)."""
+    alias = mentions if alias == "mentions" else alias
     aid = conn.execute(
         "INSERT INTO articles (topic, canonical_url, outlet_id, title, published_at, discovered_at, discovered_via, "
-        "status, is_relevant, angles, summary_fi, mentions_voltikka, links_voltikka, llm_scope) "
-        "VALUES ('electricity_prices', ?, ?, ?, ?, ?, 'rss', 'enriched', ?, ?, ?, ?, ?, ?)",
+        "status, is_relevant, angles, summary_fi, mentions_voltikka, voltikka_alias_match, links_voltikka, llm_scope) "
+        "VALUES ('electricity_prices', ?, ?, ?, ?, ?, 'rss', 'enriched', ?, ?, ?, ?, ?, ?, ?)",
         (f"https://example.fi/{jid}/{title.replace(' ', '-')}/{day}", outlet, title, _at(day), now(), relevant,
-         jdump(list(angles)), summary, mentions, links, scope)).lastrowid
+         jdump(list(angles)), summary, mentions, alias, links, scope)).lastrowid
     conn.execute("INSERT INTO article_authors (article_id, journalist_id) VALUES (?, ?)", (aid, jid))
     return aid
 
@@ -173,6 +175,9 @@ def test_every_block_rule_excludes_a_journalist_from_the_review_batch(conn, outr
     _article(conn, links, None, TODAY - d(days=90), links=1)
     for days in (100, 40):
         _sent_first(conn, links, None, TODAY - d(days=days), f"review:x{days}")
+    model_only = j("Model flag only")                  # mentions_voltikka from the model alone: not engaged (D13)
+    _article(conn, model_only, None, TODAY - d(days=90), mentions=1, alias=0)
+    _sent_first(conn, model_only, None, TODAY - d(days=40), "review:2026-10")
     cold60 = j("Cold 60 days")
     _sent_first(conn, cold60, None, TODAY - d(days=60), "review:2026-09")
     cold100 = j("Cold 100 days")                       # one silent first message, 90 days passed
@@ -208,6 +213,8 @@ def test_every_block_rule_excludes_a_journalist_from_the_review_batch(conn, outr
                                             kind, TODAY, thread_id)
     assert why(eng20).startswith("gap 30 days")
     assert why(cold60).startswith("gap 90 days")
+    assert why(model_only).startswith("gap 90 days") and outreach.engagement(conn, model_only) is None
+    assert "mentions Voltikka" in outreach.engagement(conn, eng40)
     assert why(silent) == "2 silent first messages (no review notices)"
     assert why(silent, "pitch") is None
     assert why(uncertain).startswith("gap 90 days")

@@ -51,3 +51,7 @@ CREATE INDEX outreach_messages_rfc ON outreach_messages(rfc_message_id);
 -- 1 = the article's content root links to voltikka.fi, 0 = it does not, NULL = unknown (head only
 -- or not yet read).
 ALTER TABLE articles ADD COLUMN links_voltikka INTEGER;
+-- 1 = an own_brand alias ("voltikka") is in the text the model saw, 0 = it is not, NULL = not
+-- enriched since this column came. mentions_voltikka is the model flag OR this match; outreach
+-- engagement and the tally trust only this column (agent decision D13, VOL-58).
+ALTER TABLE articles ADD COLUMN voltikka_alias_match INTEGER;

@@ -75,6 +75,10 @@ personal data that must not enter the site database, its local production snapsh
   `outreach_plan_reviews`, `outreach_plan_pitches`). `outreach_mail.py`: `outreach send`
   (`send`, `parse_draft`; job `outreach_send`). `outreach_sync.py`: `outreach sync` (`sync`,
   `own_text`, `opt_out_word`; job `outreach_sync`), reusing `outreach_mail._Run`'s helpers.
+  `outreach_tally.py`: `outreach tally` (`tally`, `due_months`, `month_tally`, `stories`; job
+  `outreach_tally`). Migration 007 also adds `articles.links_voltikka` and
+  `articles.voltikka_alias_match` (written by `pipeline.apply`; `extract.links_to`,
+  `enrich.clean`).
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
 ## Decisions and constraints (do not change casually)
@@ -133,8 +137,8 @@ personal data that must not enter the site database, its local production snapsh
   thread_id, which is not "another open conversation"). It returns a block reason or None and
   holds only block rules; defer rules (outlet week, daily cap) belong to the sender. A first
   message counts once its row is `sent` or `uncertain`. Engaged = an inbound `reply`/`manual` on
-  any thread (not `opt_out`, `auto`, `bounce`) or an authored article with `mentions_voltikka` or
-  `links_voltikka` = 1. A thread whose journalist row is gone (deleted or a pipeline orphan) is
+  any thread (not `opt_out`, `auto`, `bounce`) or an authored article with `voltikka_alias_match`
+  or `links_voltikka` = 1 (not `mentions_voltikka`: agent decision D13 below). A thread whose journalist row is gone (deleted or a pipeline orphan) is
   blocked.
 - **A batch is selected once** (agent decision D5, VOL-58): the first `outreach plan` run of a batch
   key inserts every selected thread in one transaction (recipient_email and outlet_id pinned);
@@ -239,3 +243,30 @@ personal data that must not enter the site database, its local production snapsh
   `recipient_email`, pinned at open, even when the journalist wrote from another address.
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the
   token budget and return no JSON.
+- **Voltikka in an article (agent decision D13, VOL-58 U8):** `mentions_voltikka` is the model
+  flag OR the `own_brand` alias match, so the alias match has its own column,
+  `articles.voltikka_alias_match` (1/0 per enrichment, NULL for rows enriched before migration
+  007). Outreach engagement and the tally count an article only when `voltikka_alias_match = 1 OR
+  links_voltikka = 1`: a model-only flag must not make a journalist "engaged". The alias is a
+  prefix match on the folded text, so a Finnish inflection that changes the stem ("Voltikan")
+  does not match unless `own_brand` lists that stem.
+- **`links_voltikka`** is set while the HTML is in memory (the HTML is never stored): 1 when an
+  http(s) `<a href>` inside the content root (`extract.content_root`, the same `<article>` /
+  `<main>` / `<body>` the body text comes from, page chrome removed), resolved against the page
+  URL, has the host `voltikka.fi` or a subdomain (the host is parsed: `voltikka.fi.evil.com` and a
+  URL in a query string are not ours); 0 when the content root was read and used and has none;
+  NULL for a head-only enrichment (`llm_scope` head: an `ai_restricted` outlet or no body text).
+- **`outreach tally` (VOL-58 U8, `outreach_tally.tally`):** one comment `Outreach tally <YYYY-MM>`
+  per complete Helsinki month, from the month of the first `outreach_threads` row through last
+  month, on the standing task found by marker `Marker: outreach:tally` or created once (title
+  "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,
+  never repeated). A posted month gets a `runs` row (job `outreach_tally:<YYYY-MM>`, status ok) so
+  later runs skip it without reading Task Buddy; before posting, the task's comments are checked
+  for the heading, so a run that posted and then failed never posts twice. Task Buddy down: the run
+  stops, the job fails (ledger kind `tally`, even after earlier months), and the next run posts
+  every missed month. Counts by `at` read as Helsinki dates: first messages and follow-ups
+  (`sent`/`uncertain`), replies (inbound `reply` + `manual`), opt-outs (inbound `opt_out` rows plus
+  threads closed `opt_out` without one: the agent's label or the D12 address check; a reopened
+  label-closed thread drops out), bounces (inbound `bounce`). Stories: articles by a journalist
+  with a counted first message in the 90 days up to publication, with the D13 condition; one per
+  `syndication_of` group, placed at its earliest qualifying copy so it counts in one month only.
