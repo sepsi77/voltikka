@@ -247,3 +247,38 @@ def test_erasure_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, 
     assert result["gmail_threads_trashed"] == 1
     assert "TRASH" in fake_gmail.messages[sent]["labelIds"]
     assert "TRASH" not in fake_gmail.messages[other]["labelIds"]
+
+
+def test_the_address_sweep_leaves_a_shared_desk_address_alone(conn, outreach_settings, fake_taskbuddy, fake_gmail):
+    """A desk address another journalist also has is not swept: its threads belong to other people.
+    The person's own address is swept."""
+    jid, outlet = _journalist(conn)
+    other, _ = _journalist(conn, "Ville Muu")
+    for person in (jid, other):
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (?, 'email', 'toimitus@example.fi', 'found_on_page', 'https://example.fi', ?)",
+                     (person, now()))
+    _thread(conn, jid, outlet, task=_task(fake_taskbuddy), gmail_thread=_gmail_thread(fake_gmail))
+    desk = fake_gmail.new_message("toimitus@example.fi", "Lehdistötiedote", "Ville Muun asia")
+    own = fake_gmail.new_message(f"j{jid}@example.fi", "Hei", "Myöhäinen viesti")
+
+    people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    assert "TRASH" not in fake_gmail.messages[desk]["labelIds"]
+    assert "TRASH" in fake_gmail.messages[own]["labelIds"]
+
+
+def test_a_person_without_conversations_is_fenced_from_new_ones_during_erasure(conn, outreach_settings,
+                                                                               fake_taskbuddy, fake_gmail):
+    """No conversation row to fence: the person's status leaves `active`, so `outreach plan` opens no
+    conversation while the erasure is under way (it stays so after a failed run)."""
+    from datetime import date
+
+    from press_db import outreach
+    jid, _ = _journalist(conn)
+    fake_gmail.new_message(f"j{jid}@example.fi", "Hei", "Viesti ilman keskustelua")
+    fake_gmail.fail_next("trash", 1, 403)
+    with pytest.raises(ApiError):
+        people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == "erasing"
+    assert outreach.first_message_block(conn, outreach_settings, jid, f"j{jid}@example.fi", "review",
+                                        date(2026, 12, 7)) is not None

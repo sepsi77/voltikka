@@ -248,7 +248,8 @@ run it again later. Then every conversation task loses `approved`, the tasks are
 Buddy and every Gmail thread of the conversations
 (also a thread the journalist started later) moved to the trash (Gmail empties the trash after 30
 days). Last, every Gmail thread from or to one of the person's addresses that is not in the trash
-yet goes there too, so a late reply or a mail never recorded is removed as well. A task whose create answer was lost is found by its marker, and a send whose answer was lost
+yet goes there too, so a late reply or a mail never recorded is removed as well (an address
+another journalist also has, such as a desk address, is left out). A task whose create answer was lost is found by its marker, and a send whose answer was lost
 by its Message-ID, so neither is left behind. Only then are the outreach rows anonymised: no person, address,
 task, Gmail or Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally,
 an open conversation closes `deleted`, and a send in doubt (`sending`) becomes `uncertain`. If

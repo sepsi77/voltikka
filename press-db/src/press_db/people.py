@@ -247,6 +247,9 @@ def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dic
     from .apis import NotFound
 
     threads, *_ = _outreach_items(conn, journalist_id, tb, gmail)
+    # A person with no conversation yet: a non-active status keeps `outreach plan` from opening one
+    # while the erasure runs (first_message_block and the selection read only active people).
+    conn.execute("UPDATE journalists SET status = 'erasing' WHERE id = ?", (journalist_id,))
     if threads:
         # V2, PLT-V-001: `outreach send` claims only an open, unfenced conversation (one INSERT …
         # WHERE EXISTS), so after this commit no new send starts; `outreach sync` leaves every
@@ -256,11 +259,19 @@ def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dic
                      "close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, "
                      "closed_at = COALESCE(closed_at, ?) WHERE journalist_id = ?", (stamp, stamp, journalist_id))
     # Every address the person's conversations and contacts used, read before the anonymisation.
+    # An address another journalist also has (a shared desk address) is not swept: its threads
+    # belong to other people too. Their own threads with this person are trashed above by id.
     addresses = list(dict.fromkeys(
         a.strip().lower() for (a,) in conn.execute(
             "SELECT recipient_email FROM outreach_threads WHERE journalist_id = ? "
             "UNION ALL SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'",
             (journalist_id, journalist_id)) if a and a.strip()))
+    shared = {a.strip().lower() for (a,) in conn.execute(
+        "SELECT value FROM contacts WHERE type = 'email' AND journalist_id IS NOT NULL AND journalist_id != ? "
+        "UNION SELECT email FROM email_check_owners WHERE journalist_id != ? "
+        "UNION SELECT recipient_email FROM outreach_threads WHERE journalist_id IS NOT NULL AND journalist_id != ?",
+        (journalist_id, journalist_id, journalist_id)) if a}
+    addresses = [a for a in addresses if a not in shared]
     # Read again: a claim taken just before the fence is seen now.
     threads, messages, tasks, lost, gmail_threads, in_doubt = _outreach_items(conn, journalist_id, tb, gmail)
     for m in messages:

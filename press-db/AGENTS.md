@@ -225,7 +225,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `Gmail.list_thread_ids("from:<addr> OR to:<addr>")` (every page; trash and spam left out) lists
   the threads still outside the trash, and each is trashed: a reply that came after the snapshot,
   a journalist-started thread or mail sync never recorded. The outreach sender's own address is
-  never searched. It runs whenever a Gmail client is given (outreach configured), also for a person
+  never searched, and neither is an address another journalist also has (a shared desk address:
+  other contacts, `email_check_owners`, other conversations), because its threads belong to other
+  people too. The person's status becomes `erasing` at the start, so a person without any
+  conversation row is fenced too (`outreach plan` reads only active people). It runs whenever a Gmail client is given (outreach configured), also for a person
   without conversations. `NotFound` counts as done, any other error raises with press.db unchanged
   but the fence, so a rerun finishes. A person who needs a lookup, a task or a
   thread and has no clients (outreach not configured; `cli.py` builds them only when configured)
