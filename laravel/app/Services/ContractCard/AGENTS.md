@@ -40,7 +40,7 @@ writing a Finnish sentence is how the drift happened.
 | `ContractCardPresenter.php` | Orchestrates the above into `DTO/ContractCardView`. |
 | `DTO/CardSellerCta.php` | Where "Siirry myyjän sivuille" goes, with a guaranteed destination. |
 
-## Current Hybrid-base projection copy (local, 2026-09-15)
+## Current Hybrid-base projection copy
 
 The shared estimate popover composes the supplier/reset forecast basis with both disclosures:
 future base prices are estimates, and the consumption effect is excluded. Supplier-adjusted

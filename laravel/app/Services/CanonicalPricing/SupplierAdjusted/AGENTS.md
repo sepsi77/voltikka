@@ -43,7 +43,7 @@ Default V4 interpretations have no typed open-ended price-guarantee horizon. The
 can use independently proved bounds only behind exact source/publication proof; the producer
 remains off-default. A claim without such proof cannot exempt a price from estimation.
 
-## Current base-effect Hybrid extension (local, 2026-09-15)
+## Current base-effect Hybrid extension
 
 Current OpenEnded General/Time/Season base prices can use the same unchanged-energy proof and
 estimator when canonical consumption effect is explicitly present on `base_contract`. Raw Hybrid
@@ -105,7 +105,7 @@ Current immutable interpretations now use the shared current extraction for redu
 
 The current orchestrator now passes the explicit comparison date into the episode resolver for single evaluation, metric batches, multi-consumption statistics, and the period wrapper's annual comparison. Its request-local anchor key uses full sorted rates, metering, VAT, mechanism, Helsinki comparison date, and current source/publication IDs. Fees and consumption do not change energy identity. `resetMemoization()` clears the anchors before a retry. Tests use real dated snapshot evidence to reject future leakage through all four entry points, and a recording resolver to check equal-average bucket changes, fee independence, and retry clearing. The current unchanged-energy path also uses `ForwardPremium/CurrentPremiumEvidenceLoader` when its own historical reference is missing and the current curve is complete. The shared selector supplies own-lineage, company, then company-balanced market evidence without a minimum donor count. Source-proved energy-promotion/future-span eligibility and reset integration are now active locally under Current policy; V5 producer defaults remain off. See `tasks/annualized-pricing-implementation/integration.md`.
 
-## Current source-backed normal episode evidence (local, proof-gated)
+## Current source-backed normal episode evidence (proof-gated)
 
 `SupplierAdjustedCandidate` has a trailing `normalTariffEvidence=false` option. It selects
 source extraction only; it does not change economic identity. Rates, metering, VAT and mechanism

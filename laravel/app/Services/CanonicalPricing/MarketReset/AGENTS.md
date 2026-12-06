@@ -38,7 +38,7 @@ Read `../AGENTS.md` first, then `tasks/market-reset-annualised-pricing/spec.md` 
 `decisions.md`. That decisions file records several **explicitly retracted** conclusions; do not
 re-derive them.
 
-## Current missing-reference premium fallback (local, 2026-09-15)
+## Current missing-reference premium fallback
 
 Current pricing keeps the original own reference first. It never substitutes today's vintage for
 an unavailable old-period reference. A complete, fresh current curve for the target's actual tail

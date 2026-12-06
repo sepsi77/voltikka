@@ -200,7 +200,7 @@ voltikka/
 │   ├── database/migrations/ # Database migrations
 │   └── data-investigation/  # API structure documentation
 ├── design/                  # Visual redesign: brand guide, design spec, art, Paper link; see design/AGENTS.md
-├── orchestration/           # Temporal workflows and Python worker (local, phase 1); see orchestration/AGENTS.md
+├── orchestration/           # Temporal workflows and Python worker; see orchestration/AGENTS.md
 ├── forecast/                # Own spot price forecast models (S model s_v1, Python package); see forecast/AGENTS.md
 ├── market-review/           # Monthly electricity market review: tools and one folder per edition; see market-review/AGENTS.md
 ├── media/                   # Dated media story pitches and press material built from Voltikka data
