@@ -55,6 +55,10 @@ contacts:
   email_verification:
     provider: bouncer
     recheck_days: 90
+    # A domain with this many checks, all unknown (accept-all or risky: hs.fi, iltasanomat.fi,
+    # sanoma.com, bonniernews.fi on 2026-12-06), is not checked again; one address per such domain
+    # is re-probed each recheck window.
+    skip_domain_after_unknown: 5
   fetch_author_pages: true
 
 freshness:

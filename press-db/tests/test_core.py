@@ -1178,3 +1178,54 @@ def test_mark_email_preview_handles_special_characters_in_the_path(tmp_path, set
     monkeypatch.setenv("PRESS_DB_DATABASE", str(odd))
     assert cli.main(["--settings", str(settings.path), "mark-email", "x@hs.fi", "--bounced"]) == 0
     assert not (tmp_path / "press").exists()
+
+
+def test_unverifiable_domains_are_skipped_but_probed_once_per_window(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.apis import Bouncer
+    from press_db.ledger import Ledger
+
+    _verifying(settings)
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    old = "2026-01-01T00:00:00Z"   # older than the recheck window
+    for n in range(5):   # hs.fi: five checks, all unknown → unverifiable
+        conn.execute("INSERT INTO email_checks (email, result, raw_status, provider, checked_at) "
+                     "VALUES (?, 'unknown', 'risky', 'bouncer', ?)", (f"a{n}@hs.fi", old))
+    for n in range(5):   # yle.fi: mostly unknown, but one decided (invalid) → still worth checking
+        conn.execute("INSERT INTO email_checks (email, result, raw_status, provider, checked_at) "
+                     "VALUES (?, ?, 'x', 'bouncer', ?)", (f"b{n}@yle.fi", "invalid" if n == 0 else "unknown", old))
+    for e in ("a1@hs.fi", "a2@hs.fi", "new@hs.fi", "b1@yle.fi", "b2@yle.fi"):
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (7, 'email', ?, 'pattern_generated', 'p', '2026-12-01')", (e,))
+    asked = []
+    monkeypatch.setattr(Bouncer, "verify", lambda self, email: asked.append(email) or
+                        {"status": "risky", "domain": {"acceptAll": "no"}})
+    ledger = Ledger(conn, "contacts", None)
+    contacts.verify_emails(conn, settings, ledger)
+    assert asked == ["a1@hs.fi", "b1@yle.fi", "b2@yle.fi"]   # one hs.fi probe, every yle.fi address
+    assert ledger.counts["emails_skipped_unverifiable_domain"] == 2
+
+    asked.clear()
+    contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))
+    assert asked == []   # the probe refreshed hs.fi inside the window: no more hs.fi checks
+
+
+def test_a_new_accept_all_domain_stops_after_the_threshold_in_the_same_run(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.apis import Bouncer
+    from press_db.ledger import Ledger
+
+    _verifying(settings)
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    for n in range(12):
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (7, 'email', ?, 'pattern_generated', 'p', '2026-12-01')", (f"x{n:02d}@new.fi",))
+    asked = []
+    monkeypatch.setattr(Bouncer, "verify", lambda self, email: asked.append(email) or
+                        {"status": "deliverable", "domain": {"acceptAll": "yes"}})
+    ledger = Ledger(conn, "contacts", None)
+    contacts.verify_emails(conn, settings, ledger)
+    assert len(asked) == 5   # the threshold, then the rest of the domain is skipped
+    assert ledger.counts["emails_skipped_unverifiable_domain"] == 7

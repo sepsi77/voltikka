@@ -181,7 +181,10 @@ def verify_emails(conn, settings, ledger) -> None:
         "SELECT DISTINCT c.value FROM contacts c LEFT JOIN email_checks e ON e.email = c.value "
         "WHERE c.type = 'email' AND c.value NOT IN (SELECT email FROM suppression_list) "
         "AND (e.checked_at IS NULL OR e.checked_at < ?) ORDER BY c.value", (_cutoff(settings),))]
+    gate = _DomainGate(conn, settings, ledger)
     for email in emails:
+        if not gate.allows(email):
+            continue
         try:
             data = bouncer.verify(email)
         except BudgetExceeded:
@@ -196,9 +199,51 @@ def verify_emails(conn, settings, ledger) -> None:
             continue
         ledger.outcome("email_check", True)
         result = bouncer_result(data)
+        gate.record(email, result)
         record_check(conn, email, result, data.get("status"), data.get("reason"), "bouncer")
         ledger.count(f"emails_{result}")
     ledger.flush()
+
+
+class _DomainGate:
+    """Skips checks at a domain where Bouncer never decides: at least skip_domain_after_unknown
+    checks, every one unknown (the server accepts every address, or answers "risky"). Another check
+    there only comes back unknown, so it is not worth a credit (user decision 2026-12-06). The tally
+    starts from stored checks and grows with this run's results, so a new accept-all domain stops
+    after its first few addresses. A domain that was unverifiable before this run still gets one
+    probe per recheck window; a decided result ends the skip."""
+
+    def __init__(self, conn, settings, ledger):
+        self.ledger = ledger
+        self.min_checks = int((settings.get("contacts.email_verification") or {}).get("skip_domain_after_unknown", 5))
+        cutoff = _cutoff(settings)
+        self.tally: dict[str, list[int]] = {}   # domain -> [checks, decided]
+        self.probe_due: set[str] = set()
+        for domain, n, decided, newest in conn.execute(
+                "SELECT substr(email, instr(email, '@') + 1), COUNT(*), SUM(result != 'unknown'), MAX(checked_at) "
+                "FROM email_checks WHERE provider = 'bouncer' GROUP BY 1"):
+            self.tally[domain] = [n, decided]
+            if self._unverifiable(domain) and newest < cutoff:
+                self.probe_due.add(domain)
+
+    def _unverifiable(self, domain: str) -> bool:
+        n, decided = self.tally.get(domain, [0, 0])
+        return n >= self.min_checks and decided == 0
+
+    def allows(self, email: str) -> bool:
+        domain = email.rsplit("@", 1)[-1]
+        if not self._unverifiable(domain):
+            return True
+        if domain in self.probe_due:
+            self.probe_due.discard(domain)   # one probe per window
+            return True
+        self.ledger.count("emails_skipped_unverifiable_domain")
+        return False
+
+    def record(self, email: str, result: str) -> None:
+        tally = self.tally.setdefault(email.rsplit("@", 1)[-1], [0, 0])
+        tally[0] += 1
+        tally[1] += result != "unknown"
 
 
 def bouncer_result(data: dict) -> str:
