@@ -47,22 +47,12 @@ An AsOf pair older than the latest same-basis unit date sets
 is canonical. The existing dated presentation states that it is not today's comparison. Unit
 collection can advance beyond a retained active-method annual endpoint. This check compares stored
 endpoints; it does not reclassify ordinary yesterday data by clock age.
-Public `annual_cost_as_of_v3` is active after approved activation on 2026-09-22. Separately approved
-catch-up is complete through September 22: 222,132 annual rows, 7,335 aggregates and 244 evidence dates
-(February 12 absent). The manually invoked standard current producer is verified, not scheduler execution.
-Full-column hashes preserve all retained v1/v2 annual financial/aggregate rows, earlier v3 rows and earlier
-snapshots. Today's snapshots and unit statistics were deliberately replaced; old current-day provenance
-snapshot IDs and company joins for excluded contracts are not guaranteed by financial preservation.
-No automatic rebuild is permitted. Canonical Oomi
-`/sahkosopimus/sahkoyhtiot/oomi-oy` returned HTTP 200 with September 22 dated copy; no browser interaction
-is proved. The initial
-`/oomi` 404 was a wrong probe URL. See
-`../../../../tasks/annual-statistics-history-continuity/production-rollout.md` for proof and limits.
-The earlier v2 activation was on 2026-09-12.
-Historical v2 was applied for 233 evidence dates from 2026-01-21 through 2026-09-11 (no evidence date
-on February 12). V1 remains retained at 2026-09-11 with its snapshot joins preserved; historical
-snapshots and price components are unchanged. See
-`../../../../tasks/annual-statistics-v2-rollout/apply-results.md` for proof. Inactive methods remain
+Public `annual_cost_as_of_v3` is active. Same-day snapshot replacement does not guarantee old
+current-day provenance snapshot IDs or company joins for excluded contracts. No automatic rebuild is
+permitted. See `../../../../tasks/annual-statistics-history-continuity/production-rollout.md` for the
+v3 rollout proof and limits. V1 remains retained at 2026-09-11 with its snapshot joins preserved;
+historical snapshots and price components are unchanged. See
+`../../../../tasks/annual-statistics-v2-rollout/apply-results.md` for the v2 apply proof. Inactive methods remain
 isolated from public reads. A separately approved switchback to v1 restores dated retained values,
 not new current v1 calculations. Same-day snapshot replacement can remove identities from company
 date/contract joins, even though v1 financial rows remain unchanged. Avoid overwriting the last

@@ -53,25 +53,16 @@ Statements below about the `ComparisonPolicy::Historical` path apply to retained
 not explicit annual v3. V3 uses shared Current semantics on dated evidence. Earlier dated release
 records remain evidence of those releases, not current v3 policy.
 
-## V3 reconstruction (production active 2026-09-22)
+## V3 reconstruction
 
-Production uses `annual_cost_as_of_v3`. The separately approved catch-up is complete: September 21's
-guarded historical apply wrote 748 annual rows and 30 aggregates at 10:43:48 UTC; its 11 missing-component
-pairs are the same exclusions as September 20, not a new bug. September 22 was today in Helsinki, so
-its historical guard was not bypassed. The user explicitly confirmed the standard current command
-`contracts:calculate-price-statistics --date=2026-09-22 --overwrite`. One 512M, nice-15 worker completed
-at 10:59:07 UTC with 756 annual rows, 30 aggregates, 261 snapshots and 57 daily statistics rows.
-The manually invoked standard producer is proved, not scheduler execution.
-
-V3 totals are 222,132 annual rows and 7,335 aggregates across 244 evidence dates through September 22;
-February 12 remains absent. The original 242-date history is unchanged. Full-column before/after hashes
-exactly preserve all retained v1/v2 annual financial and aggregate rows, earlier v3 rows/aggregates and
-earlier snapshots. Today's snapshots and unit statistics were deliberately replaced: retained v2
-financial rows do not preserve old current-day provenance snapshot IDs or guarantee company date/contract
-joins for excluded contracts. Public HTTP/HTML/CSV checks pass through September 22, not browser interaction.
-See `../../../../tasks/annual-statistics-history-continuity/production-rollout.md` for backup and proof.
-No automatic rebuild is added. The config fallback remains `annual_cost_legacy_v1`; the rebuild command
-and current factory default to v2. Production activation does not change those code defaults.
+Production uses `annual_cost_as_of_v3`. Today's Helsinki date is never applied through the guarded
+historical apply; the standard current command `contracts:calculate-price-statistics --date=<today>
+--overwrite` writes it. Replacing today's snapshots and unit statistics does not preserve old
+current-day provenance snapshot IDs in retained v2 financial rows or guarantee company date/contract
+joins for excluded contracts. See `../../../../tasks/annual-statistics-history-continuity/production-rollout.md`
+for the rollout's backup and preservation proof. No automatic rebuild is added. The config fallback
+remains `annual_cost_legacy_v1`; the rebuild command and current factory default to v2. Production
+activation does not change those code defaults.
 
 The first v3 unit adds method-aware `resolveDate/resolveForDates`; defaults and other callers
 remain strict v1. V3 verifies source ownership and covering observation IDs, keeps validation and
@@ -109,17 +100,15 @@ it passes from typed evidence to typed results and writer JSON only for v3 sourc
 NULL binding does not prove completion within the observation episode.
 V3 inherits all v2 audience, consumption-proof, energy and uniform-monthly fallback protections.
 The rebuild command permits explicit v3 preview/apply, warns about remaining release checks, and
-keeps its v2 default. Writes preserve stored v1/v2 rows. Public method is now v3; the current
+keeps its v2 default. Writes preserve stored v1/v2 rows. Public method is v3; the current
 producer selects v3 only when the configured active method explicitly equals v3. V3 dated left-censored anchors and date-local supplier/reset premiums now feed the shared
-Current candidate and calculation policy. Shared estimators are unchanged. Local full-history
-coverage and median review are complete. The approved production range and activation are complete;
-the catch-up and manually invoked standard current producer checks above are complete. Scheduler execution is not proved. No automatic rebuild is added.
+Current candidate and calculation policy. Shared estimators are unchanged. No automatic rebuild is added.
 
 Final local evidence: `tasks/annual-statistics-history-continuity/v3-repaired-preview.md` covers
 242 dates at 2,000/5,000/18,000 kWh. July's processing seam is repaired; all 11 remaining post-May
 transitions have documented dated reference or membership causes. Keep strict display boundaries.
 Six applies on a full 40-table disposable backup preserve protected evidence and all v1/v2 financial
-rows. The recorded full suite passes 2,878 tests / 21,930 assertions. Endpoint dominant-method
+rows. Endpoint dominant-method
 agreement and same-input fixtures do not prove full-store current/historical amount equality or
 forecast improvement. No full current-v3 database replay is claimed.
 
@@ -130,9 +119,9 @@ validation and older absent donors remain unsupported (dated replacement lineage
 one `nice -n 15` worker per date, sequentially. The 144.5 MiB measured allocated peak does not prove
 128 MiB worker safety or safety for an unbounded multi-date command.
 
-Release requires a merged PR and a separately approved image deploy, a current verified full
-production backup, production apply approval, and active-method switch approval. A code deploy does
-not authorize or automatically run a history rebuild. Code defaults remain unchanged; production
+A production history apply needs a current verified full production backup and production apply
+approval; an active-method switch needs its own approval. A code deploy does not authorize or
+automatically run a history rebuild. Code defaults remain unchanged; production
 explicitly selects v3.
 
 Local current-writer evidence is in `tasks/annual-statistics-history-continuity/v3-current-writer.md`
@@ -141,7 +130,7 @@ anchors and dated donors for supplier premium, reset premium, Hybrid and Fixed6.
 same-input calculation parity, not equality between unequal current and historical evidence stores.
 Partial parser fixtures mock full source validation; separate exact-source tests retain that proof.
 
-## V3 history parity with the current writer (2026-10-16, local, not deployed)
+## V3 history parity with the current writer
 
 Requirement: the historical v3 path must give the current writer's result on the same date, except
 for a documented date-safety reason. Before this unit, a preview of 2026-10-06 differed by up to
@@ -299,12 +288,9 @@ Dry run by default; each date rolls back.
   without copying or rewriting observed unit-price facts.
 - `AnnualCostMethodVersion` defines `annual_cost_legacy_v1`, `annual_cost_as_of_v1`, and
   `annual_cost_as_of_v2`, and `annual_cost_as_of_v3`; `isAsOf()` accepts all three AsOf versions. `AnnualCostCalculationBasis`
-  distinguishes observed relational input from a canonical outcome. Public v2 has been active since
-  the explicitly approved activation on 2026-09-12. Historical v2 was applied for 233 evidence dates
-  from 2026-01-21 through 2026-09-11 (no evidence date on February 12): 213,755 annual rows and
-  7,618 aggregates. V1 remains retained at 2026-09-11 with its snapshot joins preserved; historical
+  distinguishes observed relational input from a canonical outcome. V1 remains retained at 2026-09-11 with its snapshot joins preserved; historical
   snapshots and price components are unchanged. See
-  `../../../../tasks/annual-statistics-v2-rollout/apply-results.md` for proof.
+  `../../../../tasks/annual-statistics-v2-rollout/apply-results.md` for the v2 apply proof.
   Current canonical collection writes v2 unless the configured active method is explicitly v3.
   Legacy/v1 configuration still writes v2, never retired v1. Every public annual reader selects the active method.
   Retained v1 remains dated history for a separately approved rollback.

@@ -39,11 +39,9 @@ Azure, ENTSO-E, and EEX acquisition methods preserve their exception/return cont
 ## Shared calculated-cost cache boundary
 
 `CalculatedCostPayloadSchema::VERSION` is 20 since conflicting energy rates in one phase are
-excluded (2026-12-01, see `CanonicalPricing/AGENTS.md`). Version 19 was the completed local
-source-backed financial/public integration. This safely regenerates calculated-cost caches, not statistics/history. Defaults remain
-V4; final LOCAL PHP and UI gates pass. The manager accepts the synthetic video/template within
-explicit limits and default-V4 technical readiness. Final static/context/hash checks passed;
-user deployment approval remains required. V5 activation and producer accuracy remain separate. See
+excluded (2026-12-01, see `CanonicalPricing/AGENTS.md`). Version 19 added the source-backed
+financial/public integration. This safely regenerates calculated-cost caches, not statistics/history. Defaults remain
+V4. V5 activation and producer accuracy remain separate. See
 `CanonicalPricing/AGENTS.md` and `../../../../tasks/source-validated-energy-rules/release-plan.md`.
 
 ## Current service subtrees

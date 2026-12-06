@@ -5,8 +5,7 @@
 > below apply to v1/v2, not explicit annual v3. V3 uses this selector with exact-date evidence,
 > never current peers. Its latest exact-source reconstruction must pass full target-date validation;
 > later completion is explicit provenance, not later seller evidence. No later seller facts or
-> future curves are allowed. Local continuity checks pass within documented limits; no production
-> activation is approved. See `../../ContractStatistics/AGENTS.md`.
+> future curves are allowed. See `../../ContractStatistics/AGENTS.md`.
 
 Explicit annual AsOf v3 now calls this same pure selector through
 `ContractStatistics/AsOfPremiumEvidenceAdapter`, not `CurrentPremiumEvidenceLoader`. It uses only
@@ -83,8 +82,8 @@ Public output retains source category, bucket premiums, all counts, confidence, 
 reference trade dates, pricing/delivery dates and proxy facts. Only the eight existing selector
 flags can serialize; unknown caller flags stay private. Internal readonly source collections,
 observations, signatures, provenance and flags stay intact for selection, deduplication and audit.
-No price, hierarchy, weight or evidence rule changes. Candidate schema 19 is not deployed, so this
-bounded correction needs no additional cache version. See
+No price, hierarchy, weight or evidence rule changes. This correction shipped inside schema 19, so it
+needed no additional cache version. See
 `tasks/source-validated-energy-rules/premium-public-privacy.md` and `PremiumPublicPrivacyTest`.
 
 ## Evidence dates and transfer
@@ -158,7 +157,7 @@ That existing single-query read also returns `energy_rules_valid`: exact V5/v20/
 canonical-column equality, observation/publication ownership and dates, and fresh full source
 validation. Legacy `valid` and campaign `rates` keep their old meaning. Current readers consume
 this proof for parser opt-in and normal-tariff premium integration under Current policy.
-This is implemented locally, not deployed; V5 producer activation remains off-default. No new peer query or per-contract query is added. Fees, Spot margins,
+V5 producer activation remains off-default. No new peer query or per-contract query is added. Fees, Spot margins,
 Hybrid effect amounts, and incomplete promotions cannot become donor energy premiums. The broad
 query is not eligibility: only the calculator's proven current mechanism can donate. Missing raw
 Hybrid historical anchors stay missing, then use matching peers or the existing fallback. There

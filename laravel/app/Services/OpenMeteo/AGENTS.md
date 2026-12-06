@@ -216,7 +216,7 @@ A request with more than 10 variables or more than 2 weeks of data counts as sev
   the next. One-year pieces with a 30 s pause stay under the hourly limit (~36 requests per
   point, about 18 min per point).
 - Hourly window (`observed_hourly`, 2 variables, 21 days): about 1.5 calls per point, 13.5 for
-  the 9 points. It is part of the default run (local change 2026-11-01, not deployed), so the daily
+  the 9 points. It is part of the default run, so the daily
   run at 10:40 costs about 13.5 calls more.
 - Hourly backfill from 2023-01-01: about 1,400 days / 14 = 100 calls per point, about 900 for the
   9 points. Calendar-year pieces cost at most 26 calls each (36 requests, about 18 min with the
