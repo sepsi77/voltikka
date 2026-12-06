@@ -4,19 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import UTC, datetime, timedelta
 
 from .db import now
 from .text import name_key
 
 ERASED_TITLE = "Outreach: poistettu"
-
-# A `sending` claim younger than this may still be on its way to Gmail: erasure waits (V2).
-SEND_IN_FLIGHT = timedelta(minutes=15)
-
-
-class SendInProgress(RuntimeError):
-    """An outreach send of the person is in flight: the erasure stops and is run again later."""
 
 
 def name_hash(name: str) -> str:
@@ -129,41 +121,74 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         conn.execute("COMMIT")
 
 
-def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None, gmail=None,
-           at: datetime | None = None) -> dict:
+def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict:
     """GDPR erasure: remove the person, their contacts and author links; keep anonymised articles.
 
-    With suppress (the default) their email addresses go to the suppression list and a hash of
-    their name blocks re-creation from future bylines.
+    With suppress (the default) every address the person had (contacts, `email_check_owners`,
+    their conversations' recipients) goes to the suppression list and a hash of their name blocks
+    re-creation from future bylines.
 
-    Outreach (VOL-58): tb and gmail are the TaskBuddy and Gmail clients, None when outreach is not
-    configured. First every conversation of the person, open and closed, is fenced (`erasing_at`)
-    and every open one closes `deleted`, in one committed statement before any external call
-    (PLT-V-001): `outreach send` claims no fenced conversation, so no new send starts (V2), and
-    `outreach sync` never reopens, records into or routes mail to one, so a late reply cannot add a
-    Gmail thread the erasure does not know. A closed row keeps its close_reason (the tally reads
-    it). A `sending` claim younger than SEND_IN_FLIGHT may still reach Gmail: the erasure then raises
-    SendInProgress and changes nothing else (the fence stays; run it again later). Then every
-    conversation task loses `approved` and is deleted, including a task whose create answer was lost
-    (a thread without `tb_task_key` is looked up by its marker), and every Gmail thread of the
-    conversations goes to the trash: the threads on the thread and message rows, plus the thread of
-    an older send in doubt (`sending`/`uncertain`, looked up by its Message-ID). As the last Gmail
-    step, every Gmail thread from or to an address of the person's conversations and contacts that
-    is not in the trash yet goes there too (a late reply, a journalist-started thread or mail sync
-    never recorded). An item already gone counts as done. Any other failure raises with nothing
-    else changed but the fence, so a rerun finishes. Then the outreach rows are anonymised (kind,
-    dates and outcome stay for the tally). at (UTC) is for tests.
-    """
+    One SQLite transaction (BEGIN IMMEDIATE, so no send claim or mail record interleaves), no
+    outreach client needed (VOL-58 D21): it records the external clean-up in `erasure_leftovers`
+    (task keys, markers of taskless rows, Gmail thread ids, Message-IDs of `sending`/`uncertain`
+    sends, and the addresses for the Gmail sweep except one another journalist also has), then
+    anonymises the outreach rows (kind, batch, outlet, dates and outcome stay for the tally; an open
+    conversation closes `deleted`; a `sending` claim becomes `uncertain`). After the commit no new
+    send starts (the claim needs an open conversation with a journalist and an unsuppressed
+    recipient), `outreach plan` creates no task for a suppressed recipient and `outreach sync` hands
+    no reply over. `erasure_cleanup` does the Task Buddy and Gmail work."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        result = _erase(conn, journalist_id, reason, suppress)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return result
+
+
+def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
     row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
     if row is None:
         raise KeyError(f"journalist {journalist_id} not found")
     name = row["full_name"]
-    external = _outreach_external(conn, journalist_id, tb, gmail, at or datetime.now(UTC))
-    emails = [r[0] for r in conn.execute(
-        "SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'", (journalist_id,))]
+    threads = conn.execute("SELECT id, tb_task_key, gmail_thread_id, marker, recipient_email FROM outreach_threads "
+                           "WHERE journalist_id = ?", (journalist_id,)).fetchall()
+    thread_ids = [t["id"] for t in threads]
+    marks = ",".join("?" * len(thread_ids))
+    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state FROM outreach_messages "
+                            f"WHERE thread_id IN ({marks})", thread_ids).fetchall() if thread_ids else []
+    # Every address the person had. A rejected address has left contacts but keeps its owner row.
+    addresses = list(dict.fromkeys(
+        a.strip().lower() for (a,) in conn.execute(
+            "SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email' "
+            "UNION ALL SELECT email FROM email_check_owners WHERE journalist_id = ? "
+            "UNION ALL SELECT recipient_email FROM outreach_threads WHERE journalist_id = ?",
+            (journalist_id, journalist_id, journalist_id)) if a and a.strip()))
+    # An address another journalist also has (a shared desk address) is suppressed but not swept:
+    # its Gmail threads belong to other people too. This person's own threads go by id.
+    shared = {a.strip().lower() for (a,) in conn.execute(
+        "SELECT value FROM contacts WHERE type = 'email' AND journalist_id IS NOT NULL AND journalist_id != ? "
+        "UNION SELECT email FROM email_check_owners WHERE journalist_id != ? "
+        "UNION SELECT recipient_email FROM outreach_threads WHERE journalist_id IS NOT NULL AND journalist_id != ?",
+        (journalist_id, journalist_id, journalist_id)) if a}
+    leftovers = list(dict.fromkeys(
+        [("task", t["tb_task_key"]) for t in threads if t["tb_task_key"]]
+        # The marker finds a task whose create answer was lost, or one a plan run created after
+        # this transaction read the row.
+        + [("marker", t["marker"]) for t in threads if t["marker"]]
+        + [("gmail_thread", g) for g in [t["gmail_thread_id"] for t in threads]
+           + [m["gmail_thread_id"] for m in messages] if g]
+        # A send whose answer was lost (or is still on its way) is found by its Message-ID.
+        + [("message_id", m["rfc_message_id"]) for m in messages
+           if m["state"] in ("sending", "uncertain") and m["rfc_message_id"]]
+        + [("address", a) for a in addresses if a not in shared]))
+    stamp = now()
+    conn.executemany("INSERT INTO erasure_leftovers (kind, value, created_at) VALUES (?, ?, ?) "
+                     "ON CONFLICT (kind, value) DO UPDATE SET created_at = excluded.created_at",
+                     [(kind, value, stamp) for kind, value in leftovers])
     article_ids = [r[0] for r in conn.execute(
         "SELECT article_id FROM article_authors WHERE journalist_id = ?", (journalist_id,))]
-    conn.execute("BEGIN")
     for article_id in article_ids:
         byline = conn.execute("SELECT byline_raw FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
         conn.execute("UPDATE articles SET byline_raw = ?, anonymised = 1 WHERE id = ?",
@@ -173,174 +198,132 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None
             conn.execute("UPDATE article_authors SET byline_raw = ? WHERE article_id = ? AND journalist_id = ?",
                          (_redact(raw, name), article_id, other_id))
     conn.execute("UPDATE quoted_sources SET person_name = NULL, person_title = NULL WHERE person_name = ?", (name,))
-    # Verification results hold the address too. Checks this person owned (a rejected address has
-    # already left contacts) are suppressed with the rest and removed once no other journalist
-    # owns them. A check without owners goes when it is one of this person's own addresses or the
-    # address their outlet's pattern makes from the name.
+    # Verification results hold the address too. Checks this person owned are removed once no other
+    # journalist owns them. A check without owners goes when it is one of this person's addresses or
+    # the address their outlet's pattern makes from the name.
     from .contacts import pattern_email
-    owned = [r[0] for r in conn.execute("SELECT email FROM email_check_owners WHERE journalist_id = ?",
-                                        (journalist_id,))]
-    emails = list(dict.fromkeys([e.lower() for e in emails] + owned))
     conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (journalist_id,))
     pattern = conn.execute("SELECT email_pattern FROM outlets WHERE id = ?", (row["primary_outlet_id"],)).fetchone()
-    candidates = set(emails) | ({pattern_email(pattern[0], name)} - {None} if pattern and pattern[0] else set())
+    candidates = set(addresses) | ({pattern_email(pattern[0], name)} - {None} if pattern and pattern[0] else set())
     conn.executemany("DELETE FROM email_checks WHERE email = ? AND NOT EXISTS "
                      "(SELECT 1 FROM email_check_owners o WHERE o.email = email_checks.email)",
                      [(e,) for e in candidates])
     conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
-    thread_ids = [r[0] for r in conn.execute("SELECT id FROM outreach_threads WHERE journalist_id = ?",
-                                             (journalist_id,))]
-    marks = ",".join("?" * len(thread_ids))
     if thread_ids:
-        # Anonymous outreach rows: no person, address, task or Gmail id; kind, batch, outlet,
-        # dates and outcome stay for the tally. A send in doubt stays counted as uncertain.
         conn.execute(f"UPDATE outreach_messages SET rfc_message_id = NULL, gmail_message_id = NULL, "
                      f"gmail_thread_id = NULL, angle = NULL, "
                      f"state = CASE state WHEN 'sending' THEN 'uncertain' ELSE state END "
                      f"WHERE thread_id IN ({marks})", thread_ids)
         conn.execute(f"UPDATE outreach_threads SET journalist_id = NULL, recipient_email = NULL, tb_task_key = NULL, "
                      f"gmail_thread_id = NULL, marker = NULL, "
-                     f"close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})",
-                     [now(), *thread_ids])
+                     f"close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, "
+                     f"closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})", [stamp, *thread_ids])
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))
     if suppress:
-        for email in emails:
-            conn.execute("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
-                         (email.lower(), f"deleted: {reason}", now()))
+        conn.executemany("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, ?, ?)",
+                         [(email, f"deleted: {reason}", stamp) for email in addresses])
         conn.execute("INSERT OR IGNORE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
-                     (name_hash(name), reason, now()))
-    conn.execute("COMMIT")
-    return {"articles_anonymised": len(article_ids), "emails_suppressed": len(emails) if suppress else 0,
-            "outreach_threads_anonymised": len(thread_ids), **external}
+                     (name_hash(name), reason, stamp))
+    return {"articles_anonymised": len(article_ids), "emails_suppressed": len(addresses) if suppress else 0,
+            "outreach_threads_anonymised": len(thread_ids), "cleanup_items": len(leftovers)}
 
 
-def _outreach_items(conn, journalist_id: int, tb, gmail):
-    """(threads, messages, tasks, lost markers, Gmail threads, Message-IDs in doubt) of the person's
-    conversations; raises when outreach is needed but not configured."""
-    threads = conn.execute("SELECT id, tb_task_key, gmail_thread_id, marker, closed_at FROM outreach_threads "
-                           "WHERE journalist_id = ?", (journalist_id,)).fetchall()
-    ids = [t["id"] for t in threads]
-    marks = ",".join("?" * len(ids))
-    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state, at FROM outreach_messages "
-                            f"WHERE thread_id IN ({marks})", ids).fetchall() if ids else []
-    tasks = list(dict.fromkeys(t["tb_task_key"] for t in threads if t["tb_task_key"]))
-    # A thread without a task may have one whose create answer was lost: its marker finds it.
-    lost = [t["marker"] for t in threads if not t["tb_task_key"] and t["marker"]]
-    gmail_threads = list(dict.fromkeys([t["gmail_thread_id"] for t in threads if t["gmail_thread_id"]]
-                                       + [m["gmail_thread_id"] for m in messages if m["gmail_thread_id"]]))
-    # A send whose answer was lost may be in Gmail: its Message-ID finds its thread.
-    in_doubt = [m["rfc_message_id"] for m in messages
-                if m["state"] in ("sending", "uncertain") and m["rfc_message_id"] and not m["gmail_thread_id"]]
-    if ((tasks or lost) and tb is None) or ((gmail_threads or in_doubt) and gmail is None):
-        raise RuntimeError(f"journalist {journalist_id} has outreach conversations in Task Buddy or Gmail, but "
-                           "outreach is not configured (OUTREACH_* and TASKBUDDY_* variables); nothing was changed. "
-                           "Run the delete where outreach is configured (the production worker).")
-    return threads, messages, tasks, lost, gmail_threads, in_doubt
+def erasure_cleanup(conn, tb, gmail) -> dict:
+    """Work off `erasure_leftovers` (VOL-58 D21), best effort; `delete-journalist` and
+    `erasure-cleanup` run it. tb and gmail are None when outreach is not configured: their rows are
+    then left. task: the title becomes ERASED_TITLE (Task Buddy keeps a deleted task's title in its
+    event log; COPY-V-001), then the task is deleted; the body is never cleared, so its marker still
+    finds a task whose delete failed. marker: the task it finds, the same way. gmail_thread: trash.
+    message_id: trash the thread of the message it finds. A row goes when its work is done
+    (NotFound counts as done). address: every Gmail thread from or to it outside the trash, spam
+    included (all pages), goes to the trash; the row goes only when a sweep finds nothing left, so
+    a run that trashed something keeps it and the next run confirms. Our own address and anything
+    that is not a plain address are never searched. Any other error keeps the row, and that
+    service's later rows wait for the next run. {done, left, tasks_deleted, threads_trashed, errors}."""
+    from .apis import ApiError, NotFound
+
+    result = {"done": 0, "left": 0, "tasks_deleted": 0, "threads_trashed": 0, "errors": []}
+    down: set[str] = set()
+    # Address sweeps first: the person's own threads are then trashed by the sweep, so the first run
+    # keeps the address and the rerun after the next outreach tick sweeps it again.
+    for row in conn.execute("SELECT * FROM erasure_leftovers ORDER BY kind != 'address', id").fetchall():
+        service = "taskbuddy" if row["kind"] in ("task", "marker") else "gmail"
+        if (tb if service == "taskbuddy" else gmail) is None or service in down:
+            result["left"] += 1
+            continue
+        try:
+            finished = _clean_one(row["kind"], row["value"], tb, gmail, result)
+        except NotFound:
+            finished = True
+        except ApiError as exc:
+            down.add(service)
+            result["left"] += 1
+            result["errors"].append(f"{row['kind']}: {exc}")
+            continue
+        if not finished:
+            result["left"] += 1
+            continue
+        conn.execute("DELETE FROM erasure_leftovers WHERE id = ?", (row["id"],))
+        result["done"] += 1
+    return result
 
 
-def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dict:
-    """Fence the person's conversations and close the open ones (committed), then cancel, delete
-    and trash their outreach items in Task Buddy and Gmail (before the database transaction).
-    Raises with nothing changed in press.db when outreach is needed but not configured; raises
-    SendInProgress, or a service error other than "not found", with only the fence done."""
+def _clean_one(kind: str, value: str, tb, gmail, result: dict) -> bool:
+    """One leftover's work; False when it must run again (an address sweep that trashed something)."""
     from .apis import NotFound
 
-    threads, *_ = _outreach_items(conn, journalist_id, tb, gmail)
-    # A person with no conversation yet: a non-active status keeps `outreach plan` from opening one
-    # while the erasure runs (first_message_block and the selection read only active people).
-    conn.execute("UPDATE journalists SET status = 'erasing' WHERE id = ?", (journalist_id,))
-    if threads:
-        # V2, PLT-V-001: `outreach send` claims only an open, unfenced conversation (one INSERT …
-        # WHERE EXISTS), so after this commit no new send starts; `outreach sync` leaves every
-        # fenced row alone, closed ones included. One statement: autocommit makes it one commit.
-        stamp = now()
-        conn.execute("UPDATE outreach_threads SET erasing_at = COALESCE(erasing_at, ?), "
-                     "close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, "
-                     "closed_at = COALESCE(closed_at, ?) WHERE journalist_id = ?", (stamp, stamp, journalist_id))
-    # Every address the person's conversations and contacts used, read before the anonymisation.
-    # An address another journalist also has (a shared desk address) is not swept: its threads
-    # belong to other people too. Their own threads with this person are trashed above by id.
-    addresses = list(dict.fromkeys(
-        a.strip().lower() for (a,) in conn.execute(
-            "SELECT recipient_email FROM outreach_threads WHERE journalist_id = ? "
-            "UNION ALL SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'",
-            (journalist_id, journalist_id)) if a and a.strip()))
-    shared = {a.strip().lower() for (a,) in conn.execute(
-        "SELECT value FROM contacts WHERE type = 'email' AND journalist_id IS NOT NULL AND journalist_id != ? "
-        "UNION SELECT email FROM email_check_owners WHERE journalist_id != ? "
-        "UNION SELECT recipient_email FROM outreach_threads WHERE journalist_id IS NOT NULL AND journalist_id != ?",
-        (journalist_id, journalist_id, journalist_id)) if a}
-    addresses = [a for a in addresses if a not in shared]
-    # Read again: a claim taken just before the fence is seen now.
-    threads, messages, tasks, lost, gmail_threads, in_doubt = _outreach_items(conn, journalist_id, tb, gmail)
-    for m in messages:
-        if m["state"] == "sending" and at - datetime.fromisoformat(m["at"]) < SEND_IN_FLIGHT:
-            raise SendInProgress(
-                f"journalist {journalist_id}: send in progress, run again in 15 minutes (an outreach send was "
-                f"claimed at {m['at']} and may still reach Gmail). Their conversations are closed, so no new "
-                "send starts; nothing else was changed.")
-    for marker in lost:
-        found = tb.find_by_marker(marker)
-        if found and found["task"]["key"] not in tasks:
-            tasks.append(found["task"]["key"])
-    deleted = trashed = 0
-    # `approved` off first, so a task a failed delete leaves behind holds no approval. (Sends are
-    # already fenced above: the claim needs an open, unfenced conversation.)
-    for key in tasks:
-        try:
-            tb.update_task(key, remove_labels=["approved"])
-        except NotFound:
-            pass
-    for key in tasks:
-        try:
-            # Task Buddy keeps a deleted task's title in its event log: blank the name first
-            # (copy review COPY-V-001). Its agent session records still hold copies; the privacy
-            # page says so, and deleting them needs a Task Buddy op that does not exist yet.
-            tb.update_task(key, title=ERASED_TITLE, body_md="")
-            tb.delete_task(key)
-            deleted += 1
-        except NotFound:
-            pass
-    for rfc in in_doubt:
-        found = gmail.find_by_rfc_message_id(rfc)
-        if found and found.thread_id not in gmail_threads:
-            gmail_threads.append(found.thread_id)
-    for thread_id in gmail_threads:
-        try:
-            gmail.trash_thread(thread_id)
-            trashed += 1
-        except NotFound:
-            pass
-    if gmail is not None:
-        trashed += _sweep_addresses(gmail, addresses)
-    return {"outreach_tasks_deleted": deleted, "gmail_threads_trashed": trashed}
+    if kind == "marker":
+        found = tb.find_by_marker(value)
+        if found:
+            erase_task(tb, found["task"]["key"])
+            result["tasks_deleted"] += 1
+    elif kind == "task":
+        erase_task(tb, value)
+        result["tasks_deleted"] += 1
+    elif kind == "gmail_thread":
+        gmail.trash_thread(value)
+        result["threads_trashed"] += 1
+    elif kind == "message_id":
+        found = gmail.find_by_rfc_message_id(value)
+        if found:
+            gmail.trash_thread(found.thread_id)
+            result["threads_trashed"] += 1
+    elif kind == "address":
+        if value == gmail.sender.strip().lower() or not _SEARCHABLE.fullmatch(value):
+            return True
+        threads = gmail.list_thread_ids(f"in:anywhere -in:trash (from:{value} OR to:{value})")
+        for thread_id in threads:
+            try:
+                gmail.trash_thread(thread_id)
+                result["threads_trashed"] += 1
+            except NotFound:
+                pass
+        return not threads
+    return True
+
+
+def erase_task(tb, key: str) -> None:
+    """Delete a conversation task: the title becomes ERASED_TITLE first (Task Buddy keeps a deleted
+    task's title in its event log), the body stays (its marker finds the task if the delete fails).
+    Task Buddy's agent session records still hold copies of the dossier and reply comments; the
+    privacy page says so, and deleting them needs a Task Buddy op that does not exist yet."""
+    tb.update_task(key, title=ERASED_TITLE)
+    tb.delete_task(key)
+
+
+def cleanup_summary(result: dict) -> str:
+    """One line for `delete-journalist` and `erasure-cleanup`."""
+    text = (f"erasure clean-up: {result['done']} done, {result['left']} left (tasks deleted "
+            f"{result['tasks_deleted']}, Gmail threads trashed {result['threads_trashed']})")
+    if result["errors"]:
+        text += "; failed: " + "; ".join(result["errors"])
+    if result["left"]:
+        text += ". Run `press-db erasure-cleanup` again (after the next outreach tick) until nothing is left."
+    return text
 
 
 _SEARCHABLE = re.compile(r"[^\s\"(){}]+@[^\s\"(){}]+")
-
-
-def _sweep_addresses(gmail, addresses: list[str]) -> int:
-    """The last Gmail step of an erasure (PLT-V-001): every Gmail thread from or to one of the
-    addresses that is not in the trash yet goes there (a reply that came after the snapshot above,
-    a journalist-started thread, mail sync never recorded). The list follows every page and leaves
-    out the trash, so a rerun finds only what is still left; a thread trashed above is listed again
-    when a message came into it later (Gmail does not trash that message). Our own address is
-    never searched."""
-    from .apis import NotFound
-
-    own = gmail.sender.strip().lower()
-    trashed = 0
-    for address in addresses:
-        if address == own or not _SEARCHABLE.fullmatch(address):
-            continue
-        for thread_id in gmail.list_thread_ids(f"from:{address} OR to:{address}"):
-            try:
-                gmail.trash_thread(thread_id)
-                trashed += 1
-            except NotFound:
-                pass
-    return trashed
 
 
 def _redact(byline: str | None, name: str) -> str | None:

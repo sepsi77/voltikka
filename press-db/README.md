@@ -85,7 +85,11 @@ uv run press-db --settings config/test/settings.yaml run-all
   ```bash
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli report'
   kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli delete-journalist 123 --reason "erasure request"'
+  kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli erasure-cleanup'
   ```
+
+  Run `erasure-cleanup` once more after the next `outreach-mail` tick, and again until it exits 0
+  (see "Delete a person").
 
   A write (delete, suppress, merge) is a production data change. A deletion does not reach
   existing backups: spatie keeps every archive for 7 days, then daily ones for 16 days, weekly
@@ -240,23 +244,25 @@ anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored byl
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
-Outreach conversations (VOL-58): first all the person's conversations are marked as being erased
-and the open ones close (`deleted`), so no new send can start, and mail that arrives meanwhile
-neither reopens a conversation nor is recorded. If a send was claimed less than 15 minutes ago it may still reach Gmail: the
-command stops with "send in progress, run again in 15 minutes", exits 1 and changes nothing else;
-run it again later. Then every conversation task loses `approved`, the tasks are deleted in Task
-Buddy and every Gmail thread of the conversations
-(also a thread the journalist started later) moved to the trash (Gmail empties the trash after 30
-days). Last, every Gmail thread from or to one of the person's addresses that is not in the trash
-yet goes there too, so a late reply or a mail never recorded is removed as well (an address
-another journalist also has, such as a desk address, is left out). A task whose create answer was lost is found by its marker, and a send whose answer was lost
-by its Message-ID, so neither is left behind. Only then are the outreach rows anonymised: no person, address,
-task, Gmail or Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally,
-an open conversation closes `deleted`, and a send in doubt (`sending`) becomes `uncertain`. If
-Task Buddy or Gmail fails, the command fails with press.db unchanged apart from that mark; run it
-again. A person who
-has a task or Gmail thread can be deleted only where outreach is configured (the production
-worker): elsewhere the command refuses and changes nothing.
+Outreach conversations (VOL-58 D21): in the same database transaction the person's addresses go to
+the suppression list and their conversations are anonymised (no person, address, task, Gmail or
+Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally; an open
+conversation closes `deleted`, a send in doubt becomes `uncertain`). From that commit on no new
+send, task or reply handoff starts for the person. The transaction also records what is left to
+do outside press.db (`erasure_leftovers`): the conversation tasks, their Gmail threads, sends in
+doubt, and the person's addresses. The command then does that work: each task is renamed
+`Outreach: poistettu` and deleted, each Gmail thread goes to the trash (Gmail empties it after 30
+days), and every thread from or to the person's addresses, spam included, goes there too (an
+address another journalist also has, such as a desk address, is left out). It prints what failed
+and exits 1 while anything is left. Then run
+
+```bash
+uv run press-db erasure-cleanup
+```
+
+once more after the next `outreach-mail` tick (it catches mail that arrived or was sent
+meanwhile), and again until it exits 0. Where outreach is not configured, the press.db part is
+done and the rest waits for `erasure-cleanup` on the production worker.
 
 ## Journalist outreach (VOL-58)
 
@@ -277,8 +283,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 - `--reviews` runs on Helsinki days 1–10 only, and only once
   `<site_url>/markkinakatsaus/<last month>` answers 200 itself (no redirect). It selects up to 25
   eligible journalists by `topic_score_90d`. Batch `review:YYYY-MM`.
-- `--pitches` selects up to 8 journalists with a relevant article in the last 7 days, newest
-  article first. Batch `pitch:YYYY-Www`.
+- `--pitches` selects up to 8 journalists with a relevant article published in the last 7 Helsinki
+  days (today included, nothing dated later), newest article first. Batch `pitch:YYYY-Www`.
 - A batch is selected once: later runs only finish its tasks (a declined task still counts).
   Every run first settles the earlier batches of its kind that a failed run left without tasks:
   a task that was created after all is linked, any other row closes `expired`. At
@@ -297,7 +303,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
   the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
   second follow-up (Seppo's own Gmail message after a first message counts as the follow-up), a
-  first message without the privacy link, or a first-message rule that now
+  first message or follow-up without the exact opt-out line (`outreach.opt_out_line`, with the
+  full privacy URL), or a first-message rule that now
   blocks (that also closes the conversation), or a follow-up or answer to an address that is
   suppressed or bounced (that closes it too). Deferred, with one comment, and sent by a later run:
   the daily cap (15 sends per Helsinki day, Seppo's own Gmail messages included) or the outlet's
@@ -345,7 +352,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   copies count once. A month is posted only after an ok sync and an ok article discovery that
   started after the month ended, and an ok article fetch without failed articles after that
   discovery (until then it waits, exit 0). On day 10 of the next month it is posted anyway, with
-  an `Incomplete: <reason>` line. A month is posted once; a month
+  an `Incomplete: <reason>` line. Every comment says its counts are what press-db found when it
+  was posted; later finds are not added. A month is posted once; a month
   missed while Task Buddy was down is posted by the next run.
 - "Engaged" and the tally trust only what the text shows: `articles.voltikka_alias_match` (the
   `own_brand` alias in the text the model saw) or `articles.links_voltikka` (an `<a href>` to

@@ -147,6 +147,7 @@ class FakeGmail(_Server):
         self.tokens: set[str] = set()
         self.token_requests = 0
         self.messages: dict[str, dict] = {}   # id -> {id, threadId, labelIds, raw, internalDate}
+        self.external: set[str] = set()       # messages whose text parts come as attachmentId (externalize)
         self._ids = itertools.count(0x18c2f0a1b2c30000)
         self._last_ms = 0
         super().__init__()
@@ -161,6 +162,8 @@ class FakeGmail(_Server):
             return "list", self._authed(self._list), ()
         if method == "GET" and (m := re.fullmatch(rf"{api}/messages/([^/]+)", path)):
             return "get", self._authed(self._get), m.groups()
+        if method == "GET" and (m := re.fullmatch(rf"{api}/messages/([^/]+)/attachments/([^/]+)", path)):
+            return "attachment", self._authed(self._attachment), m.groups()
         if method == "POST" and (m := re.fullmatch(rf"{api}/threads/([^/]+)/trash", path)):
             return "trash", self._authed(self._trash), m.groups()
         return None
@@ -333,7 +336,8 @@ class FakeGmail(_Server):
         return 200, {"id": m["id"], "threadId": m["threadId"], "labelIds": m["labelIds"]}
 
     def _list(self, query, **_):
-        terms = (query.get("q") or "").split()
+        # One level of parentheses around an OR group, as in "(from:a OR to:a)".
+        terms = [t.strip("()") for t in (query.get("q") or "").split()]
         anywhere = query.get("includeSpamTrash") == "true" or "in:anywhere" in terms
         # Like Gmail, OR binds tighter than the implied AND between terms: "a b OR c" is a AND (b OR c).
         groups: list[list[str]] = []
@@ -345,7 +349,8 @@ class FakeGmail(_Server):
             else:
                 groups.append([t])
         hits = [m for m in self._ordered()
-                if (anywhere or "TRASH" not in m["labelIds"]) and all(any(self._match(m, t) for t in g) for g in groups)]
+                if (anywhere or not {"TRASH", "SPAM"} & set(m["labelIds"]))   # Gmail hides both by default
+                and all(any(self._match(m, t) for t in g) for g in groups)]
         start = int(query.get("pageToken") or 0)
         size = min(int(query.get("maxResults") or 100), self.page_size)
         page = hits[start:start + size]
@@ -376,16 +381,30 @@ class FakeGmail(_Server):
             return any(value.lower() in a.lower() for _, a in getaddresses(msg.get_all("To", []) + msg.get_all("Cc", [])))
         raise _Error(400, self.error_body(400, f"fake Gmail does not support the search term {term!r}"))
 
+    def externalize(self, message_id: str) -> None:
+        """Gmail gives a large text part only as `body.attachmentId`; this message's text parts come so."""
+        self.external.add(message_id)
+
     def _get(self, args, **_):
         m = self.messages.get(args[0])
         if not m:
             return 404, self.error_body(404, "Requested entity was not found.")
         msg = BytesParser(policy=policy.default).parsebytes(m["raw"])
+        payload = _payload(msg, "")
+        if m["id"] in self.external:
+            _externalize(payload)
         return 200, {
             "id": m["id"], "threadId": m["threadId"], "labelIds": list(m["labelIds"]),
             "snippet": "", "historyId": "1", "internalDate": str(m["internalDate"]),
-            "sizeEstimate": len(m["raw"]), "payload": _payload(msg, ""),
+            "sizeEstimate": len(m["raw"]), "payload": payload,
         }
+
+    def _attachment(self, args, **_):
+        m = self.messages.get(args[0])
+        found = m and _find_part(_payload(BytesParser(policy=policy.default).parsebytes(m["raw"]), ""), args[1])
+        if not found:
+            return 404, self.error_body(404, "Requested entity was not found.")
+        return 200, {"size": found["body"]["size"], "data": found["body"]["data"]}
 
     def _trash(self, args, **_):
         thread = [m for m in self.messages.values() if m["threadId"] == args[0]]
@@ -458,6 +477,20 @@ def _payload(part, part_id: str) -> dict:
         content = part.get_payload(decode=True) or b""
     node["body"] = {"size": len(content), "data": base64.urlsafe_b64encode(content).decode()}
     return node
+
+
+def _externalize(node: dict) -> None:
+    """Text parts lose `body.data` and get `body.attachmentId` (the part id), as Gmail does for large ones."""
+    for child in node.get("parts", []):
+        _externalize(child)
+    if node["mimeType"] in ("text/plain", "text/html") and "data" in node["body"]:
+        node["body"] = {"size": node["body"]["size"], "attachmentId": f"att-{node['partId'] or 'root'}"}
+
+
+def _find_part(node: dict, attachment_id: str) -> dict | None:
+    if f"att-{node['partId'] or 'root'}" == attachment_id and "data" in node["body"]:
+        return node
+    return next((f for c in node.get("parts", []) if (f := _find_part(c, attachment_id))), None)
 
 
 # =========================================================================================

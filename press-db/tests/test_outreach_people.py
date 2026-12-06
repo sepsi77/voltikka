@@ -52,36 +52,47 @@ def _gmail_thread(fake_gmail):
     return fake_gmail.messages[fake_gmail.new_message("j@example.fi", "Hei", "Viesti")]["threadId"]
 
 
-def test_delete_without_outreach_configuration_refuses_and_changes_nothing(conn):
+def _leftovers(conn):
+    return sorted((r["kind"], r["value"]) for r in conn.execute("SELECT kind, value FROM erasure_leftovers"))
+
+
+def _cleanup(conn, outreach_settings):
+    return people.erasure_cleanup(conn, TaskBuddy(outreach_settings), Gmail(outreach_settings))
+
+
+def _cli(settings, *args):
+    from press_db import cli
+    return cli.main(["--settings", str(settings.path), *args])
+
+
+def test_delete_without_outreach_configuration_erases_press_db_and_keeps_the_cleanup(conn, settings, capsys):
+    """D21: press.db is erased in one transaction with no outreach client; the Task Buddy and Gmail
+    work stays in erasure_leftovers and `delete-journalist` exits 1 while it is left."""
     jid, outlet = _journalist(conn)
-    _thread(conn, jid, outlet, task="VOL-1")
-    with pytest.raises(RuntimeError, match="outreach is not configured"):
-        people.delete(conn, jid, "pyyntö")
-    assert conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
-    assert conn.execute("SELECT journalist_id, tb_task_key FROM outreach_threads").fetchone()[:] == (jid, "VOL-1")
-    # A person with only local outreach rows (no task, no Gmail thread yet) is deleted without clients.
-    other, outlet2 = _journalist(conn, "Matti Mallikas")
-    _thread(conn, other, outlet2)
-    assert people.delete(conn, other, "pyyntö")["outreach_threads_anonymised"] == 1
+    _thread(conn, jid, outlet, task="VOL-1", gmail_thread="g-thread")
+    assert _cli(settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 1
+    out = capsys.readouterr().out
+    assert "outreach is not configured" in out and "Run `press-db erasure-cleanup` again" in out
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert conn.execute("SELECT journalist_id, tb_task_key, gmail_thread_id FROM outreach_threads").fetchone()[:] == \
+        (None, None, None)
+    assert conn.execute("SELECT 1 FROM suppression_list WHERE email = ?", (f"j{jid}@example.fi",)).fetchone()
+    # A `sent` first message needs no Message-ID lookup: its thread id is enough.
+    assert _leftovers(conn) == [("address", f"j{jid}@example.fi"), ("gmail_thread", "g-thread"), ("task", "VOL-1")]
+    assert _cli(settings, "erasure-cleanup") == 1 and len(_leftovers(conn)) == 3
 
 
-def test_delete_cancels_deletes_and_trashes_then_anonymises(conn, outreach_settings, fake_taskbuddy, fake_gmail):
+def test_delete_then_cleanup_deletes_tasks_and_trashes_threads(conn, outreach_settings, fake_taskbuddy, fake_gmail):
     jid, outlet = _journalist(conn)
     open_key, closed_key = _task(fake_taskbuddy), _task(fake_taskbuddy, approved=False)
     g1, g2 = _gmail_thread(fake_gmail), _gmail_thread(fake_gmail)
-    t_open = _thread(conn, jid, outlet, task=open_key, gmail_thread=g1, state="sending", at=_ago(60))
+    t_open = _thread(conn, jid, outlet, task=open_key, gmail_thread=g1, state="sending")
     t_closed = _thread(conn, jid, outlet, batch="pitch:2026-W40", task=closed_key, gmail_thread=g2, closed=True)
-    fake_taskbuddy.act("tasks.delete", {"task": closed_key}, "seppo-puusa")   # already gone: not an error
+    fake_taskbuddy.act("tasks.delete", {"task": closed_key}, "seppo-puusa")   # already gone: counts as done
 
-    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert result["outreach_threads_anonymised"] == 2 and result["outreach_tasks_deleted"] == 1
-    assert result["gmail_threads_trashed"] == 2
-    calls = [c for c in fake_taskbuddy.calls if c.startswith("tasks.")]
-    assert calls.index("tasks.update") < calls.index("tasks.delete")   # approved off before anything is deleted
-    assert not fake_taskbuddy.tasks
-    assert fake_taskbuddy.deleted_titles[1:] == [people.ERASED_TITLE]   # [0]: the task deleted by hand above
-    assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
-
+    result = people.delete(conn, jid, "pyyntö")
+    assert result["outreach_threads_anonymised"] == 2 and result["cleanup_items"] == 6
+    assert fake_taskbuddy.calls == [] and fake_gmail.count("trash") == 0   # nothing external in the transaction
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM outreach_threads")}
     for tid in (t_open, t_closed):
         r = rows[tid]
@@ -94,41 +105,46 @@ def test_delete_cancels_deletes_and_trashes_then_anonymises(conn, outreach_setti
     assert all((m["rfc_message_id"], m["gmail_message_id"], m["angle"]) == (None, None, None) for m in msgs.values())
     assert all((m["direction"], m["kind"], m["draft_slot"]) == ("out", "first", 1) for m in msgs.values())
 
+    done = _cleanup(conn, outreach_settings)
+    assert (done["left"], done["tasks_deleted"], done["threads_trashed"]) == (0, 1, 2)
+    calls = [c for c in fake_taskbuddy.calls if c.startswith("tasks.")]
+    assert calls.index("tasks.update") < calls.index("tasks.delete")   # the title goes before the task
+    assert not fake_taskbuddy.tasks
+    assert fake_taskbuddy.deleted_titles[1:] == [people.ERASED_TITLE]   # [0]: the task deleted by hand above
+    assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
+    assert _leftovers(conn) == []
 
-def test_a_service_failure_leaves_press_db_unchanged_and_a_rerun_finishes(conn, outreach_settings, fake_taskbuddy,
-                                                                         fake_gmail):
+
+def test_a_service_failure_keeps_its_leftovers_and_erasure_cleanup_finishes(conn, outreach_settings,
+                                                                            fake_taskbuddy, fake_gmail, capsys):
     jid, outlet = _journalist(conn)
     key, g1 = _task(fake_taskbuddy), _gmail_thread(fake_gmail)
     _thread(conn, jid, outlet, task=key, gmail_thread=g1)
     fake_gmail.fail_next("trash", 1, 403)
-    with pytest.raises(ApiError):
-        people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert conn.execute("SELECT journalist_id, tb_task_key FROM outreach_threads").fetchone()[:] == (jid, key)
-    # Only the fence (PLT-V-001) is written: it stays for the rerun, and the closed row keeps its reason.
-    fence = conn.execute("SELECT erasing_at, close_reason FROM outreach_threads").fetchone()
-    assert fence["erasing_at"] and fence["close_reason"] == "deleted"
-    assert conn.execute("SELECT 1 FROM contacts WHERE journalist_id = ?", (jid,)).fetchone()
-    assert key not in fake_taskbuddy.tasks          # the task was deleted before Gmail failed
+    fake_taskbuddy.fail_next("tasks.delete", 1, 403)
+    assert _cli(outreach_settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 1
+    out = capsys.readouterr().out
+    assert "task: Task Buddy tasks.delete: HTTP 403" in out and "gmail_thread: Gmail trash: HTTP 403" in out
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()   # press.db is done
+    assert _leftovers(conn) == [("gmail_thread", g1), ("task", key)]
+    # The title went, the body stayed: its marker would still find the task.
+    assert fake_taskbuddy.task(key)["title"] == people.ERASED_TITLE and fake_taskbuddy.task(key)["body_md"] == "x"
 
-    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert (result["outreach_tasks_deleted"], result["gmail_threads_trashed"]) == (0, 1)
-    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+    assert _cli(outreach_settings, "erasure-cleanup") == 0
+    assert key not in fake_taskbuddy.tasks and all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
+    assert _leftovers(conn) == []
 
 
-def test_a_fenced_person_gets_no_new_first_message(conn, settings):
-    """PLT-V-001: while an erasure runs (a conversation fenced), `outreach plan` and `outreach
-    send` refuse a first message to the person, so no conversation the erasure does not know of
-    starts."""
+def test_an_erased_person_gets_no_new_first_message(conn, settings):
     from press_db import outreach
 
     jid, outlet = _journalist(conn)
-    tid = _thread(conn, jid, outlet, closed=True)
+    _thread(conn, jid, outlet, closed=True)
     conn.execute("UPDATE outreach_messages SET at = '2025-01-01T00:00:00Z'")   # no gap rule in the way
     today = outreach.helsinki_today()
     assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch", today) is None
-    conn.execute("UPDATE outreach_threads SET erasing_at = ? WHERE id = ?", (now(), tid))
-    assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch", today) == \
-        "erasure in progress"
+    people.delete(conn, jid, "pyyntö")
+    assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch", today) is not None
 
 
 def test_merge_moves_conversations_and_keeps_both_rows_of_a_shared_batch(conn):
@@ -208,32 +224,40 @@ def test_an_orphan_with_new_stories_is_a_journalist_again(conn, settings):
     assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == "active"
 
 
-# -- erasure finds every Gmail thread, lost creates and sends in doubt (review M2) ---------------
-def test_erasure_deletes_a_task_whose_create_answer_was_lost(conn, outreach_settings, fake_taskbuddy, fake_gmail):
+# -- erasure clean-up finds every task and Gmail thread (review M2, VOL-58 D21) ---------------------
+@pytest.mark.parametrize("delete_fails", [False, True])
+def test_cleanup_deletes_a_task_whose_create_answer_was_lost(conn, outreach_settings, fake_taskbuddy, fake_gmail,
+                                                             delete_fails):
+    """The marker finds a task press.db never heard of. When its delete fails, the renamed task
+    keeps its body, so the rerun finds it by the marker again."""
     from press_db.taskbuddy import marker_line
 
     jid, outlet = _journalist(conn)
+    marker = f"outreach:pitch:2026-W49:{jid}"
     tid = conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, "
                        "opened_at, marker) VALUES (?, 'pitch:2026-W49', 'pitch', ?, ?, ?, ?)",
-                       (jid, f"j{jid}@example.fi", outlet, now(), f"outreach:pitch:2026-W49:{jid}")).lastrowid
+                       (jid, f"j{jid}@example.fi", outlet, now(), marker)).lastrowid
     lost = fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "x", "labels": ["outreach"],
-                                               "body_md": marker_line(f"outreach:pitch:2026-W49:{jid}")},
-                              "worker")["task"]["key"]
-    with pytest.raises(RuntimeError, match="outreach is not configured"):
-        people.delete(conn, jid, "pyyntö")                   # the lookup needs Task Buddy
-    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert result["outreach_tasks_deleted"] == 1 and lost not in fake_taskbuddy.tasks
+                                               "body_md": marker_line(marker)}, "worker")["task"]["key"]
+    people.delete(conn, jid, "pyyntö")
     assert conn.execute("SELECT marker, journalist_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[:] == \
         (None, None)
+    assert ("marker", marker) in _leftovers(conn)
+    if delete_fails:
+        fake_taskbuddy.fail_next("tasks.delete", 1, 403)
+        assert _cleanup(conn, outreach_settings)["left"] == 1
+        assert fake_taskbuddy.task(lost)["body_md"] == marker_line(marker)
+    result = _cleanup(conn, outreach_settings)
+    assert result["left"] == 0 and result["tasks_deleted"] == 1 and lost not in fake_taskbuddy.tasks
 
 
 @pytest.mark.parametrize("state", ["sending", "uncertain"])
-def test_erasure_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, outreach_settings, fake_taskbuddy,
+def test_cleanup_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, outreach_settings, fake_taskbuddy,
                                                                          fake_gmail, state):
     from email.message import EmailMessage
 
     jid, outlet = _journalist(conn)
-    tid = _thread(conn, jid, outlet, state=state, at=_ago(60))
+    tid = _thread(conn, jid, outlet, state=state)
     rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
     conn.execute("UPDATE outreach_messages SET gmail_message_id = NULL WHERE thread_id = ?", (tid,))
     msg = EmailMessage()                                     # Gmail took the send; press.db never heard back
@@ -241,17 +265,18 @@ def test_erasure_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, 
     msg.set_content("Viesti")
     sent = fake_gmail.deliver(msg, labels=("SENT",))
     other = _gmail_thread(fake_gmail)                        # someone else's mail stays
-    with pytest.raises(RuntimeError, match="outreach is not configured"):
-        people.delete(conn, jid, "pyyntö")                   # the lookup needs Gmail
-    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert result["gmail_threads_trashed"] == 1
+    people.delete(conn, jid, "pyyntö")
+    assert ("message_id", rfc) in _leftovers(conn)
+    # The Message-ID lookup alone finds it (the address sweep would too; take it out here).
+    conn.execute("DELETE FROM erasure_leftovers WHERE kind = 'address'")
+    assert _cleanup(conn, outreach_settings)["threads_trashed"] == 1
     assert "TRASH" in fake_gmail.messages[sent]["labelIds"]
     assert "TRASH" not in fake_gmail.messages[other]["labelIds"]
 
 
 def test_the_address_sweep_leaves_a_shared_desk_address_alone(conn, outreach_settings, fake_taskbuddy, fake_gmail):
-    """A desk address another journalist also has is not swept: its threads belong to other people.
-    The person's own address is swept."""
+    """A desk address another journalist also has is suppressed but not swept: its threads belong
+    to other people. The person's own address is swept."""
     jid, outlet = _journalist(conn)
     other, _ = _journalist(conn, "Ville Muu")
     for person in (jid, other):
@@ -262,23 +287,32 @@ def test_the_address_sweep_leaves_a_shared_desk_address_alone(conn, outreach_set
     desk = fake_gmail.new_message("toimitus@example.fi", "Lehdistötiedote", "Ville Muun asia")
     own = fake_gmail.new_message(f"j{jid}@example.fi", "Hei", "Myöhäinen viesti")
 
-    people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    people.delete(conn, jid, "pyyntö")
+    assert conn.execute("SELECT 1 FROM suppression_list WHERE email = 'toimitus@example.fi'").fetchone()
+    assert ("address", "toimitus@example.fi") not in _leftovers(conn)
+    _cleanup(conn, outreach_settings)
     assert "TRASH" not in fake_gmail.messages[desk]["labelIds"]
     assert "TRASH" in fake_gmail.messages[own]["labelIds"]
 
 
-def test_a_person_without_conversations_is_fenced_from_new_ones_during_erasure(conn, outreach_settings,
-                                                                               fake_taskbuddy, fake_gmail):
-    """No conversation row to fence: the person's status leaves `active`, so `outreach plan` opens no
-    conversation while the erasure is under way (it stays so after a failed run)."""
-    from datetime import date
-
-    from press_db import outreach
+def test_the_address_sweep_covers_rejected_addresses_spam_and_every_page(conn, outreach_settings, fake_taskbuddy,
+                                                                        fake_gmail):
+    """An address the person had only in email_check_owners (a rejected one) is swept too; the
+    sweep reaches spam and every result page; the address row goes only when a sweep finds nothing,
+    so the first run keeps it and the rerun drops it."""
     jid, _ = _journalist(conn)
-    fake_gmail.new_message(f"j{jid}@example.fi", "Hei", "Viesti ilman keskustelua")
-    fake_gmail.fail_next("trash", 1, 403)
-    with pytest.raises(ApiError):
-        people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
-    assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == "erasing"
-    assert outreach.first_message_block(conn, outreach_settings, jid, f"j{jid}@example.fi", "review",
-                                        date(2026, 12, 7)) is not None
+    rejected = f"vanha{jid}@example.fi"
+    conn.execute("INSERT INTO email_checks (email, result, provider, checked_at) VALUES (?, 'invalid', 'test', ?)",
+                 (rejected, now()))
+    conn.execute("INSERT INTO email_check_owners (email, journalist_id) VALUES (?, ?)", (rejected, jid))
+    spam = fake_gmail.deliver(fake_gmail._new(rejected, "outreach@voltikka.fi", "Hei", "Roskapostissa"),
+                              labels=("SPAM",))
+    inbox = [fake_gmail.new_message(f"j{jid}@example.fi", f"Viesti {i}", "x") for i in range(3)]
+    fake_gmail.page_size = 1
+
+    people.delete(conn, jid, "pyyntö")
+    assert ("address", rejected) in _leftovers(conn)
+    first = _cleanup(conn, outreach_settings)
+    assert first["threads_trashed"] == 4 and first["left"] == 2
+    assert all("TRASH" in fake_gmail.messages[m]["labelIds"] for m in [spam, *inbox])
+    assert _cleanup(conn, outreach_settings)["left"] == 0 and _leftovers(conn) == []

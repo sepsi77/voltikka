@@ -8,8 +8,9 @@ without a comment; a newer slot or a new revision of the slot sends nothing, tak
 and comments `Approval removed (draft-N): …`, so a changed draft needs a new approval. A send is
 never repeated blindly: an `outreach_messages` row in state `sending` is the claim on the draft slot
 (unique per thread and slot), inserted before Gmail is called and only while the conversation is
-open and not fenced by an erasure (`erasing_at`, set on every conversation of the person before any
-external call: V2, PLT-V-001); its Message-ID is generated first and stored in it. A send
+open, has a journalist and its recipient is not suppressed, all in the claim statement (an erasure
+anonymises the rows and suppresses the addresses in one transaction: VOL-58 D21); its Message-ID is
+generated first and stored in it, and its time is taken at the claim (Greptile #2). A send
 whose answer was lost stays `sending`, and the next run looks it up in Gmail by that Message-ID:
 found → `sent`, not found → `uncertain` (Seppo checks Gmail; it counts toward the limits). Late
 writes change only rows still `sending`. Recovery and the finishing step comment on the task, but
@@ -28,6 +29,7 @@ only after a sync that ended ok (review M10).
 
 from __future__ import annotations
 
+import re
 import secrets
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
@@ -58,10 +60,10 @@ def _ts(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def send(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None:
-    """One `outreach send` run. now (UTC) is for tests; the Helsinki date of it is "today"."""
-    now = now or datetime.now(UTC)
-    run = _Run(conn, settings, ledger, tb, gmail, now)
+def send(conn, settings, ledger, tb, gmail, now: datetime | None = None, clock=None) -> None:
+    """One `outreach send` run. now (UTC) is for tests; the Helsinki date of it is "today". clock
+    gives the time of each send claim (tests; default: the real time, or now when now is given)."""
+    run = _Run(conn, settings, ledger, tb, gmail, now or datetime.now(UTC), clock)
     try:
         run.recover()
         run.finish_claimed()
@@ -75,9 +77,11 @@ def send(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None
 class _Run:
     cmd = "send"   # the command name in stop messages; outreach_sync's run reuses these helpers
 
-    def __init__(self, conn, settings, ledger, tb, gmail, now: datetime):
+    def __init__(self, conn, settings, ledger, tb, gmail, now: datetime, clock=None):
         self.conn, self.settings, self.ledger, self.tb, self.gmail = conn, settings, ledger, tb, gmail
         self.now = now
+        # The time a claim is taken (Greptile #2): a run can work for minutes before its last send.
+        self.clock = clock or (lambda: now)
         self.today: date = now.astimezone(outreach.HELSINKI).date()
         self.owner = settings.secret("OUTREACH_OWNER")
 
@@ -148,7 +152,7 @@ class _Run:
 
     def _mark_sent(self, row_id: int, thread_id: int, gmail_id: str, gmail_thread: str) -> bool:
         """Record Gmail's answer on a claim that is still `sending`; False when the row is no longer
-        (an erasure anonymised it meanwhile: V2): nothing is written, so no Gmail id comes back."""
+        (an erasure anonymised it meanwhile, D21): nothing is written, so no Gmail id comes back."""
         if self.conn.execute("UPDATE outreach_messages SET state = 'sent', gmail_message_id = ?, gmail_thread_id = ? "
                              "WHERE id = ? AND state = 'sending'", (gmail_id, gmail_thread, row_id)).rowcount != 1:
             return False
@@ -244,10 +248,6 @@ class _Run:
         if not thread:
             self.ledger.count("approved without thread")
             return
-        if thread["erasing_at"]:
-            # PLT-V-001: the erasure deletes the task; nothing is sent or written to it.
-            self.ledger.count("skipped: erasure in progress")
-            return
         if thread["closed_at"]:
             return self._refuse(key, f"Not sent: the conversation is closed ({thread['close_reason']}).",
                                 "closed")
@@ -282,16 +282,17 @@ class _Run:
                 self._close(thread["id"], "blocked")
                 self._refuse(key, f"Not sent: {why}. The conversation is closed.", "blocked", done=True)
                 return
-            privacy = str(self.settings.get("outreach.privacy_url"))
-            if privacy not in body:
-                return self._refuse(key, f"Not sent: draft-{slot} has no opt-out line with {privacy}. "
-                                         "Add it and approve again.", "no privacy link")
         elif blocked := self._address_block(thread["recipient_email"]):
             # D12: a follow-up or an answer never goes to a suppressed or bounced address either.
             reason, why = blocked
             self._close(thread["id"], reason)
             self._refuse(key, f"Not sent: {why}. The conversation is closed.", f"address {reason}", done=True)
             return
+        if kind in ("first", "follow_up") and not has_opt_out_line(body, line := opt_out_line(self.settings)):
+            # Greptile #8, CodeRabbit: every message we start carries the exact opt-out line, with the
+            # full privacy URL. An answer to the journalist's own message is exempt.
+            return self._refuse(key, f"Not sent: draft-{slot} has no opt-out line. Add this line exactly and "
+                                     f"approve again:\n\n{line}", "no opt-out line")
         if why := self._defer_reason(thread, kind):
             return self._defer(key, slot, why)
         if kind != "first":
@@ -330,14 +331,11 @@ class _Run:
         self.ledger.count("deferred")
 
     def _approval_changed(self, key: str, slot: int, revision) -> str | None:
-        """Why the approval no longer holds, read live right before the claim, or None: `approved`
-        is gone, the task is no longer assigned to the owner, a newer draft slot exists, or the
-        slot's document has another revision than the one read for this send (V1)."""
-        task = self._tb(self.tb.get_task, key)["task"]
-        if "approved" not in (task.get("labels") or []):
-            return "approval removed"
-        if not _is_owner(task.get("assignee"), self.owner):
-            return "reassigned"
+        """Why the approval no longer holds, read live right before the claim, or None: a newer draft
+        slot exists, the slot's document has another revision than the one read for this send (V1),
+        `approved` is gone, or the task is no longer assigned to the owner. The label and assignee
+        are read last, after the draft reads (CodeRabbit: a label removed while the drafts were read
+        must stop the send), so only the claim insert follows them."""
         slots = self._tb(self.tb.draft_slots, key)
         if not slots or slots[-1] != slot:
             return "newer draft"
@@ -347,6 +345,11 @@ class _Run:
             return "draft edited"
         if now.get("revision") != revision:
             return "draft edited"
+        task = self._tb(self.tb.get_task, key)["task"]
+        if "approved" not in (task.get("labels") or []):
+            return "approval removed"
+        if not _is_owner(task.get("assignee"), self.owner):
+            return "reassigned"
         return None
 
     def _kind(self, thread_id: int) -> str | None:
@@ -393,27 +396,29 @@ class _Run:
     def _send(self, thread, key: str, slot: int, kind: str, subject: str, angle: str | None, body: str) -> None:
         domain = self.gmail.sender.rpartition("@")[2]
         rfc = f"<outreach.{thread['id']}.{slot}.{secrets.token_hex(8)}@{domain}>"
-        at = _ts(self.now)
         # Message-IDs of the Gmail thread the message goes to only: a conversation can span two
         # Gmail threads (D8), and a header naming the other thread's mail would mix them.
         refs = [r[0] for r in self.conn.execute(
             "SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
             "AND rfc_message_id IS NOT NULL AND state != 'sending' AND kind NOT IN ('auto', 'bounce') ORDER BY at, id",
             (thread["id"], thread["gmail_thread_id"]))]
+        recipient = (thread["recipient_email"] or "").strip().lower()
+        at = _ts(self.clock())
         try:
-            # V2, PLT-V-001: the claim is taken only while the conversation is open and not fenced,
-            # in one statement, so an erasure that fenced it first (people.delete) is never raced
-            # by a new send.
+            # D21: the claim is taken only while the conversation is open with a journalist and the
+            # recipient is not suppressed, in one statement, so after an erasure's commit (rows
+            # anonymised, addresses suppressed) or an opt-out no new send starts.
             cur = self.conn.execute(
                 "INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, rfc_message_id, "
                 "state, at) SELECT ?, 'out', ?, ?, ?, ?, 'sending', ? WHERE EXISTS (SELECT 1 FROM outreach_threads "
-                "WHERE id = ? AND closed_at IS NULL AND journalist_id IS NOT NULL AND erasing_at IS NULL)",
-                (thread["id"], kind, slot, angle, rfc, at, thread["id"]))
+                "WHERE id = ? AND closed_at IS NULL AND journalist_id IS NOT NULL) "
+                "AND NOT EXISTS (SELECT 1 FROM suppression_list WHERE email = ?)",
+                (thread["id"], kind, slot, angle, rfc, at, thread["id"], recipient))
         except sqlite3.IntegrityError:
             self.ledger.count("already claimed")   # a send happened or is in doubt: never again
             return
         if cur.rowcount != 1:
-            self.ledger.count("skipped: closed before the claim")
+            self.ledger.count("skipped: closed or suppressed before the claim")
             return
         row_id = cur.lastrowid
         raw = compose(self.gmail.sender, self.gmail.sender_name, thread["recipient_email"], subject, body, rfc,
@@ -437,8 +442,19 @@ class _Run:
             return self._refuse(key, f"Not sent: Gmail refused draft-{slot} ({exc}).", "gmail refused")
         self.ledger.outcome("gmail", True)
         if not self._mark_sent(row_id, thread["id"], result["id"], result["threadId"]):
-            # An erasure anonymised the claim while Gmail took the message: no ids back, no trail.
+            if self.conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND journalist_id IS NOT NULL",
+                                 (thread["id"],)).fetchone():
+                # Not erased: the row left `sending` some other way (another run's recovery set it
+                # `uncertain`); that run's trail asks Seppo to check Gmail. Nothing is trashed.
+                self.ledger.count("sent; claim changed meanwhile")
+                return
+            # An erasure anonymised the claim while Gmail took the message: no ids back, no trail,
+            # and the Gmail thread just written to goes to the trash (D21).
             self.ledger.count("sent after erasure")
+            try:
+                self.gmail.trash_thread(result["threadId"])
+            except ApiError as exc:
+                self.ledger.error(f"sent after erasure; trash failed ({exc}): run `press-db erasure-cleanup`")
             return
         self.ledger.count(f"sent: {kind}")
         self._finish(key, kind, slot, "sent", at)
@@ -518,6 +534,23 @@ def _refused(exc: ApiError) -> bool:
     are about the account or the rate, and not a token error)."""
     return str(exc).startswith("Gmail send") and exc.status is not None and 400 <= exc.status < 500 \
         and exc.status not in (401, 403, 429)
+
+
+def opt_out_line(settings) -> str:
+    """The footer line every first message and follow-up ends with (`outreach.opt_out_line`, with
+    `{privacy_url}` filled in)."""
+    return str(settings.get("outreach.opt_out_line")).replace("{privacy_url}", str(settings.get("outreach.privacy_url")))
+
+
+def _plain(line: str) -> str:
+    return " ".join(re.sub("[\u201c\u201d\u201e]", '"', line).split())
+
+
+def has_opt_out_line(body: str, line: str) -> bool:
+    """A line of body is the opt-out line: the same text, typographic or straight double quotes and
+    runs of white space alike. The URL must be the whole URL (a longer fragment is another line)."""
+    want = _plain(line)
+    return any(_plain(b) == want for b in body.splitlines())
 
 
 def parse_draft(text: str) -> tuple[str, str | None, str] | str:

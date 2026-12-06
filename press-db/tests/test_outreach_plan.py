@@ -337,6 +337,7 @@ def test_an_unconfirmed_create_waits_for_the_next_run(conn, outreach_settings, f
     fake_taskbuddy.fail_next("tasks.create", 1, 503)          # 5xx on a create: Uncertain, nothing was made
     _, ledger = _plan(conn, outreach_settings)
     assert ledger.counts["tasks_uncertain"] == 1 and _threads(conn)[0]["tb_task_key"] is None
+    assert ledger.all_failed() == ["taskbuddy"]                 # CodeRabbit: a run that opened no task fails
     _plan(conn, outreach_settings)
     assert len(fake_taskbuddy.tasks) == 1 and _threads(conn)[0]["tb_task_key"]
 
@@ -583,3 +584,79 @@ def test_reconciliation_leaves_the_other_kind_and_the_current_batch_alone(conn, 
     _, ledger = _plan(conn, outreach_settings, kind="pitch", today=TODAY + timedelta(days=1))
     assert "reconciled: expired" not in ledger.counts                     # its own batch resumes instead
     assert _threads(conn, "pitch:2026-W49")[0]["tb_task_key"]
+
+
+# -- erasure and suppression right before each external step (VOL-58 D21) -----------------------
+def test_an_erasure_between_selection_and_reservation_reserves_nothing(conn, outreach_settings, fake_taskbuddy,
+                                                                      monkeypatch):
+    from press_db import people
+
+    erased = _journalist(conn, "Erased Meanwhile", _outlet(conn, "e1"), 9)
+    kept = _journalist(conn, "Kept", _outlet(conn, "e2"), 8)
+    select = outreach._select
+
+    def select_then_erase(*args, **kwargs):
+        chosen = select(*args, **kwargs)
+        people.delete(conn, erased, "pyyntö")             # commits before the reservation
+        return chosen
+
+    monkeypatch.setattr(outreach, "_select", select_then_erase)
+    _, ledger = _plan(conn, outreach_settings)
+    assert [t["journalist_id"] for t in _threads(conn)] == [kept] and ledger.counts["selected"] == 1
+    assert not conn.execute("SELECT 1 FROM outreach_threads WHERE recipient_email = ?",
+                            (f"j{erased}@example.fi",)).fetchone()
+    assert len(fake_taskbuddy.tasks) == 1
+
+
+def test_an_address_suppressed_before_the_create_gets_no_task(conn, outreach_settings, fake_taskbuddy, monkeypatch):
+    jid = _journalist(conn, "Opted Out", _outlet(conn, "s1"))
+    find = TaskBuddy.find_by_marker
+
+    def find_then_suppress(self, marker):
+        conn.execute("INSERT OR IGNORE INTO suppression_list (email, reason, added_at) VALUES (?, 'opt-out', ?)",
+                     (f"j{jid}@example.fi", now()))
+        return find(self, marker)
+
+    monkeypatch.setattr(TaskBuddy, "find_by_marker", find_then_suppress)
+    _, ledger = _plan(conn, outreach_settings)
+    assert ledger.counts["tasks_blocked"] == 1 and fake_taskbuddy.count("tasks.create") == 0
+    assert _threads(conn)[0]["close_reason"] == "blocked"
+
+
+def test_a_task_created_while_its_row_is_erased_is_deleted_again(conn, outreach_settings, fake_taskbuddy,
+                                                                 monkeypatch):
+    """D21: the erasure commits while tasks.create runs. The key finds no row to store on
+    (rowcount 0), so the plan deletes the task it made; the erasure's marker leftover is then done
+    without a task to find."""
+    from press_db import people
+    from press_db.mail import Gmail
+
+    jid = _journalist(conn, "Erased During Create", _outlet(conn, "c1"))
+    create = TaskBuddy.create_task
+
+    def create_then_erase(self, *args, **kwargs):
+        made = create(self, *args, **kwargs)
+        people.delete(conn, jid, "pyyntö")
+        return made
+
+    monkeypatch.setattr(TaskBuddy, "create_task", create_then_erase)
+    _, ledger = _plan(conn, outreach_settings)
+    assert ledger.counts["task deleted: conversation erased"] == 1
+    assert fake_taskbuddy.tasks == {} and fake_taskbuddy.deleted_titles == [people.ERASED_TITLE]
+    assert _threads(conn)[0]["tb_task_key"] is None and _threads(conn)[0]["journalist_id"] is None
+    result = people.erasure_cleanup(conn, TaskBuddy(outreach_settings), Gmail(outreach_settings))
+    assert result["left"] == 0 and result["tasks_deleted"] == 0
+
+
+def test_the_pitch_window_is_the_utc_span_of_the_helsinki_days(conn, outreach_settings, fake_taskbuddy):
+    """CodeRabbit: published_at is stored in UTC. 00:30 Helsinki on the first day of the window is
+    22:30 UTC the day before: it counts. An article dated after the plan day does not."""
+    first = TODAY - timedelta(days=7)
+    early, late, future = (_journalist(conn, n, _outlet(conn, n)) for n in ("early", "late", "future"))
+    for jid, at in ((early, f"{first - timedelta(days=1)}T22:30:00Z"),          # 00:30 Helsinki on `first`
+                    (late, f"{TODAY}T21:30:00Z"),                               # 23:30 Helsinki today
+                    (future, f"{TODAY + timedelta(days=1)}T10:00:00Z")):
+        aid = _article(conn, jid, _outlet(conn, f"o{jid}"), TODAY)
+        conn.execute("UPDATE articles SET published_at = ? WHERE id = ?", (at, aid))
+    key, _ = _plan(conn, outreach_settings, kind="pitch")
+    assert sorted(t["journalist_id"] for t in _threads(conn, key)) == [early, late]

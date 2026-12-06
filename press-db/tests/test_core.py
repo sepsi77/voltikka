@@ -497,6 +497,23 @@ def test_fold_respects_path_prefixes_and_moves_journalists(conn, settings):
     assert conn.execute("SELECT COUNT(*) FROM outlets WHERE key = 'yle.fi'").fetchone()[0] == 0
 
 
+def test_fold_moves_outreach_conversations_with_their_journalist(conn, settings):
+    """Greptile #7: a conversation's outlet_id follows its journalist (the weekly one-per-outlet
+    rule reads it); a conversation without a journalist (erased) goes to the host's default."""
+    conn.execute("INSERT INTO outlets (key, name, domains, type, core) VALUES ('yle.fi', 'yle.fi', '[\"yle.fi\"]', 'other', 0)")
+    old = conn.execute("SELECT id FROM outlets WHERE key = 'yle.fi'").fetchone()[0]
+    a1, _ = _article(conn, "https://yle.fi/a/7-1", "yle")
+    conn.execute("UPDATE articles SET outlet_id = ? WHERE id = ?", (old, a1))
+    [anna] = people.link_authors(conn, a1, old, None, ["Anna Svensson"], {}, None)
+    for jid, batch in ((anna, "pitch:2026-W49"), (None, "pitch:2026-W48")):
+        conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, opened_at) "
+                     "VALUES (?, ?, 'pitch', ?, ?, '2026-12-01T10:00:00Z')", (jid, batch, "a@example.fi" if jid else None, old))
+    sync(conn, settings)
+    ids = {k: conn.execute("SELECT id FROM outlets WHERE key = ?", (k,)).fetchone()[0] for k in ("yle", "svenska-yle")}
+    rows = dict(conn.execute("SELECT batch_key, outlet_id FROM outreach_threads").fetchall())
+    assert rows == {"pitch:2026-W49": ids["svenska-yle"], "pitch:2026-W48": ids["yle"]}
+
+
 def test_promote_retries_failed_links_for_a_weekly_run(conn, settings):
     from press_db.discover import promote
     from press_db.ledger import Ledger

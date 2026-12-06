@@ -14,6 +14,9 @@ Task Buddy read. Before posting, the task's comments are checked for the month's
 that posted and then lost its answer (or failed before the runs row) never posts twice. Task Buddy
 down: nothing more is posted, the job fails, and the next run posts every missed month.
 
+The comment's third line (after the heading and a blank line) says the counts are what press-db
+found by then; later finds are never added to a posted month (Greptile #6).
+
 Counts per month (UTC times read as Helsinki dates): first messages and follow-ups (out rows `sent`
 or `uncertain` by `at`), replies (inbound `reply` + `manual`), opt-outs (inbound `opt_out` rows,
 plus conversations closed `opt_out` without such a row: the agent's label or the address check),
@@ -199,10 +202,15 @@ def stories(conn) -> list[dict]:
     return sorted(best.values(), key=lambda s: (s["date"], s["id"]))
 
 
+SCOPE = "These counts are what press-db found for the month when this was posted; later finds are not added."
+
+
 def comment(month: str, counts: dict, story_list: list[dict], gap: str | None = None) -> str:
-    lines = [heading(month), ""]
+    # Greptile #6: the waiting rules cannot prove every source is complete, so the comment says what
+    # it counts (no further completeness checks).
+    lines = [heading(month), "", SCOPE, ""]
     if gap:
-        lines += [f"Incomplete: {gap}. Replies or articles of the month read later are not in these counts.", ""]
+        lines += [f"Incomplete: {gap}.", ""]
     lines += [
         f"- First messages: {counts['first_messages']}",
         f"- Follow-ups: {counts['follow_ups']}",

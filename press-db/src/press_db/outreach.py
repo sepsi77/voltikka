@@ -96,11 +96,6 @@ def first_message_block(conn, settings, journalist_id: int | None, email: str | 
         return "journalist missing"   # deleted (GDPR erasure); pipeline clean-up keeps rows with outreach
     if j["status"] != "active":
         return f"journalist {j['status']}"
-    if conn.execute("SELECT 1 FROM outreach_threads WHERE journalist_id = ? AND erasing_at IS NOT NULL",
-                    (journalist_id,)).fetchone():
-        # PLT-V-001: an erasure of this person is under way (people.delete fenced their conversations):
-        # no new conversation, whose task the erasure would not know, is planned or sent.
-        return "erasure in progress"
     email = (email or "").strip().lower()
     if not conn.execute("SELECT 1 FROM contacts WHERE journalist_id = ? AND type = 'email' AND value = ? "
                         "AND status = 'verified'", (journalist_id, email)).fetchone():
@@ -150,17 +145,26 @@ def plan(conn, settings, ledger, tb, kind: str, today: date, check_edition=None)
             ledger.count("not_due")
             return key
         chosen = _select(conn, settings, ledger, kind, today)
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
+        reserved = 0
         try:
             for journalist_id, email, outlet_id in chosen:
-                conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, "
-                             "outlet_id, opened_at, marker) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                             (journalist_id, key, kind, email, outlet_id, now(), task_marker(key, journalist_id)))
+                # The selection read was outside this transaction: an erasure that committed since
+                # (journalist gone, address suppressed, the id given to someone new) gets no row with
+                # the person's data (D21). The address must still be this active journalist's.
+                reserved += conn.execute(
+                    "INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, "
+                    "opened_at, marker) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM journalists j "
+                    "JOIN contacts c ON c.journalist_id = j.id AND c.type = 'email' AND c.value = ? "
+                    "WHERE j.id = ? AND j.status = 'active') "
+                    "AND NOT EXISTS (SELECT 1 FROM suppression_list WHERE email = lower(trim(?)))",
+                    (journalist_id, key, kind, email, outlet_id, now(), task_marker(key, journalist_id),
+                     email, journalist_id, email)).rowcount
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
             raise
-        ledger.count("selected", len(chosen))
+        ledger.count("selected", reserved)
     _open_tasks(conn, settings, ledger, tb, key, today)
     return key
 
@@ -180,13 +184,23 @@ def _candidates(conn, settings, kind: str, today: date) -> list:
     if kind == "review":
         return conn.execute("SELECT id, primary_outlet_id FROM journalists WHERE status = 'active' "
                             "ORDER BY topic_score_90d DESC, id").fetchall()
-    since = (today - timedelta(days=int(settings.get("outreach.pitch.article_days", 7)))).isoformat()
+    # published_at is stored in UTC: the window is the UTC span of the Helsinki days from
+    # today - article_days through today (CodeRabbit), so an article at 00:30 Helsinki on the first
+    # day counts and a future-dated one does not.
+    since = _utc(today - timedelta(days=int(settings.get("outreach.pitch.article_days", 7))))
+    until = _utc(today + timedelta(days=1))
     return conn.execute(
         "SELECT j.id, j.primary_outlet_id, MAX(substr(a.published_at, 1, 10)) AS newest FROM journalists j "
         "JOIN article_authors aa ON aa.journalist_id = j.id JOIN articles a ON a.id = aa.article_id "
         "WHERE j.status = 'active' AND a.is_relevant = 1 AND a.content_type = 'article' "
-        "AND substr(a.published_at, 1, 10) >= ? GROUP BY j.id "
-        "ORDER BY newest DESC, j.topic_score_90d DESC, j.id", (since,)).fetchall()
+        "AND a.published_at >= ? AND a.published_at < ? GROUP BY j.id "
+        "ORDER BY newest DESC, j.topic_score_90d DESC, j.id", (since, until)).fetchall()
+
+
+def _utc(day: date) -> str:
+    """The start of a Helsinki day as a stored UTC time."""
+    return datetime(day.year, day.month, day.day, tzinfo=HELSINKI).astimezone(ZoneInfo("UTC")).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
 
 
 def _outlets_this_week(conn, today: date) -> set[int]:
@@ -261,11 +275,12 @@ def _reconcile(conn, settings, ledger, tb, kind: str, key: str) -> None:
             print(f"outreach plan: Task Buddy failed during reconciliation ({exc})")
             return
         if found:
-            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?", (found["task"]["key"], t["id"]))
+            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ? AND journalist_id IS NOT NULL",
+                         (found["task"]["key"], t["id"]))
             ledger.count("reconciled: linked")
         else:
-            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'expired' WHERE id = ?",
-                         (now(), t["id"]))
+            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'expired' WHERE id = ? "
+                         "AND closed_at IS NULL", (now(), t["id"]))
             ledger.count("reconciled: expired")
 
 
@@ -276,13 +291,22 @@ def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
         if not j or j["status"] != "active":
             # Erased, or no longer active since the selection (e.g. pipeline clean-up set
             # invalid_name/orphan): the sender would block the first message anyway.
-            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'blocked' WHERE id = ?",
-                         (now(), t["id"]))
+            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'blocked' WHERE id = ? "
+                         "AND closed_at IS NULL", (now(), t["id"]))
             ledger.count("closed: journalist missing" if not j else f"closed: journalist {j['status']}")
             continue
         marker = t["marker"]
+
+        def may_create(t=t) -> bool:
+            # D21: checked right before tasks.create. An erasure since the reservation anonymised
+            # the row and suppressed the address; an opt-out suppressed it.
+            return conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND journalist_id IS NOT NULL",
+                                (t["id"],)).fetchone() is not None and not conn.execute(
+                "SELECT 1 FROM suppression_list WHERE email = ?",
+                ((t["recipient_email"] or "").strip().lower(),)).fetchone()
         try:
-            task_key, how = _ensure_task(tb, agent, marker, *dossier(conn, settings, t, marker, today))
+            task_key, how = _ensure_task(tb, agent, marker, *dossier(conn, settings, t, marker, today),
+                                         may_create=may_create)
         except ApiError as exc:
             # Task Buddy is down: stop here and change nothing else; the next run resumes. A kind
             # with only failures makes the job fail, so the step reports it.
@@ -291,15 +315,35 @@ def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
             print(f"outreach plan: Task Buddy failed, stopping ({exc})")
             return
         ledger.count(how)
-        if task_key:
-            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?", (task_key, t["id"]))
+        if how == "tasks_blocked":
+            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'blocked' WHERE id = ? "
+                         "AND closed_at IS NULL", (now(), t["id"]))
+            continue
+        # CodeRabbit: a create that could not be confirmed is a failure, so a run that opened no
+        # task ends failed; the reservation and its marker stay for the next run.
+        ledger.outcome("taskbuddy", how != "tasks_uncertain")
+        if task_key and conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ? "
+                                     "AND journalist_id IS NOT NULL", (task_key, t["id"])).rowcount != 1 \
+                and how == "tasks_created":
+            # The row was erased while the task was created (D21): the new task goes again.
+            from .people import erase_task
+            try:
+                erase_task(tb, task_key)
+                ledger.count("task deleted: conversation erased")
+            except ApiError as exc:
+                ledger.error(f"task {task_key} of an erased conversation not deleted ({exc}); "
+                             "run `press-db erasure-cleanup`")
 
 
-def _ensure_task(tb, agent: str, marker: str, title: str, body: str) -> tuple[str | None, str]:
+def _ensure_task(tb, agent: str, marker: str, title: str, body: str,
+                 may_create=lambda: True) -> tuple[str | None, str]:
     """The conversation's task key (found by marker, else created) and what happened. A create whose
-    answer was lost is looked up again; still not found, the key stays unknown for the next run."""
+    answer was lost is looked up again; still not found, the key stays unknown for the next run.
+    may_create is checked right before the create: False → (None, "tasks_blocked")."""
     found = tb.find_by_marker(marker)
     if not found:
+        if not may_create():
+            return None, "tasks_blocked"
         try:
             return tb.create_task(title, body, labels=["outreach"], assignee=agent)["key"], "tasks_created"
         except Uncertain:

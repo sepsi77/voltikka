@@ -121,7 +121,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   detection, name validation.
 - `enrich.py`: the one LLM call per article and its validation (`clean`).
 - `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, syndication linking.
-- `people.py`: journalist resolution, manual merge, GDPR delete.
+- `people.py`: journalist resolution, manual merge, GDPR delete (`delete`) and its external clean-up
+  (`erasure_cleanup`, CLI `erasure-cleanup`; table `erasure_leftovers`, migration 007).
 - `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
 - Journalist outreach (VOL-58; plan and cross-slice contracts in Task Buddy `tasks/VOL-58/`):
   `mail.py` (Gmail REST client for the outreach mailbox: OAuth refresh token, `send`, `list_ids`,
@@ -193,52 +194,54 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `people.delete`. (Filament shows these two statuses by their raw value.)
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
-- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** first every
-  conversation of the person, open and closed, is fenced (`outreach_threads.erasing_at`) and every
-  open one closes `deleted`, in one statement committed before any Task Buddy or Gmail call (V2,
-  PLT-V-001; a closed row keeps its close_reason, the tally reads it). `outreach send` claims only
-  an open, unfenced conversation (its claim is one `INSERT … WHERE EXISTS`), and `_approved` skips
-  a fenced one without writing to its task (ledger `skipped: erasure in progress`), so no new send
-  starts after the fence. `outreach sync` never reopens, records into or routes mail to a fenced
-  conversation (ledger `ignored: erasure in progress`; the reopen, the answer-target update and the
-  message insert carry the fence in their own statement, so a fence set after sync read the row
-  holds too), and skips fenced rows in the opt-out labels, merge notices and timing rules.
-  `first_message_block` refuses a fenced person (`erasure in progress`), so `outreach plan` starts
-  no conversation the erasure does not know of. The fence stays after a failure, so a rerun goes
-  on, and after the anonymisation. Then, when any message row of the
-  person is `sending` and was claimed less than 15 minutes ago (`SEND_IN_FLIGHT`; a send may still
-  reach Gmail), the erasure raises `people.SendInProgress` ("send in progress, run again in 15
-  minutes") with nothing else changed, and `delete-journalist` prints it and exits 1. Removing
-  `approved` does not stop a send that already read the task; only this check does. Otherwise,
-  before the database transaction: a thread without `tb_task_key` is looked up by its stored marker
-  (a create whose answer was lost) and a found task joins the list; every task loses `approved`
-  (so a task a failed delete leaves behind holds no approval), then each task's title becomes
-  `Outreach: poistettu` and its body is emptied (Task Buddy keeps a deleted task's title in its
-  never-pruned event log; COPY-V-001) and the tasks are deleted. Task Buddy's agent session records
-  still hold copies of the dossier and reply comments: no op deletes them yet (owed in Task Buddy;
-  /tietosuoja says so). An older
-  `sending`/`uncertain`
-  message without a Gmail thread is looked up by its Message-ID (a send whose answer was lost);
-  then every distinct Gmail thread of the conversations (the thread rows', every message row's
-  `gmail_thread_id` and those lookups) is trashed. As the last Gmail step (`_sweep_addresses`,
-  PLT-V-001), for every address of the person's conversations (`recipient_email`) and contacts,
-  `Gmail.list_thread_ids("from:<addr> OR to:<addr>")` (every page; trash and spam left out) lists
-  the threads still outside the trash, and each is trashed: a reply that came after the snapshot,
-  a journalist-started thread or mail sync never recorded. The outreach sender's own address is
-  never searched, and neither is an address another journalist also has (a shared desk address:
-  other contacts, `email_check_owners`, other conversations), because its threads belong to other
-  people too. The person's status becomes `erasing` at the start, so a person without any
-  conversation row is fenced too (`outreach plan` reads only active people). It runs whenever a Gmail client is given (outreach configured), also for a person
-  without conversations. `NotFound` counts as done, any other error raises with press.db unchanged
-  but the fence, so a rerun finishes. A person who needs a lookup, a task or a
-  thread and has no clients (outreach not configured; `cli.py` builds them only when configured)
-  is refused with nothing changed. Then, in the same transaction as the rest: threads lose
-  journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker (kind, batch_key,
-  outlet_id, dates and close_reason stay; an open one closes `deleted`), messages lose
-  rfc_message_id, gmail_message_id, gmail_thread_id and angle (direction, kind, draft_slot, state
-  and at stay; `sending` becomes `uncertain`). The tally keeps counting them. A send whose Gmail
-  call returns after that writes nothing back: `_mark_sent` and every other late write update only
-  rows still `sending`, so an anonymised row is never filled again.
+- **Deletion contract for outreach (VOL-58 D21, `people.delete`, `people.erasure_cleanup`):**
+  `people.delete` is one SQLite transaction (`BEGIN IMMEDIATE`) and needs no outreach client. In
+  it: every address the person had (contacts, `email_check_owners`, their conversations'
+  `recipient_email`) goes to `suppression_list` and the name hash to `suppressed_names`; the
+  external clean-up is recorded in `erasure_leftovers` (task keys; the markers of every conversation
+  with a marker, which find a task whose create answer was lost or one a plan run created after the
+  transaction read the row; every Gmail thread id of the thread and message rows; the Message-IDs of
+  `sending`/`uncertain` sends; the addresses for the Gmail sweep, except one another journalist
+  also has, a shared desk address, whose threads belong to other people); then the rows are
+  anonymised: threads lose journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker
+  (kind, batch_key, outlet_id, dates and close_reason stay; an open one closes `deleted`), messages
+  lose rfc_message_id, gmail_message_id, gmail_thread_id and angle (`sending` becomes `uncertain`).
+  The tally keeps counting them. **No fence and no wait:** every other writer checks right before
+  its external step, in the statement that depends on it, so it sees the committed erasure:
+  `outreach plan` reserves a row only for an active journalist who still has that address and is
+  not suppressed (one `INSERT … SELECT … WHERE EXISTS … AND NOT EXISTS`), and checks again right
+  before `tasks.create` (`may_create`: the row still has a journalist, the recipient is not
+  suppressed; else the row closes `blocked`); `outreach sync` checks the suppression list right
+  before a reply handoff (ledger `ignored: suppressed address`) and its reopen, answer-target,
+  message-insert and marker-key writes carry `journalist_id IS NOT NULL`, and a bounce it matched
+  before the erasure committed writes neither `email_checks` nor a comment (check and write in one
+  `BEGIN IMMEDIATE`; ledger `ignored: conversation erased`); `outreach send` claims
+  only an open conversation with a journalist and an unsuppressed recipient (ledger `skipped:
+  closed or suppressed before the claim`). A step that created an external object and then finds
+  its row erased when it stores the key (rowcount 0) removes it: the plan deletes the task it
+  created (ledger `task deleted: conversation erased`), and a send claimed before the erasure that
+  Gmail took after it writes nothing back (`_mark_sent` updates only rows still `sending`) and
+  trashes the Gmail thread it wrote to (ledger `sent after erasure`; only when the row was really
+  erased: a claim another run's recovery set `uncertain` is left alone, ledger `sent; claim changed
+  meanwhile`). If that removal fails, the
+  erasure's own leftovers (marker, Message-ID, address) still find it.
+  **Clean-up (`people.erasure_cleanup`, best effort, idempotent):** `delete-journalist` runs it
+  after the commit, prints what failed and exits 1 while anything is left; `press-db
+  erasure-cleanup` is the one retry entry point (same exit rule). Nothing runs it automatically.
+  task: the title becomes `Outreach: poistettu` (Task Buddy keeps a deleted task's title in its
+  never-pruned event log; COPY-V-001), then the task is deleted; the body is never cleared, so the
+  marker still finds a task whose delete failed. marker: the task `find_by_marker` finds, the same
+  way. gmail_thread: trash. message_id: trash the thread of the message it finds. address:
+  `Gmail.list_thread_ids("in:anywhere -in:trash (from:<a> OR to:<a>)")` (spam included, every page)
+  and each thread is trashed; the outreach sender's own address and anything that is not a plain
+  address are never searched. A key, marker, thread or Message-ID row goes when its work is done
+  (`NotFound` counts as done) and stays on any other error (that service's later rows wait for the
+  next run). An address row goes only when a sweep finds nothing left to trash, so the first run
+  keeps it. **Procedure:** run `delete-journalist`, then run `press-db erasure-cleanup` once more
+  after the next `outreach-mail` tick (it catches mail that arrived or was sent meanwhile), and
+  again until it exits 0. Without outreach configured the press.db part is done and the leftovers
+  wait. Task Buddy's agent session records still hold copies of the dossier and reply comments: no
+  op deletes them yet (owed in Task Buddy; /tietosuoja says so).
   `people.merge` moves threads (and their messages) to the kept journalist; a shared batch keeps
   both rows, the moved one with batch_key `<batch_key>#merged-t<its own thread id>` (UNIQUE
   batch_key, journalist_id). The suffix is the conversation's id, never a journalist id: SQLite
@@ -297,6 +300,13 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   assignee and no draft); otherwise the row closes `expired` (ledger `reconciled: linked` /
   `reconciled: expired`). A Task Buddy failure ends the reconciliation and the run goes on with its
   own batch. Rows with a task keep the D11 expiry in `outreach sync`.
+- **Pitch candidates by Helsinki days (CodeRabbit, `outreach._candidates`):** `published_at` is
+  stored in UTC, so the window compares it with the UTC bounds of the Helsinki days
+  `today - pitch.article_days` through today (`outreach._utc`): an article at 00:30 Helsinki on the
+  first day counts, one dated after today does not.
+- **Outlet folds move conversations (Greptile #7, `outlets._fold_one`):** a conversation's
+  `outlet_id` follows its journalist to the outlet the fold picks (the weekly one-per-outlet rule
+  reads it); any other row at the dropped outlet (an erased person's) goes to the host's default.
 - **Drafts are root-level `tasks/<KEY>/draft-<N>.md`, N a positive decimal without leading zeros**
   (VOL-58 review M6). `taskbuddy.draft_slot` is the one matcher (send, plan, the fake agent): a
   nested copy (`archive/draft-2.md`) or `draft-02.md` is not a draft.
@@ -308,7 +318,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   finished. (3) `declined` tasks close the conversation (`declined`) and go `done`. (4) Approved
   tasks assigned to `OUTREACH_OWNER`, oldest first. The newest `draft-N.md` is read at send
   time, so Seppo's edits go out. **Live re-check before the claim (review M13,
-  `_approval_changed`):** after the block, privacy and defer checks the task is read again; when
+  `_approval_changed`):** after the block, opt-out-line and defer checks the drafts are read again
+  and then, last, the task (label and assignee, CodeRabbit: so a label removed while the drafts
+  were read stops the send); when
   `approved` is gone or the assignee is no longer `OUTREACH_OWNER` (handle, `@handle` or
   `user:handle`), nothing is sent, nothing is commented and the task is not touched (ledger
   `skipped: …`); the next run decides again. **The approval is bound to the draft (VOL-58 V1,
@@ -317,9 +329,16 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   lost comment never leaves an approval on a changed draft) and one comment `Approval removed
   (draft-N): the draft changed after approval; approve again to send.` is posted (idempotent by
   prefix; ledger `approval removed: newer draft` / `draft edited`). Only a new approval sends the
-  new text. The claim itself refuses a closed or erasure-fenced conversation (one `INSERT … SELECT
-  … WHERE EXISTS` open, unfenced thread; ledger `skipped: closed before the claim`), so an erasure
-  that fenced it after the read is never raced (V2, PLT-V-001). The `sending` row (Message-ID
+  new text. **Approval check (D16/D18/D20):** approval is the `approved` label plus `OUTREACH_OWNER`
+  as assignee, re-read right before the claim. It is not bound to a draft revision beyond the
+  revision check above, because Task Buddy gives no label time or actor: a label set before a
+  later draft write cannot be told apart from one set after it. The agent therefore removes
+  `approved` whenever it writes a draft after an approval (press-outreach skill). This is a known,
+  accepted limit. The claim itself refuses a closed or anonymised conversation and a suppressed
+  recipient (one `INSERT … SELECT … WHERE EXISTS` open thread with a journalist `AND NOT EXISTS`
+  suppression; ledger `skipped: closed or suppressed before the claim`), so an erasure or opt-out
+  committed after the read is never raced (V2, D21). The claim's `at` is taken when it is
+  inserted, not when the run started (Greptile #2). The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -346,8 +365,11 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   already has a `follow_up` or an outbound `manual` (Seppo's own Gmail message counts as the
   follow-up: review M5). First
   messages re-run `first_message_block` (block → not sent, conversation closed `blocked`, task
-  done) and must contain `outreach.privacy_url` (agent decision D4; the thread stays open for a
-  fixed draft). Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer/manual
+  done). **First messages and follow-ups must contain the exact opt-out line** (agent decision
+  D4, Greptile #8, CodeRabbit): `outreach.opt_out_line` with `{privacy_url}` filled in, as one
+  line of the body (`outreach_mail.has_opt_out_line`; straight quotes count as ”, spacing is
+  folded). Without it: not sent, `approved` off and a comment that quotes the line (ledger `not
+  sent: no opt-out line`); the thread stays open for a fixed draft. Answers are exempt. Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer/manual
   (Seppo's Gmail messages count: review M22; `sending`/`sent`/`uncertain`) on today's Helsinki date, and for first messages
   `outlet_week_first_messages` on other threads of the same outlet in the ISO week; `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
@@ -384,12 +406,18 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   sets `outreach_threads.gmail_thread_id` to its own Gmail thread, so an answer goes where the
   journalist last wrote, also back to an earlier thread. A match on a conversation a merge closed
   goes to the conversation it was merged into (`_live`, `merged_into`); `merged` and `deleted`
-  rows are never reopened, and mail matching an erasure-fenced row is left in Gmail unrecorded
-  (PLT-V-001, see the deletion contract). Delivery reports matched by Message-ID stay on the row they name.
+  rows are never reopened. An erased conversation has no ids or addresses left, so later mail
+  matches nothing and is left in Gmail for the clean-up's address sweep (D21, see the deletion
+  contract). Delivery reports matched by Message-ID stay on the row they name.
   Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
-  original Message-ID in its text or In-Reply-To/References (out rows only), else by thread. **Only
+  original Message-ID in its text, In-Reply-To/References or the headers of a returned
+  `message/rfc822` original (out rows only), else by thread. **The failed recipient is the
+  report's `Final-Recipient`/`Original-Recipient` (CodeRabbit, `mail.Message.dsn_failed`):** a
+  report that names failed recipients bounces the conversation only when its recipient is one of
+  them; a bounce of Seppo's manual message to someone else in the thread is recorded as `auto` and
+  changes nothing. **Only
   a failure bounces (review M18, `outreach_sync._failed`):** the per-recipient `Action:` fields of
   the `message/delivery-status` part (`mail.Message.dsn_actions`) decide; `failed` bounces, while
   `delayed`, `delivered`, `relayed` and `expanded` are recorded as `auto` and change nothing. A
@@ -404,15 +432,24 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `outreach.opt_out_words`, case-insensitive, as whole words so "poista" does not hit "poistaa", in
   the reply's own text: `>` lines dropped and everything from a reply attribution `… wrote:` /
   `… kirjoitti:`, an Original/Alkuperäinen viesti separator or a `From:`/`Lähettäjä:` header block
-  on removed; our own footer with "ei kiitos" is always in the quote) → reply. **HTML-only mail
+  on removed; our own footer with "ei kiitos" is always in the quote) → reply. **Only the message's
+  own text parts count (Greptile #5, `mail._walk`):** an attached message (`message/rfc822`, with
+  or without a Content-Disposition) and any attachment part (a filename, disposition attachment or
+  `application/*`) are not read, so a forwarded mail saying "ei kiitos" is no opt-out; a text part
+  Gmail gives only as `body.attachmentId` is fetched with `messages.attachments.get`. **HTML-only mail
   (review M7, `mail.html_text`):** quoted history is removed before the HTML becomes text:
   `blockquote`, `.gmail_quote`, `.gmail_attr`, `.moz-cite-prefix`, `.yahoo_quoted`, and Outlook's
   reply header (`#divRplyFwdMsg`, or a `border-top` div holding `From:`/`Lähettäjä:`/`Från:`) with
   everything after it, because Outlook does not nest the quote. Effects: bounce →
   `contacts.record_check(…, "invalid", "bounced", …, "gmail")`, close `bounce`, task done; opt-out →
   recipient and sender to `suppression_list` (`opt-out reply <date>`), close `opt_out`, task done;
-  auto → recorded only; reply/manual → `approved` and `declined` off first, comment `Reply from the
-  journalist (<date>)` + own text (4,000 characters), status todo, agent assigned, thread reopened.
+  auto → recorded only; reply/manual → the suppression list is checked first (recipient and
+  sender; suppressed → ledger `ignored: suppressed address`, nothing recorded or handed over),
+  then the message row is recorded **before** the handoff (CodeRabbit: a replay of a handed-over
+  reply finds the row and changes nothing, so a newer approval stays; a handoff that stops on Task
+  Buddy deletes the row again so the next run repeats it), then `approved` and `declined` off,
+  comment `Reply from the journalist (<date>)` + own text (4,000 characters), status todo, agent
+  assigned, thread reopened.
   **No mentions from outside text (review M21, `taskbuddy.no_mentions`):** Task Buddy notifies every
   `@name` in a comment (`parseMentions` in task-buddy `packages/domain/src/markdown.ts`: `@` not
   after an ASCII word character, `@` or `.`, then a letter or digit). The journalist's text and
@@ -497,9 +534,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) that
   started after that discovery finished. Otherwise the month waits (ledger count `waiting`, exit
   0) and a later tick of days 1–10 posts it. From day `LAST_DAY` (10, Helsinki) of the next month
-  it posts anyway, with the line `Incomplete: <reasons>. Replies or articles of the month read
-  later are not in these counts.` (ledger `posted incomplete`; the `runs` row's counts keep the
-  reason). Discovery and enrich run weekly (Monday 13:00), so a month normally posts on the first
+  it posts anyway, with the line `Incomplete: <reasons>.` (ledger `posted incomplete`; the `runs`
+  row's counts keep the reason). Every comment's third line (`outreach_tally.SCOPE`, Greptile #6)
+  says the counts are what press-db found when it was posted; later finds are never added to a
+  posted month. Discovery and enrich run weekly (Monday 13:00), so a month normally posts on the first
   10:00 tick after the first Monday of the next month. Posted on the
   standing task found by marker `Marker: outreach:tally` or created once (title
   "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,

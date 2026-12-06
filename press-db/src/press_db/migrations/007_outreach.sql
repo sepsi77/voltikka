@@ -10,12 +10,8 @@
 -- journalist): the row stays with status invalid_name or orphan.
 -- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
 -- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted |
--- merged. people.delete closes an open conversation `deleted` first (committed), so no send claims
--- it while the erasure runs; such a row is never reopened by mail.
--- erasing_at: set by people.delete on every conversation of the person (open and closed) before
--- any Task Buddy or Gmail call, committed at once (PLT-V-001). A fenced row is never claimed by
--- `outreach send`, and `outreach sync` never reopens, records into or routes mail to it; a closed
--- row keeps its close_reason (the tally reads it). It stays set after the anonymisation.
+-- merged. people.delete closes an open conversation `deleted` in the same transaction as the
+-- anonymisation; an anonymised row (journalist_id NULL) is never reopened, claimed or written by mail.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
 -- gmail_thread_id: the Gmail thread answers go to now: the thread of the journalist's newest
 -- message (a journalist-started thread, D8, or a reply in an earlier thread); every Gmail thread
@@ -50,7 +46,6 @@ CREATE TABLE outreach_threads (
     follow_up_request TEXT,
     merge_notice TEXT,
     merged_into INTEGER,
-    erasing_at TEXT,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);
@@ -81,6 +76,21 @@ CREATE UNIQUE INDEX outreach_messages_out_slot ON outreach_messages(thread_id, d
 CREATE INDEX outreach_messages_thread ON outreach_messages(thread_id, at);
 CREATE INDEX outreach_messages_rfc ON outreach_messages(rfc_message_id);
 CREATE INDEX outreach_messages_gmail_thread ON outreach_messages(gmail_thread_id);
+
+-- External clean-up an erasure leaves (VOL-58 D21). people.delete records them in its transaction
+-- and people.erasure_cleanup works them off after the commit (`delete-journalist`, then
+-- `erasure-cleanup` by hand; nothing runs it automatically). A row goes when its work is done; an
+-- address row only when a sweep finds nothing left. kind: task (Task Buddy key) | marker (task
+-- marker: finds a task whose create answer was lost) | gmail_thread | message_id (of a
+-- `sending`/`uncertain` send) | address (Gmail sweep; already on suppression_list). No other personal
+-- data. created_at is the time of the newest erasure that recorded the row.
+CREATE TABLE erasure_leftovers (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('task', 'marker', 'gmail_thread', 'message_id', 'address')),
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (kind, value)
+);
 
 -- 1 = the article's content root links to voltikka.fi, 0 = it does not, NULL = unknown (head only
 -- or not yet read).

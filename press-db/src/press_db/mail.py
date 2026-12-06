@@ -65,6 +65,12 @@ class Message:
     # The per-recipient `Action:` values of a delivery report (RFC 3464 message/delivery-status),
     # lowercased: failed, delayed, delivered, relayed or expanded. Empty for other mail.
     dsn_actions: list[str] = field(default_factory=list)
+    # The recipients the report says failed (Final-Recipient, and Original-Recipient when given, of
+    # each `Action: failed` block), lowercased; empty when it names none.
+    dsn_failed: list[str] = field(default_factory=list)
+    # Message-IDs of the messages attached as message/rfc822 (the original in some delivery reports).
+    # Their text is never in `text` (Greptile #5).
+    attached_message_ids: list[str] = field(default_factory=list)
     # The lowercased MIME types of the attachments (parts with a file name, or application/* leaf
     # parts), e.g. application/zip for a DMARC aggregate report (VOL-58 V8).
     attachment_types: list[str] = field(default_factory=list)
@@ -112,7 +118,8 @@ class Gmail:
 
     def list_thread_ids(self, q: str) -> list[str]:
         """The Gmail threads of every message matching a search (all pages), each once, newest
-        first. Like list_ids it leaves out the trash and spam (erasure sweep, PLT-V-001)."""
+        first. Gmail leaves out the trash and spam unless the query says `in:anywhere` (the
+        erasure sweep does, with `-in:trash`: VOL-58 D21)."""
         return list(dict.fromkeys(m["threadId"] for m in self._list(q, None)))
 
     def _list(self, q: str, max_results: int | None) -> list[dict]:
@@ -131,7 +138,9 @@ class Gmail:
 
     def get(self, message_id: str) -> Message:
         data = self._request("GET", f"/messages/{message_id}", "Gmail get", params={"format": "full"})
-        return parse_message(data)
+        # A text part Gmail serves by attachmentId (no body.data) is fetched (CodeRabbit).
+        return parse_message(data, lambda attachment_id: self._request(
+            "GET", f"/messages/{message_id}/attachments/{attachment_id}", "Gmail attachment").get("data") or "")
 
     def find_by_rfc_message_id(self, rfc_message_id: str) -> Message | None:
         """The message with this Message-ID header (sent or received), or None."""
@@ -192,8 +201,9 @@ def _json(r: httpx.Response) -> dict:
 
 
 # -- parsing ------------------------------------------------------------------------------
-def parse_message(data: dict) -> Message:
-    """A Gmail messages.get?format=full resource as a Message."""
+def parse_message(data: dict, fetch=None) -> Message:
+    """A Gmail messages.get?format=full resource as a Message. fetch(attachment_id) returns the
+    base64url data of a text part Gmail did not inline (Gmail.get gives it)."""
     payload = data.get("payload") or {}
     headers: dict[str, str] = {}
     for h in payload.get("headers") or []:
@@ -206,8 +216,8 @@ def parse_message(data: dict) -> Message:
             date = parsedate_to_datetime(lookup.get("date", "")).astimezone(UTC)
         except (TypeError, ValueError):
             date = datetime.now(UTC)
-    plain, html, status, attachments = [], [], [], []
-    _walk(payload, plain, html, status, attachments)
+    plain, html, status, attachments, attached = [], [], [], [], []
+    _walk(payload, plain, html, status, attachments, attached, fetch)
     if plain:
         text = "\n".join(plain)
     elif html:
@@ -226,11 +236,25 @@ def parse_message(data: dict) -> Message:
         label_ids=list(data.get("labelIds") or []),
         text=text.strip(),
         dsn_actions=[a.lower() for block in status for a in _DSN_ACTION.findall(block)],
+        dsn_failed=_dsn_failed(status),
         attachment_types=attachments,
+        attached_message_ids=attached,
     )
 
 
 _DSN_ACTION = re.compile(r"^action:\s*([a-z]+)", re.I | re.M)
+_DSN_RECIPIENT = re.compile(r"^(?:final|original)-recipient:\s*[^;\n]*;\s*<?([^\s<>]+@[^\s<>]+)>?", re.I | re.M)
+
+
+def _dsn_failed(status: list[str]) -> list[str]:
+    """The recipients of the `Action: failed` blocks of RFC 3464 delivery-status parts (each
+    per-recipient block is separated by a blank line)."""
+    failed: list[str] = []
+    for text in status:
+        for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
+            if "failed" in (a.lower() for a in _DSN_ACTION.findall(block)):
+                failed += [r.lower() for r in _DSN_RECIPIENT.findall(block)]
+    return list(dict.fromkeys(failed))
 # Quoted history in HTML mail (VOL-58 review M7): Gmail, Apple Mail and Thunderbird quote in a
 # blockquote or a gmail_quote/moz-cite-prefix block; Yahoo in yahoo_quoted.
 _QUOTE_SELECTORS = ("blockquote", ".gmail_quote", ".gmail_attr", ".moz-cite-prefix", ".yahoo_quoted")
@@ -266,19 +290,33 @@ def _cut_from(el) -> None:
     el.extract()
 
 
-def _walk(part: dict, plain: list[str], html: list[str], status: list[str], attachments: list[str]) -> None:
-    """Collect text parts in order. Attachments are skipped (only their MIME type goes to
-    attachments); a delivery report's text/rfc822-headers part counts as text, so the bounced
-    message's Message-ID is in Message.text, and its message/delivery-status part goes to status."""
+def _walk(part: dict, plain: list[str], html: list[str], status: list[str], attachments: list[str],
+          attached: list[str], fetch=None) -> None:
+    """Collect text parts in order. Attachments are skipped, never descended into (only their MIME
+    type goes to attachments): a part with a file name or `Content-Disposition: attachment`, an
+    application/* part, and an attached message (message/rfc822, whose Message-IDs go to attached),
+    so an attached earlier email is never read as the sender's own words (Greptile #5). A delivery
+    report's text/rfc822-headers part counts as text, so the bounced message's Message-ID is in
+    Message.text, and its message/delivery-status part goes to status. A text part with an
+    attachmentId and no data is fetched when fetch is given."""
     mime = (part.get("mimeType") or "").lower()
-    if part.get("parts"):
-        for child in part["parts"]:
-            _walk(child, plain, html, status, attachments)
+    disposition = next((h.get("value", "") for h in part.get("headers") or []
+                        if h.get("name", "").lower() == "content-disposition"), "").strip().lower()
+    if mime == "message/rfc822":
+        attachments.append(mime)
+        attached += _message_ids(part)
         return
-    if part.get("filename") or mime.startswith("application/"):
+    if part.get("filename") or disposition.startswith("attachment") or mime.startswith("application/"):
         attachments.append(mime)
         return
-    data = (part.get("body") or {}).get("data")
+    if part.get("parts"):
+        for child in part["parts"]:
+            _walk(child, plain, html, status, attachments, attached, fetch)
+        return
+    body = part.get("body") or {}
+    data = body.get("data")
+    if not data and body.get("attachmentId") and fetch and mime in ("text/plain", "text/html"):
+        data = fetch(body["attachmentId"])
     if not data:
         return
     content = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
@@ -297,6 +335,14 @@ def _walk(part: dict, plain: list[str], html: list[str], status: list[str], atta
         html.append(value)
     elif mime == "message/delivery-status":
         status.append(value)
+
+
+def _message_ids(part: dict) -> list[str]:
+    """The Message-ID headers anywhere under an attached message part."""
+    found = [h.get("value", "").strip() for h in part.get("headers") or [] if h.get("name", "").lower() == "message-id"]
+    for child in part.get("parts") or []:
+        found += _message_ids(child)
+    return [f for f in found if f]
 
 
 def _decode(value: str) -> str:

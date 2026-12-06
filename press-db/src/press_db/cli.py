@@ -108,6 +108,18 @@ def job_outreach_sync(conn, settings) -> str:
                 lambda ledger: outreach_sync.sync(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
 
 
+def erasure_cleanup(conn, settings) -> int:
+    """The Task Buddy and Gmail clean-up erasures left (VOL-58 D21, people.erasure_cleanup); exit 1
+    while anything is left. Without outreach configured nothing external is done."""
+    configured = not outreach.missing_config(settings)
+    if not configured:
+        print("outreach is not configured: the Task Buddy and Gmail clean-up was not done")
+    result = people.erasure_cleanup(conn, TaskBuddy(settings) if configured else None,
+                                    Gmail(settings) if configured else None)
+    print(people.cleanup_summary(result))
+    return 1 if result["left"] else 0
+
+
 def job_outreach_mail(conn, settings) -> list[str]:
     """`outreach sync`, then `outreach send` in the same process (VOL-58 review M10): the send runs
     only after a sync that ended ok, because sync takes `approved` off a task a reply arrived for.
@@ -158,6 +170,8 @@ def main(argv=None) -> int:
     d.add_argument("journalist_id", type=int)
     d.add_argument("--reason", required=True)
     d.add_argument("--no-suppress", action="store_true", help="for data clean-up only, e.g. a misparsed name")
+    sub.add_parser("erasure-cleanup", help="retry the Task Buddy and Gmail clean-up of earlier erasures "
+                                           "(exit 1 while anything is left)")
     s = sub.add_parser("suppress", help="add an email address (or with --name a person's name) to the suppression lists")
     s.add_argument("email", nargs="?")
     s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
@@ -255,18 +269,13 @@ def main(argv=None) -> int:
                                    active_within_days=args.active_within_days, min_score=args.min_score)
         print(f"wrote {n} journalists to {args.out}")
     elif args.cmd == "delete-journalist":
-        # The outreach clients only when outreach is configured; people.delete refuses to drop a
-        # person whose conversations it then could not cancel and remove.
-        configured = not outreach.missing_config(settings)
-        try:
-            result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
-                                   tb=TaskBuddy(settings) if configured else None,
-                                   gmail=Gmail(settings) if configured else None)
-        except people.SendInProgress as exc:
-            # VOL-58 V2: a send may still reach Gmail; the conversations are closed, run it again.
-            print(f"delete-journalist: {exc}")
-            return 1
+        # press.db first, in one transaction; then the Task Buddy and Gmail clean-up it recorded
+        # (VOL-58 D21). What is left is retried by `erasure-cleanup`.
+        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
         print(f"deleted journalist {args.journalist_id}: {result}")
+        return erasure_cleanup(conn, settings)
+    elif args.cmd == "erasure-cleanup":
+        return erasure_cleanup(conn, settings)
     elif args.cmd == "suppress":
         if not (args.email or args.name):
             p.error("suppress needs an email address, --name, or both")

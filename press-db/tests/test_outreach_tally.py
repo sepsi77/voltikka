@@ -225,7 +225,7 @@ def test_a_failed_discovery_then_an_ok_article_fetch_waits_and_the_recovery_post
     _ready(conn, "2026-12-08T12:00:00Z", jobs=["fetch_and_enrich"], counts='{"enriched": 1}')
     assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == (["2026-11"], "ok")
     [november] = _comments(fake_taskbuddy)
-    assert november.startswith("Outreach tally 2026-11\n\n- First messages: 1")
+    assert november.startswith(f"Outreach tally 2026-11\n\n{outreach_tally.SCOPE}\n\n- First messages: 1")
 
 
 def test_on_day_10_an_incomplete_month_posts_with_an_incomplete_line(conn, outreach_settings, fake_taskbuddy):
@@ -238,8 +238,8 @@ def test_on_day_10_an_incomplete_month_posts_with_an_incomplete_line(conn, outre
     [november] = _comments(fake_taskbuddy)
     lines = november.splitlines()
     assert lines[0] == "Outreach tally 2026-11"
-    assert lines[2] == ("Incomplete: no ok article discovery since the month ended. Replies or articles of the month "
-                        "read later are not in these counts.")
+    assert lines[2] == outreach_tally.SCOPE
+    assert lines[4] == "Incomplete: no ok article discovery since the month ended."
     assert "- First messages: 1" in lines
     run = conn.execute("SELECT counts FROM runs WHERE job = 'outreach_tally:2026-11'").fetchone()[0]
     assert '"incomplete": "no ok article discovery since the month ended"' in run

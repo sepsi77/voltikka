@@ -1,5 +1,5 @@
 """VOL-58 real chain: plan → agent draft → Seppo's edit and approval → send → reply → sync → agent
-answer → send in the same Gmail thread → GDPR delete → tally. Every step runs through `cli.main`
+answer → send in the same Gmail thread → GDPR delete and clean-up rerun → tally. Every step runs through `cli.main`
 against a real SQLite press.db file, the fake Gmail and Task Buddy HTTP servers and a loopback
 web server for the market-review check; only the plan/tally dates are injected."""
 
@@ -14,7 +14,7 @@ from press_db.config import load_settings
 from press_db.db import now
 
 PRIVACY = "https://voltikka.fi/tietosuoja#toimittajat"
-FOOTER = f"Jos et halua näitä viestejä, vastaa \"ei kiitos\". Tietosuoja: {PRIVACY}"
+FOOTER = f"Jos et halua jatkossa viestejä Voltikalta, vastaa ”ei kiitos”. Näin käsittelemme tietojasi: {PRIVACY}"
 
 
 def _run(settings, *args) -> int:
@@ -107,8 +107,13 @@ def test_the_real_chain_from_plan_to_deletion_and_tally(conn, chain_settings, fa
     assert [tuple(r) for r in kinds] == [("out", "first", "sent"), ("in", "reply", "received"),
                                          ("out", "answer", "sent")]
 
-    # 6. GDPR delete: task deleted, Gmail thread trashed, only anonymous outreach rows stay.
-    assert _run(outreach_settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 0
+    # 6. GDPR delete: task deleted, Gmail thread trashed, only anonymous outreach rows stay. The
+    # first run's address sweep trashed the thread, so the address waits for the documented rerun
+    # (D21), which finds nothing left and ends 0.
+    assert _run(outreach_settings, "delete-journalist", str(jid), "--reason", "pyyntö") == 1
+    assert [tuple(r) for r in conn.execute("SELECT kind, value FROM erasure_leftovers")] == [("address", email)]
+    assert _run(outreach_settings, "erasure-cleanup") == 0
+    assert not conn.execute("SELECT 1 FROM erasure_leftovers").fetchone()
     assert key not in fake_taskbuddy.tasks
     assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
     t = conn.execute("SELECT * FROM outreach_threads").fetchone()
