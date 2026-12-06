@@ -1,18 +1,20 @@
 """Weekly contact enrichment for journalists with at least one relevant article.
 
 Professional contact data only: work email, published work phone, title, desk, the outlet's author
-page and a social handle that page links to. Every row keeps source_url and collected_at.
+page and a social handle that page links to. Every row keeps source_url and collected_at. Email
+addresses are verified with Bouncer (contacts.email_verification); results live in email_checks.
 No LinkedIn and no page that needs a login.
 """
 
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from .apis import LLM
+from .apis import LLM, ApiError, Bouncer, BouncerUnavailable
 from .bylines import first_last
 from .db import now
 from .ledger import BudgetExceeded
@@ -49,7 +51,7 @@ def run(conn, settings, ledger) -> None:
             email = pattern_email(pattern, j["full_name"]) if pattern else None
             conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' "
                          "AND status = 'pattern_generated' AND value != ?", (j["id"], email or ""))
-            if email:
+            if email and not known_invalid(conn, settings, email):
                 _add(conn, j["id"], "email", email, "pattern_generated",
                      outlet["email_pattern_source"] or f"outlet email pattern: {pattern}")
                 ledger.count("emails_pattern")
@@ -80,7 +82,7 @@ def run(conn, settings, ledger) -> None:
                 if not j:
                     continue
                 email = (p.get("email") or "").strip().lower()
-                if email and email in text.lower():
+                if email and email in text.lower() and not known_invalid(conn, settings, email):
                     _add(conn, j["id"], "email", email, "found_on_page", page_url)
                     _promote_generated(conn, j["id"], email)
                     ledger.count("emails_found_on_page")
@@ -143,6 +145,77 @@ def run(conn, settings, ledger) -> None:
                 ledger.count("social_found")
         ledger.flush()
 
+    # 4. Verify email addresses (VOL-55). Last, so it covers the addresses added above.
+    verify_emails(conn, settings, ledger)
+
+
+def _cutoff(settings) -> str:
+    days = int((settings.get("contacts.email_verification") or {}).get("recheck_days", 90))
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def known_invalid(conn, settings, email: str) -> bool:
+    """An address that was rejected (or bounced) within the recheck window is not added back."""
+    row = conn.execute("SELECT result, checked_at FROM email_checks WHERE email = ?", (email.lower(),)).fetchone()
+    return bool(row and row["result"] == "invalid" and row["checked_at"] >= _cutoff(settings))
+
+
+def verify_emails(conn, settings, ledger) -> None:
+    """Check every email contact whose last check is missing or older than recheck_days.
+    Suppressed addresses are never sent to the verifier."""
+    if (settings.get("contacts.email_verification") or {}).get("provider") != "bouncer":
+        return
+    try:
+        bouncer = Bouncer(settings, ledger)
+    except BouncerUnavailable as exc:
+        ledger.error(f"email verification skipped: {exc}")
+        return
+    emails = [r[0] for r in conn.execute(
+        "SELECT DISTINCT c.value FROM contacts c LEFT JOIN email_checks e ON e.email = c.value "
+        "WHERE c.type = 'email' AND c.value NOT IN (SELECT email FROM suppression_list) "
+        "AND (e.checked_at IS NULL OR e.checked_at < ?) ORDER BY c.value", (_cutoff(settings),))]
+    for email in emails:
+        try:
+            data = bouncer.verify(email)
+        except BudgetExceeded:
+            raise
+        except BouncerUnavailable as exc:   # no credits or a rejected key: the rest wait for next week
+            ledger.outcome("email_check", False)
+            ledger.error(f"email verification stopped: {exc}")
+            break
+        except ApiError as exc:
+            ledger.outcome("email_check", False)
+            ledger.error(f"verify {email}: {exc}")
+            continue
+        ledger.outcome("email_check", True)
+        result = bouncer_result(data)
+        record_check(conn, email, result, data.get("status"), data.get("reason"), "bouncer")
+        ledger.count(f"emails_{result}")
+    ledger.flush()
+
+
+def bouncer_result(data: dict) -> str:
+    status = data.get("status")
+    accept_all = (data.get("domain") or {}).get("acceptAll") == "yes"
+    if status == "deliverable" and not accept_all:
+        return "valid"
+    if status == "undeliverable":
+        return "invalid"
+    return "unknown"   # risky, unknown, or a domain that accepts every address
+
+
+def record_check(conn, email: str, result: str, raw_status: str | None, reason: str | None, provider: str) -> None:
+    """Store a verification result and apply it: valid → verified, invalid → the address is removed.
+    unknown changes nothing."""
+    email = email.strip().lower()
+    conn.execute("INSERT OR REPLACE INTO email_checks (email, result, raw_status, reason, provider, checked_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?)", (email, result, raw_status, reason, provider, now()))
+    if result == "valid":
+        conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' AND value = ? "
+                     "AND status IN ('pattern_generated', 'found_on_page')", (email,))
+    elif result == "invalid":
+        conn.execute("DELETE FROM contacts WHERE type = 'email' AND value = ?", (email,))
+
 
 def handle_matches_name(handle: str, full_name: str) -> bool:
     user = re.sub(r"[^a-z]", "", ascii_name(handle.rsplit("/", 1)[-1].split(".")[0]))
@@ -166,7 +239,8 @@ def _add(conn, journalist_id: int, kind: str, value: str, status: str, source_ur
         "INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) VALUES (?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (journalist_id, type, value) DO UPDATE SET collected_at = excluded.collected_at, "
         "status = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.status ELSE contacts.status END, "
-        "source_url = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.source_url ELSE contacts.source_url END",
+        "source_url = CASE WHEN contacts.status = 'pattern_generated' OR (contacts.status = 'verified' "
+        "AND excluded.status = 'found_on_page') THEN excluded.source_url ELSE contacts.source_url END",
         (journalist_id, kind, value, status, source_url, now()),
     )
 

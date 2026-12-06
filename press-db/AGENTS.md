@@ -26,9 +26,16 @@ personal data that must not enter the site database, its local production snapsh
   not stored on purpose.
 - **Exit status:** a job whose work all failed ends `failed`, and `budget_stopped` also exits
   non-zero, so the Temporal step reports one Sentry Issue.
-- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`
-  (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`); `OPENROUTER_API_KEY` is the
-  site's. No Decodo in production: the fetcher skips it without credentials.
+- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`,
+  `BOUNCER_API_KEY` (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`,
+  `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
+  fetcher skips it without credentials.
+- **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
+  invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
+  unchanged. Suppressed addresses are never sent to Bouncer. A GDPR delete also removes the
+  person's `email_checks` rows, including the addresses the outlet patterns make from the name.
+  Tests blank every paid key in the `settings` fixture: a test must never spend credits (it did
+  once: 4 Bouncer credits, 2026-12-06).
 
 ## Files
 

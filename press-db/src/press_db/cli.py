@@ -117,6 +117,13 @@ def main(argv=None) -> int:
     s.add_argument("email", nargs="?")
     s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
     s.add_argument("--reason", required=True)
+    me = sub.add_parser("mark-email", help="record what a real send showed: --bounced removes the address, "
+                                           "--delivered marks it verified")
+    me.add_argument("email")
+    outcome = me.add_mutually_exclusive_group(required=True)
+    outcome.add_argument("--bounced", action="store_true")
+    outcome.add_argument("--delivered", action="store_true")
+    me.add_argument("--note", help="for example the bounce message or the pitch date")
     m = sub.add_parser("merge-journalists", help="merge a reviewed possible_move duplicate into another row")
     m.add_argument("keep_id", type=int)
     m.add_argument("drop_id", type=int)
@@ -181,6 +188,10 @@ def main(argv=None) -> int:
             conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
                          (people.name_hash(args.name), args.reason, now()))
             print("suppressed the name (stored as a hash)")
+    elif args.cmd == "mark-email":
+        contacts.record_check(conn, args.email, "invalid" if args.bounced else "valid",
+                              "bounced" if args.bounced else "delivered", args.note, "manual")
+        print(f"{args.email}: {'bounced, removed from contacts' if args.bounced else 'delivered, marked verified'}")
     elif args.cmd == "merge-journalists":
         people.merge(conn, args.keep_id, args.drop_id)
         print(f"merged {args.drop_id} into {args.keep_id}")

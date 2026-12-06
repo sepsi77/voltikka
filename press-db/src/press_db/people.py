@@ -120,6 +120,13 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
             conn.execute("UPDATE article_authors SET byline_raw = ? WHERE article_id = ? AND journalist_id = ?",
                          (_redact(raw, name), article_id, other_id))
     conn.execute("UPDATE quoted_sources SET person_name = NULL, person_title = NULL WHERE person_name = ?", (name,))
+    # Verification results hold the address too: the current contacts, and every address an outlet
+    # pattern makes from this name (a rejected one has already left contacts).
+    from .contacts import pattern_email
+    checked = {e.lower() for e in emails} | {
+        pattern_email(p, name) for (p,) in conn.execute(
+            "SELECT DISTINCT email_pattern FROM outlets WHERE email_pattern IS NOT NULL")} - {None}
+    conn.executemany("DELETE FROM email_checks WHERE email = ?", [(e,) for e in checked])
     conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))

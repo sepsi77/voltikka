@@ -25,6 +25,7 @@ The database is SQLite at `data/press.db` (gitignored, never committed). It hold
 | `OPENROUTER_API_KEY` | LLM: headline screening, article enrichment, staff-page reading |
 | `FIRECRAWL_API_KEY` | First fallback fetcher for pages that fail directly. Uses the Firecrawl CLI login key (Hobby plan, 5,000 credits a month). Optional |
 | `DECODO_PROXY_USER`, `DECODO_PROXY_PASSWORD` | Second fallback fetcher (Finnish residential proxy). Never used for Google links. Optional |
+| `BOUNCER_API_KEY` | Email verification (Bouncer). Without it the verification step is skipped |
 | `PRESS_DB_SETTINGS` | Optional path to a settings file instead of `config/settings.yaml` |
 
 A fallback with a missing or rejected key is skipped for the rest of the run.
@@ -37,7 +38,7 @@ Production runs the first four weekly, in this order (see "Production" below).
 |---|---|---|
 | `press-db discover` | weekly | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
 | `press-db enrich` | weekly, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call, link journalists, link syndicated copies |
-| `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to |
+| `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to, then email verification |
 | `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
 | `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
 | `press-db run-all [--backfill]` | — | discover → enrich → freshness → contacts in one command |
@@ -180,7 +181,33 @@ Legal basis: legitimate interest (relevant press material about the journalist's
 - Only professional data: work email, published work phone, title, desk, the outlet's author page
   and a social profile that page links to. No LinkedIn, nothing behind a login.
 - Every contact row has `source_url` and `collected_at`. A generated address is
-  `pattern_generated` and never shown as confirmed; no verification API is configured.
+  `pattern_generated` and never shown as confirmed until it is verified.
+
+### Email verification (VOL-55)
+
+The weekly `contacts` step checks every email contact whose last check is missing or older than
+90 days with [Bouncer](https://usebouncer.com). Bouncer asks the receiving mail server whether
+the mailbox exists and sends nothing. The address goes to Bouncer as a processor; suppressed
+addresses are never sent.
+
+| Bouncer answer | Result | Effect |
+|---|---|---|
+| deliverable, domain does not accept every address | `valid` | contact becomes `verified` |
+| undeliverable | `invalid` | contact removed; the pattern and staff pages do not add it back for 90 days |
+| risky, unknown, or a domain that accepts every address (bonniernews.fi) | `unknown` | unchanged |
+
+Each result is stored in `email_checks` (result, Bouncer status and reason, time). A check costs one
+credit ($0.008; unknown results are free) and counts toward the `contacts` budget. Without credits
+(HTTP 402) the step stops and the rest wait for the next week.
+
+Record what a real pitch showed:
+
+```bash
+uv run press-db mark-email name@outlet.fi --bounced --note "550 5.1.1, pitch 2026-12-08"
+uv run press-db mark-email name@outlet.fi --delivered
+```
+
+`--bounced` removes the address (as `invalid`), `--delivered` marks it `verified`.
 - `press-db suppress name@outlet.fi --reason "asked not to be contacted"` adds an address to the
   suppression list. The export always applies it.
 

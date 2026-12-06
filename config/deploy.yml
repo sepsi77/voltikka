@@ -66,6 +66,7 @@ servers:
         - DATAFORSEO_LOGIN
         - DATAFORSEO_PASSWORD
         - FIRECRAWL_API_KEY
+        - BOUNCER_API_KEY
 
 ssh:
   user: deploy
