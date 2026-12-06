@@ -1243,3 +1243,62 @@ def test_an_erasure_after_an_opt_out_still_trashes_later_mail(conn, outreach_set
     ledger = _sync(conn, outreach_settings, NOW + 2 * DAY + timedelta(hours=1))
     assert ledger.counts["trashed: mail from an erased address"] == 1
     assert "TRASH" in fake_gmail.messages[late]["labelIds"]
+
+
+# -- PR #67 round 4 (CodeRabbit) ------------------------------------------------------------------
+def test_a_gone_reply_handoff_assigns_the_owner_even_when_the_agent_has_the_task(
+        conn, outreach_settings, fake_gmail, fake_taskbuddy, monkeypatch):
+    """CodeRabbit (outreach_sync.py:353): the resume that found the reply gone from Gmail posted its
+    comment and was killed before the owner assignment, while the agent held the task. The next
+    sync finds the comment; the agent holding the task is not a handover, so it assigns the owner."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    gid = fake_gmail.reply(gthread, email, "Kerro lisää.", at=NOW + DAY)
+    _die(monkeypatch, TaskBuddy, "get_task")
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    del fake_gmail.messages[gid]                                        # gone from Gmail for good
+    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
+    _die(monkeypatch, TaskBuddy, "comment", after=True)
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=2))
+    assert _pending(conn, tid) == [1] and _assignee(fake_taskbuddy, key) == "press-outreach"
+
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=3))
+    assert ledger.counts["handoff resumed: reply gone from Gmail"] == 1 and _pending(conn, tid) == [0]
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa" and fake_taskbuddy.task(key)["status"] == "todo"
+    assert sum(c.startswith("Reply from the journalist") for c in _comments(fake_taskbuddy, key)) == 1
+
+
+@pytest.mark.parametrize("by_label", [False, True])
+def test_a_manual_send_after_an_opt_out_keeps_the_opt_out(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                          by_label):
+    """CodeRabbit (outreach_sync.py:415): Seppo writes by hand in a conversation the journalist
+    opted out of (an opt-out reply, or the agent's label with no opt-out row). The message is
+    recorded, but the conversation stays closed as an opt-out, the month still counts the opt-out,
+    and the done task is not set waiting on a reply."""
+    from press_db.outreach_tally import month_tally
+
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    if by_label:
+        fake_gmail.reply(gthread, email, "En ole kiinnostunut, älkää kirjoittako minulle.", at=NOW + DAY)
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+        fake_taskbuddy.act("tasks.update", {"task": key, "add_labels": ["opt-out"], "assignee": "seppo-puusa"},
+                           "press-outreach")
+    else:
+        fake_gmail.reply(gthread, email, "Ei kiitos.", at=NOW + DAY)
+    _sync(conn, outreach_settings, NOW + 2 * DAY)
+    assert _thread(conn, tid)["close_reason"] == "opt_out" and month_tally(conn, "2026-12")[0]["opt_outs"] == 1
+    comments = list(_comments(fake_taskbuddy, key))
+    gid = fake_gmail.send_by_hand(gthread, email, "Selvä, en kirjoita enää.", at=NOW + 3 * DAY)
+
+    ledger = _sync(conn, outreach_settings, NOW + 3 * DAY + timedelta(hours=1))
+    assert ledger.counts["sent: manual after an opt-out"] == 1 and "sent: manual" not in ledger.counts
+    row = conn.execute("SELECT direction, kind, state FROM outreach_messages WHERE gmail_message_id = ?",
+                       (gid,)).fetchone()
+    assert tuple(row) == ("out", "manual", "sent")
+    thread = _thread(conn, tid)
+    assert thread["close_reason"] == "opt_out" and thread["closed_at"]
+    assert month_tally(conn, "2026-12")[0]["opt_outs"] == 1
+    assert fake_taskbuddy.task(key)["status"] == "done" and _comments(fake_taskbuddy, key) == comments
+    _sync(conn, outreach_settings, NOW + 20 * DAY)                      # no timing on a reopened conversation
+    assert _thread(conn, tid)["close_reason"] == "opt_out" and fake_taskbuddy.task(key)["status"] == "done"

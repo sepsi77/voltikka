@@ -252,6 +252,24 @@ def test_a_malformed_draft_or_a_closed_conversation_sends_nothing(conn, outreach
     assert fake_gmail.count("send") == 0 and "approved" not in fake_taskbuddy.task(key)["labels"]
 
 
+@pytest.mark.parametrize("subject", ["Hinnat marraskuussa", "Hinnat\rmarraskuussa", "Hinnat\x85marraskuussa"])
+def test_a_subject_the_composer_rejects_is_refused_before_the_claim(conn, outreach_settings, fake_gmail,
+                                                                    fake_taskbuddy, subject):
+    # CodeRabbit round 4: parse_draft lets these through and the composer raises; nothing may be
+    # claimed (a claim left `sending` would be called uncertain by the next run), and the run goes on.
+    bad_tid, bad_key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, bad_key, subject=subject)
+    ok_tid, ok_key, _, _ = _conversation(conn, fake_taskbuddy, name="Matti Toinen")
+    _draft(fake_taskbuddy, ok_key)
+    _send(conn, outreach_settings)
+    assert _out(conn, bad_tid) == []
+    assert _comments(fake_taskbuddy, bad_key)[-1].startswith("Not sent: draft-1 could not be composed (")
+    assert "approved" not in fake_taskbuddy.task(bad_key)["labels"]
+    assert len(fake_gmail.sent()) == 1 and _out(conn, ok_tid)[0]["state"] == "sent"
+    _send(conn, outreach_settings, at=NOW + timedelta(hours=4))   # no recovery finds anything to call uncertain
+    assert _out(conn, bad_tid) == [] and not any("uncertain" in c for c in _comments(fake_taskbuddy, bad_key))
+
+
 def test_gmail_refusing_the_message_releases_the_claim(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
     _draft(fake_taskbuddy, key)

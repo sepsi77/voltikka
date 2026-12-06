@@ -231,13 +231,16 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   is gone. When it refuses for a run: wait for the tick to finish (or pause the `press-db` group's
   schedules `press-db-weekly`, `outreach-mail`, `outreach-reviews` and `outreach-tally`, as in
   "Release procedure for the press-db group" above) and run it again. A run that crashed stays
-  `running` for ever: check that no outreach process runs, then add `--force` (skips both checks).
-  When it refuses for an unconfirmed send: see D24 below, then add `--force`. After the erasure,
-  run the clean-up again after the next tick (below). **Known limits (D22/D24/D25):**
+  `running` for ever; for an unconfirmed send see D24 below. Before any `--force` (it skips both
+  checks, so nothing refuses a tick that starts during the erasure), pause the group's schedules as
+  in the release procedure above, check that no outreach process runs, then add `--force`; keep the
+  schedules paused until the command exits (CodeRabbit round 4). After the erasure, run the
+  clean-up again after the next tick (below). **Known limits (D22/D24/D25):**
   - D24 (agent decision with D22): the forced path covers both refusals. Before `--force`, find
     every `sending`/`uncertain` send the refusal names in Gmail Sent (by its Message-ID) and trash
     it by hand: it has no stored Gmail thread, the erasure clears its Message-ID, and the sweep
-    skips a desk address another journalist also has.
+    skips a desk address another journalist also has. Sync does not trash later mail from such a
+    shared address either (`_erased_sender`): handle it in Gmail by hand.
   - Mail from an erased address that Gmail puts in Spam after the erasure is not trashed by sync
     (the inbound list leaves spam out). Gmail deletes spam after 30 days, and the sweep at erasure
     time covers spam that already exists.
@@ -514,7 +517,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   3), it does not clear silently: approval off, the comment `Reply from the journalist (<date>)` +
   the Gmail line + `The reply is no longer in Gmail; see press.db message <row id>
   (outreach_messages).`, status todo and `OUTREACH_OWNER` assigned (not the agent: there is no text
-  to draft from); ledger `handoff resumed: reply gone from Gmail`, never `task missing`. A pending
+  to draft from); ledger `handoff resumed: reply gone from Gmail`, never `task missing`. A resume
+  that finds such a gone-reply comment already posted assigns `OUTREACH_OWNER` unless the owner
+  has the task, whoever has it now: the agent holding it is no handover (CodeRabbit round 4). A pending
   row of an erased or suppressed conversation is just cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
   that answers 404 while its message exists is an `ApiError` (the sync stops and retries), not
   `NotFound`.
@@ -543,7 +548,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   caller already treats a Task Buddy error as stop and retry.
 - **Seppo's Gmail answers:** a sent message in a known Gmail thread that press.db does not know
   (its Message-ID is not one of our out rows) → out row kind `manual`, state `sent`; comment
-  `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`.
+  `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`. An opt-out is
+  sticky (CodeRabbit round 4): in a conversation closed `opt_out` the row is only recorded (ledger
+  `sent: manual after an opt-out`); it stays closed and counted, and its task is not touched.
 - **Timing (agent decision D9; no conversation stays open forever):** for open threads with no
   `sending` row. With an inbound reply/manual (checked first, so a thread the journalist started
   without a first message from us is not expired by D11: review M3): see `replied_closed` below.

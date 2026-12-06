@@ -430,6 +430,16 @@ class _Run:
             "SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
             "AND rfc_message_id IS NOT NULL AND state != 'sending' AND kind NOT IN ('auto', 'bounce') ORDER BY at, id",
             (thread["id"], thread["gmail_thread_id"]))]
+        # CodeRabbit round 4: the message is composed before the claim, so a subject or body the
+        # composer rejects (a lone CR, U+2028 or U+0085 passes parse_draft) is refused like a
+        # malformed draft: no claim, no Gmail call, no false `uncertain`, and the run goes on.
+        try:
+            raw = compose(self.gmail.sender, self.gmail.sender_name, thread["recipient_email"], subject, body, rfc,
+                          in_reply_to=refs[-1] if kind != "first" and refs else None,
+                          references=refs if kind != "first" and refs else None)
+        except ValueError as exc:
+            return self._refuse(key, f"Not sent: draft-{slot} could not be composed ({exc}). Fix it and approve "
+                                     "again.", "malformed draft")
         recipient = (thread["recipient_email"] or "").strip().lower()
         at = _ts(self.clock())
         try:
@@ -471,9 +481,6 @@ class _Run:
             self.conn.execute("DELETE FROM outreach_messages WHERE id = ? AND state = 'sending'", (row_id,))
             self.ledger.count("skipped after the claim: mail came in")
             return
-        raw = compose(self.gmail.sender, self.gmail.sender_name, thread["recipient_email"], subject, body, rfc,
-                      in_reply_to=refs[-1] if kind != "first" and refs else None,
-                      references=refs if kind != "first" and refs else None)
         try:
             result = self.gmail.send(raw, thread["gmail_thread_id"] if kind != "first" else None)
         except Uncertain as exc:

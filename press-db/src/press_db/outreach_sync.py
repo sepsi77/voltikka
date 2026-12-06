@@ -51,7 +51,7 @@ from datetime import UTC, datetime, timedelta
 from . import contacts, outreach
 from .apis import ApiError, NotFound
 from .db import now as db_now
-from .outreach_mail import _COUNTED, OPEN_STATUSES, _Run, _Stop, _ts
+from .outreach_mail import _COUNTED, OPEN_STATUSES, _is_owner, _Run, _Stop, _ts
 from .taskbuddy import draft_slot, no_mentions
 
 JOB = "outreach_sync"
@@ -336,7 +336,8 @@ class _Sync(_Run):
         comment (its `Gmail message: <id>` line), the stopped run got that far: nothing is taken off
         again (a newer approval stays) and nothing is posted twice; only an assignment the stopped
         run did not reach is made, and only while nothing newer happened since the comment (no draft
-        written after it, the agent not on the task, no approval). Otherwise: approval off first (a
+        written after it, the agent not on the task, no approval); for a reply gone from Gmail, until
+        the owner has the task, whoever has it now. Otherwise: approval off first (a
         run that stops later must not leave an approved draft to send), the comment (own text, or
         the text read from Gmail again when resuming), the agent assigned. When resuming finds the
         reply gone from Gmail (CodeRabbit round 3), the comment says so and names the press.db row,
@@ -349,8 +350,13 @@ class _Sync(_Run):
                             if f"{GMAIL_LINE}{gmail_id}" in (c.get("body_md") or "").splitlines()), None)
             if comment is not None:
                 gone = GONE_TEXT in (comment.get("body_md") or "")
-                if not self._handed_since(found, comment):
-                    self._tb(self.tb.update_task, key, status="todo", assignee=self.owner if gone else self.agent)
+                if gone:
+                    # CodeRabbit round 4: a reply gone from Gmail is handed over only when the owner
+                    # has the task; the agent holding it (from before the reply) does not count.
+                    if not _is_owner(found["task"].get("assignee"), self.owner):
+                        self._tb(self.tb.update_task, key, status="todo", assignee=self.owner)
+                elif not self._handed_since(found, comment):
+                    self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
             else:
                 self._tb(self.tb.update_task, key, remove_labels=["approved", "declined"])
                 text, gone = self._reply_text(row_id, gmail_id, at, own)
@@ -401,6 +407,12 @@ class _Sync(_Run):
         thread = self._gmail_thread(msg.thread_id)
         if thread is None:
             return self.ledger.count("ignored: sent mail outside conversations")
+        if thread["close_reason"] == "opt_out":
+            # CodeRabbit round 4: an opt-out is sticky. Seppo's own message is recorded (it counts
+            # toward the daily cap), but the conversation stays closed as an opt-out (the monthly
+            # tally counts it) and the task is not set waiting on a reply the journalist never sent.
+            self._record(thread["id"], "out", "manual", msg, "sent")
+            return self.ledger.count("sent: manual after an opt-out")
         key = thread["tb_task_key"]
         if key:
             text = f"Seppo answered in Gmail ({outreach.helsinki_date(msg.date)})\n\nGmail message at {msg.date}."

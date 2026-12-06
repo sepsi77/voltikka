@@ -253,13 +253,16 @@ send, tally) is in progress, or the person has a send Gmail never confirmed (`se
 Message-ID) and exits 2. For a run: wait for it to finish (or pause the press-db schedules
 `press-db-weekly`, `outreach-mail`, `outreach-reviews` and `outreach-tally`, as in AGENTS.md,
 "Release procedure for the press-db group") and run the command again. A run that crashed stays
-"running" in `runs`: check that no outreach process is running, then add `--force`.
+"running" in `runs`. Before any `--force`, pause the same schedules, check that no outreach process
+is running, then add `--force`; keep the schedules paused until the command exits.
 
 Known limits (D22/D24/D25):
 
 - `--force` skips both checks (D24). Before it, find each unconfirmed send the refusal names in
-  Gmail Sent by its Message-ID and trash it by hand: after the erasure nothing points at it, and
-  the clean-up does not sweep a desk address another journalist also has.
+  Gmail Sent by its Message-ID and trash it by hand: after the erasure nothing points at it.
+- A shared desk address (one another journalist still has) is not swept (D24): the clean-up does
+  not trash its threads, `outreach sync` does not trash later mail from it, and an unconfirmed send
+  to it stays in Gmail Sent. Find the erased person's messages there and trash them by hand.
 - Mail from an erased address that Gmail puts in Spam after the erasure is not trashed; Gmail
   deletes spam after 30 days, and the erasure's sweep covers spam that was already there.
 - A Task Buddy task created after the client timed out is missed by the clean-up; the next
@@ -272,7 +275,7 @@ Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tal
 conversation closes `deleted`, a send in doubt becomes `uncertain`). From that commit on no new
 send, task or reply handoff starts for the person, and `outreach sync` trashes each later message
 from the erased addresses (that message only, not its Gmail thread), also when an opt-out had
-suppressed the address first. The transaction also records what is left to do outside press.db
+suppressed the address first; a shared desk address is the exception (see the D24 limit above). The transaction also records what is left to do outside press.db
 (`erasure_leftovers`): the conversation tasks, their Gmail threads, and the person's addresses.
 The command then does that work: each task is renamed `Outreach: poistettu` and deleted, each
 Gmail thread goes to the trash (Gmail empties it after 30 days), and every thread from or to the
@@ -362,7 +365,7 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   agent with the reply's text in a comment (an `@name` in it notifies nobody). If a handoff that
   stopped halfway is finished later and the reply is no longer in Gmail, the comment says so and
   names the press.db message, and the task goes to Seppo instead. Seppo's own answers
-  in Gmail are recorded as sent. Every Gmail list is read to its last page. The agent's `opt-out`
+  in Gmail are recorded as sent; after an opt-out the conversation stays closed as an opt-out. Every Gmail list is read to its last page. The agent's `opt-out`
   label is applied again by the next run when Task Buddy failed halfway.
   Seven days after a first message without a reply the task gets one `Follow-up request` comment
   and goes to the agent; a run that stops halfway is finished by the next one, without a second
