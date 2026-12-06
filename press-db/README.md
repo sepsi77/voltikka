@@ -240,17 +240,20 @@ anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored byl
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
-Outreach conversations (VOL-58): first the person's open conversations close (`deleted`), so no
-new send can start. If a send was claimed less than 15 minutes ago it may still reach Gmail: the
+Outreach conversations (VOL-58): first all the person's conversations are marked as being erased
+and the open ones close (`deleted`), so no new send can start, and mail that arrives meanwhile
+neither reopens a conversation nor is recorded. If a send was claimed less than 15 minutes ago it may still reach Gmail: the
 command stops with "send in progress, run again in 15 minutes", exits 1 and changes nothing else;
 run it again later. Then every conversation task loses `approved`, the tasks are deleted in Task
 Buddy and every Gmail thread of the conversations
 (also a thread the journalist started later) moved to the trash (Gmail empties the trash after 30
-days). A task whose create answer was lost is found by its marker, and a send whose answer was lost
+days). Last, every Gmail thread from or to one of the person's addresses that is not in the trash
+yet goes there too, so a late reply or a mail never recorded is removed as well. A task whose create answer was lost is found by its marker, and a send whose answer was lost
 by its Message-ID, so neither is left behind. Only then are the outreach rows anonymised: no person, address,
 task, Gmail or Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally,
 an open conversation closes `deleted`, and a send in doubt (`sending`) becomes `uncertain`. If
-Task Buddy or Gmail fails, the command fails with press.db unchanged; run it again. A person who
+Task Buddy or Gmail fails, the command fails with press.db unchanged apart from that mark; run it
+again. A person who
 has a task or Gmail thread can be deleted only where outreach is configured (the production
 worker): elsewhere the command refuses and changes nothing.
 
@@ -301,12 +304,12 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   answer, also when the journalist wrote first. Follow-ups and answers go in the Gmail thread with
   "Re: " and the subject of the message they reply to, read from Gmail (Gmail threads a message
   only when the subject matches), not the draft's `Subject:` line. If that message was deleted
-  from Gmail, an earlier one of the thread gives the subject; if none can be read, the send waits
-  with a `Deferred (draft-N): the Gmail thread's subject could not be read` comment.
+  from Gmail or has a blank subject, an earlier one of the thread gives the subject; if none can,
+  the send waits with a `Deferred (draft-N): the Gmail thread's subject could not be read` comment.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
-  check Gmail). It comments either way, but moves the task only when nothing newer happened (no
-  newer draft, the label still on, no newer message, the conversation open); the run that finishes
+  check Gmail). It comments either way, but moves the task only when nothing newer happened (the
+  sent draft is still the newest one, the label still on, no newer message, the conversation open); the run that finishes
   a trail an earlier run left open checks the same. A run that stops
   (Gmail or Task Buddy down, a send in doubt) exits non-zero. A task labelled `declined` closes
   its conversation when nothing was exchanged yet; after a sent message or a journalist's message,

@@ -137,16 +137,22 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None
     their name blocks re-creation from future bylines.
 
     Outreach (VOL-58): tb and gmail are the TaskBuddy and Gmail clients, None when outreach is not
-    configured. First every open conversation of the person closes `deleted` (committed at once):
-    `outreach send` claims only open conversations, so no new send starts (V2). A `sending` claim
-    younger than SEND_IN_FLIGHT may still reach Gmail: the erasure then raises SendInProgress and
-    changes nothing else (the close stays; run it again later). Then every conversation task loses
-    `approved` and is deleted, including a task whose create answer was lost (a thread without
-    `tb_task_key` is looked up by its marker), and every Gmail thread of the conversations goes to
-    the trash: the threads on the thread and message rows, plus the thread of an older send in
-    doubt (`sending`/`uncertain`, looked up by its Message-ID). An item already gone counts as done.
-    Any other failure raises with nothing else changed, so a rerun finishes. Then the outreach rows
-    are anonymised (kind, dates and outcome stay for the tally). at (UTC) is for tests.
+    configured. First every conversation of the person, open and closed, is fenced (`erasing_at`)
+    and every open one closes `deleted`, in one committed statement before any external call
+    (PLT-V-001): `outreach send` claims no fenced conversation, so no new send starts (V2), and
+    `outreach sync` never reopens, records into or routes mail to one, so a late reply cannot add a
+    Gmail thread the erasure does not know. A closed row keeps its close_reason (the tally reads
+    it). A `sending` claim younger than SEND_IN_FLIGHT may still reach Gmail: the erasure then raises
+    SendInProgress and changes nothing else (the fence stays; run it again later). Then every
+    conversation task loses `approved` and is deleted, including a task whose create answer was lost
+    (a thread without `tb_task_key` is looked up by its marker), and every Gmail thread of the
+    conversations goes to the trash: the threads on the thread and message rows, plus the thread of
+    an older send in doubt (`sending`/`uncertain`, looked up by its Message-ID). As the last Gmail
+    step, every Gmail thread from or to an address of the person's conversations and contacts that
+    is not in the trash yet goes there too (a late reply, a journalist-started thread or mail sync
+    never recorded). An item already gone counts as done. Any other failure raises with nothing
+    else changed but the fence, so a rerun finishes. Then the outreach rows are anonymised (kind,
+    dates and outcome stay for the tally). at (UTC) is for tests.
     """
     row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
     if row is None:
@@ -234,19 +240,28 @@ def _outreach_items(conn, journalist_id: int, tb, gmail):
 
 
 def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dict:
-    """Close the person's open conversations (committed), then cancel, delete and trash their
-    outreach items in Task Buddy and Gmail (before the database transaction). Raises with nothing
-    changed in press.db when outreach is needed but not configured; raises SendInProgress, or a
-    service error other than "not found", with only the close done."""
+    """Fence the person's conversations and close the open ones (committed), then cancel, delete
+    and trash their outreach items in Task Buddy and Gmail (before the database transaction).
+    Raises with nothing changed in press.db when outreach is needed but not configured; raises
+    SendInProgress, or a service error other than "not found", with only the fence done."""
     from .apis import NotFound
 
     threads, *_ = _outreach_items(conn, journalist_id, tb, gmail)
-    if any(t["closed_at"] is None for t in threads):
-        # V2: `outreach send` claims only an open conversation (one INSERT … WHERE EXISTS), so after
-        # this commit no new send starts. A closed `deleted` row is never reopened by mail.
-        conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'deleted' "
-                     "WHERE journalist_id = ? AND closed_at IS NULL", (now(), journalist_id))
-    # Read again: a claim taken just before the close is seen now.
+    if threads:
+        # V2, PLT-V-001: `outreach send` claims only an open, unfenced conversation (one INSERT …
+        # WHERE EXISTS), so after this commit no new send starts; `outreach sync` leaves every
+        # fenced row alone, closed ones included. One statement: autocommit makes it one commit.
+        stamp = now()
+        conn.execute("UPDATE outreach_threads SET erasing_at = COALESCE(erasing_at, ?), "
+                     "close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, "
+                     "closed_at = COALESCE(closed_at, ?) WHERE journalist_id = ?", (stamp, stamp, journalist_id))
+    # Every address the person's conversations and contacts used, read before the anonymisation.
+    addresses = list(dict.fromkeys(
+        a.strip().lower() for (a,) in conn.execute(
+            "SELECT recipient_email FROM outreach_threads WHERE journalist_id = ? "
+            "UNION ALL SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'",
+            (journalist_id, journalist_id)) if a and a.strip()))
+    # Read again: a claim taken just before the fence is seen now.
     threads, messages, tasks, lost, gmail_threads, in_doubt = _outreach_items(conn, journalist_id, tb, gmail)
     for m in messages:
         if m["state"] == "sending" and at - datetime.fromisoformat(m["at"]) < SEND_IN_FLIGHT:
@@ -260,7 +275,7 @@ def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dic
             tasks.append(found["task"]["key"])
     deleted = trashed = 0
     # `approved` off first, so a task a failed delete leaves behind holds no approval. (Sends are
-    # already fenced by the close above: the claim needs an open conversation.)
+    # already fenced above: the claim needs an open, unfenced conversation.)
     for key in tasks:
         try:
             tb.update_task(key, remove_labels=["approved"])
@@ -286,7 +301,35 @@ def _outreach_external(conn, journalist_id: int, tb, gmail, at: datetime) -> dic
             trashed += 1
         except NotFound:
             pass
+    if gmail is not None:
+        trashed += _sweep_addresses(gmail, addresses)
     return {"outreach_tasks_deleted": deleted, "gmail_threads_trashed": trashed}
+
+
+_SEARCHABLE = re.compile(r"[^\s\"(){}]+@[^\s\"(){}]+")
+
+
+def _sweep_addresses(gmail, addresses: list[str]) -> int:
+    """The last Gmail step of an erasure (PLT-V-001): every Gmail thread from or to one of the
+    addresses that is not in the trash yet goes there (a reply that came after the snapshot above,
+    a journalist-started thread, mail sync never recorded). The list follows every page and leaves
+    out the trash, so a rerun finds only what is still left; a thread trashed above is listed again
+    when a message came into it later (Gmail does not trash that message). Our own address is
+    never searched."""
+    from .apis import NotFound
+
+    own = gmail.sender.strip().lower()
+    trashed = 0
+    for address in addresses:
+        if address == own or not _SEARCHABLE.fullmatch(address):
+            continue
+        for thread_id in gmail.list_thread_ids(f"from:{address} OR to:{address}"):
+            try:
+                gmail.trash_thread(thread_id)
+                trashed += 1
+            except NotFound:
+                pass
+    return trashed
 
 
 def _redact(byline: str | None, name: str) -> str | None:

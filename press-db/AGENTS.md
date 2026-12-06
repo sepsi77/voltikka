@@ -193,10 +193,19 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `people.delete`. (Filament shows these two statuses by their raw value.)
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
-- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** first the
-  person's open conversations close `deleted` and that is committed (V2): `outreach send` claims
-  only an open conversation (its claim is one `INSERT … WHERE EXISTS` open thread), so no new send
-  starts after it, and mail never reopens a `deleted` row. Then, when any message row of the
+- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** first every
+  conversation of the person, open and closed, is fenced (`outreach_threads.erasing_at`) and every
+  open one closes `deleted`, in one statement committed before any Task Buddy or Gmail call (V2,
+  PLT-V-001; a closed row keeps its close_reason, the tally reads it). `outreach send` claims only
+  an open, unfenced conversation (its claim is one `INSERT … WHERE EXISTS`), and `_approved` skips
+  a fenced one without writing to its task (ledger `skipped: erasure in progress`), so no new send
+  starts after the fence. `outreach sync` never reopens, records into or routes mail to a fenced
+  conversation (ledger `ignored: erasure in progress`; the reopen, the answer-target update and the
+  message insert carry the fence in their own statement, so a fence set after sync read the row
+  holds too), and skips fenced rows in the opt-out labels, merge notices and timing rules.
+  `first_message_block` refuses a fenced person (`erasure in progress`), so `outreach plan` starts
+  no conversation the erasure does not know of. The fence stays after a failure, so a rerun goes
+  on, and after the anonymisation. Then, when any message row of the
   person is `sending` and was claimed less than 15 minutes ago (`SEND_IN_FLIGHT`; a send may still
   reach Gmail), the erasure raises `people.SendInProgress` ("send in progress, run again in 15
   minutes") with nothing else changed, and `delete-journalist` prints it and exits 1. Removing
@@ -211,8 +220,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `sending`/`uncertain`
   message without a Gmail thread is looked up by its Message-ID (a send whose answer was lost);
   then every distinct Gmail thread of the conversations (the thread rows', every message row's
-  `gmail_thread_id` and those lookups) is trashed. `NotFound` counts as done, any other error
-  raises with press.db unchanged, so a rerun finishes. A person who needs a lookup, a task or a
+  `gmail_thread_id` and those lookups) is trashed. As the last Gmail step (`_sweep_addresses`,
+  PLT-V-001), for every address of the person's conversations (`recipient_email`) and contacts,
+  `Gmail.list_thread_ids("from:<addr> OR to:<addr>")` (every page; trash and spam left out) lists
+  the threads still outside the trash, and each is trashed: a reply that came after the snapshot,
+  a journalist-started thread or mail sync never recorded. The outreach sender's own address is
+  never searched. It runs whenever a Gmail client is given (outreach configured), also for a person
+  without conversations. `NotFound` counts as done, any other error raises with press.db unchanged
+  but the fence, so a rerun finishes. A person who needs a lookup, a task or a
   thread and has no clients (outreach not configured; `cli.py` builds them only when configured)
   is refused with nothing changed. Then, in the same transaction as the rest: threads lose
   journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker (kind, batch_key,
@@ -299,9 +314,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   lost comment never leaves an approval on a changed draft) and one comment `Approval removed
   (draft-N): the draft changed after approval; approve again to send.` is posted (idempotent by
   prefix; ledger `approval removed: newer draft` / `draft edited`). Only a new approval sends the
-  new text. The claim itself refuses a closed conversation (one `INSERT … SELECT … WHERE EXISTS`
-  open thread; ledger `skipped: closed before the claim`), so an erasure that closed it after the
-  read is never raced (V2). The `sending` row (Message-ID
+  new text. The claim itself refuses a closed or erasure-fenced conversation (one `INSERT … SELECT
+  … WHERE EXISTS` open, unfenced thread; ledger `skipped: closed before the claim`), so an erasure
+  that fenced it after the read is never raced (V2, PLT-V-001). The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -316,8 +331,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `_superseded`):** a recovered `sending` row, or a sent/uncertain row whose trail step (2)
   finishes, always gets its comment, but `approved` off / waiting / assignment happen only when
   the conversation is open, no newer message (auto-replies aside) is recorded, the task still has
-  `approved` and the slot is still the newest draft; otherwise ledger `recovered: superseded, task
-  not moved` (a reply that came in meanwhile already gave the task to the agent, or the
+  `approved` and the slot is still the newest draft (a nonempty slot list whose last slot is the
+  claimed one: no draft document left counts as superseded, PLT-V-004); otherwise ledger
+  `recovered: superseded, task not moved` (a reply that came in meanwhile already gave the task to the agent, or the
   conversation closed). Without the check in step (2), a recovery that left `approved` on a
   closed conversation's task would be moved to waiting by the next run.
 - **Message kind (agent decision D6, `_kind`):** an inbound `reply`/`manual` at or after (`>=`, same
@@ -336,12 +352,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `References` = all of them, auto-replies and bounces excluded; only messages whose
   `gmail_thread_id` is the thread the send goes to, so after a journalist-started thread (D8) the
   earlier thread's mail is not referenced). **Their subject is read from
-  Gmail (review M3/M27, `_thread_subject`):** the subject of the newest readable recorded message
-  (auto and bounce aside) in the Gmail thread the send goes to, with "Re: " unless it starts with
-  Re:/VS:; the draft's `Subject:` is used only when no such message is recorded. A message deleted
-  from Gmail (404) is passed over for an earlier one (V7); when every recorded message is gone, the
-  send is deferred before the claim (`Deferred (draft-N): the Gmail thread's subject could not be
-  read`, `approved` stays) and Seppo checks the thread. Gmail adds a message to `threadId` only
+  Gmail (review M3/M27, `_thread_subject`):** the subject of the newest recorded message (auto and
+  bounce aside) in the Gmail thread the send goes to that Gmail returns with a nonblank subject,
+  with "Re: " unless it starts with Re:/VS:. A message deleted from Gmail (404, V7) or with a blank
+  subject (PLT-V-003) is passed over for an earlier one; when none is usable (also when no message
+  of the thread is recorded), the send is deferred before the claim (`Deferred (draft-N): the Gmail
+  thread's subject could not be read`, `approved` stays) and Seppo checks the thread. The draft's
+  `Subject:` goes out on a first message, and on a follow-up only when the conversation has no
+  Gmail thread at all (its first message is `uncertain`): that message starts a thread anyway. Gmail adds a message to `threadId` only
   when the subject matches, so a draft subject would start a new thread; the fake Gmail does the
   same (`FakeGmail.subject_mismatches`).
 - **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; `outreach mail` runs it
@@ -363,7 +381,8 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   sets `outreach_threads.gmail_thread_id` to its own Gmail thread, so an answer goes where the
   journalist last wrote, also back to an earlier thread. A match on a conversation a merge closed
   goes to the conversation it was merged into (`_live`, `merged_into`); `merged` and `deleted`
-  rows are never reopened. Delivery reports matched by Message-ID stay on the row they name.
+  rows are never reopened, and mail matching an erasure-fenced row is left in Gmail unrecorded
+  (PLT-V-001, see the deletion contract). Delivery reports matched by Message-ID stay on the row they name.
   Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the

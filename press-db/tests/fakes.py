@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
-from email.utils import format_datetime, make_msgid, parseaddr
+from email.utils import format_datetime, getaddresses, make_msgid, parseaddr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -335,8 +335,17 @@ class FakeGmail(_Server):
     def _list(self, query, **_):
         terms = (query.get("q") or "").split()
         anywhere = query.get("includeSpamTrash") == "true" or "in:anywhere" in terms
+        # Like Gmail, OR binds tighter than the implied AND between terms: "a b OR c" is a AND (b OR c).
+        groups: list[list[str]] = []
+        for i, t in enumerate(terms):
+            if t == "OR":
+                continue
+            if i > 0 and terms[i - 1] == "OR" and groups:
+                groups[-1].append(t)
+            else:
+                groups.append([t])
         hits = [m for m in self._ordered()
-                if (anywhere or "TRASH" not in m["labelIds"]) and all(self._match(m, t) for t in terms)]
+                if (anywhere or "TRASH" not in m["labelIds"]) and all(any(self._match(m, t) for t in g) for g in groups)]
         start = int(query.get("pageToken") or 0)
         size = min(int(query.get("maxResults") or 100), self.page_size)
         page = hits[start:start + size]
@@ -362,6 +371,9 @@ class FakeGmail(_Server):
             return int(m["internalDate"]) // 1000 > int(value)
         if key == "from":
             return value.lower() in (parseaddr(self.parsed(m["id"]).get("From") or "")[1]).lower()
+        if key == "to":
+            msg = self.parsed(m["id"])
+            return any(value.lower() in a.lower() for _, a in getaddresses(msg.get_all("To", []) + msg.get_all("Cc", [])))
         raise _Error(400, self.error_body(400, f"fake Gmail does not support the search term {term!r}"))
 
     def _get(self, args, **_):

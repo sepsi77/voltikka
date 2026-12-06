@@ -559,17 +559,24 @@ def test_a_send_that_returns_after_an_erasure_writes_nothing_back(conn, outreach
     assert key not in fake_taskbuddy.tasks
 
 
+@pytest.mark.parametrize("change", [
+    "closed_at = ?, close_reason = 'deleted'",
+    "erasing_at = ?",                   # PLT-V-001: fenced but open (a reopen that slipped past the fence)
+])
 def test_a_send_whose_conversation_closed_after_the_list_is_not_claimed(conn, outreach_settings, fake_gmail,
-                                                                         fake_taskbuddy, monkeypatch):
-    """V2: the claim itself refuses a closed conversation (an erasure that closed it after the
-    worker read it open), so nothing is claimed and nothing is sent."""
+                                                                         fake_taskbuddy, monkeypatch, change):
+    """V2, PLT-V-001: the claim itself refuses a closed or erasure-fenced conversation (an erasure
+    that fenced it after the worker read it open and checked the first-message rules: the change
+    comes with the draft's second read, right before the claim), so nothing is claimed or sent."""
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
     _draft(fake_taskbuddy, key)
     get_doc = TaskBuddy.get_doc
+    reads = []
 
     def get_doc_then_close(self, task_key, path):
-        conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'deleted' WHERE id = ?",
-                     (_ts(NOW), tid))
+        reads.append(path)
+        if len(reads) == 2:
+            conn.execute(f"UPDATE outreach_threads SET {change} WHERE id = ?", (_ts(NOW), tid))
         return get_doc(self, task_key, path)
 
     monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_close)
@@ -671,6 +678,60 @@ def test_an_answer_whose_gmail_messages_were_deleted_takes_an_earlier_subject_or
         assert sum(c.startswith("Deferred") for c in _comments(fake_taskbuddy, key)) == 1
 
 
+def _blank_subject_reply(fake_gmail, gthread, email, at):
+    """The journalist answers in the thread with an empty subject line (some clients do)."""
+    from email.message import EmailMessage
+
+    last = fake_gmail.parsed(fake_gmail.thread(gthread)[-1]["id"])
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = email, "outreach@voltikka.fi", "  "
+    msg["Message-ID"], msg["In-Reply-To"] = "<blank-subject@example.fi>", last["Message-ID"]
+    msg.set_content("Kiitos, kerro lisää.")
+    return fake_gmail.deliver(msg, gthread, at=at)
+
+
+def test_a_blank_newest_subject_is_passed_over_for_an_earlier_one(conn, outreach_settings, fake_gmail,
+                                                                  fake_taskbuddy):
+    """PLT-V-003: the journalist's reply has a blank subject; the answer takes the subject of the
+    earlier recorded message in the Gmail thread (our first message), never the draft's."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    gthread = _gthread(conn, tid)
+    _blank_subject_reply(fake_gmail, gthread, email, NOW + timedelta(hours=1))
+    assert _sync(conn, outreach_settings, NOW + timedelta(hours=2)).counts["inbound: reply"] == 1
+    _draft(fake_taskbuddy, key, subject="Ihan eri otsikko", body="Hei,\n\ntässä lisää.\n")
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert ledger.counts["sent: answer"] == 1
+    assert fake_gmail.sent()[-1]["Subject"] == f"Re: {SUBJECT}" and fake_gmail.subject_mismatches == 0
+    assert _out(conn, tid)[-1]["gmail_thread_id"] == gthread
+
+
+@pytest.mark.parametrize("case", ["no candidates", "only blank or gone"])
+def test_an_answer_without_a_usable_thread_subject_is_deferred_before_the_claim(conn, outreach_settings, fake_gmail,
+                                                                               fake_taskbuddy, case):
+    """PLT-V-003: the target Gmail thread exists, but no recorded message of it gives a subject:
+    none has a Gmail id to read (empty candidate list), or the only readable one is blank and the
+    rest are gone. The send defers before the claim instead of using the draft's subject."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    gthread = _gthread(conn, tid)
+    _blank_subject_reply(fake_gmail, gthread, email, NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    if case == "no candidates":
+        conn.execute("UPDATE outreach_messages SET gmail_message_id = NULL WHERE thread_id = ?", (tid,))
+    else:
+        del fake_gmail.messages[_out(conn, tid)[0]["gmail_message_id"]]   # our first message: gone (404)
+    _draft(fake_taskbuddy, key, subject="Ihan eri otsikko", body="Hei,\n\ntässä lisää.\n")
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert ledger.counts["deferred"] == 1 and "sent: answer" not in ledger.counts
+    assert fake_gmail.count("send") == 1 and [r["kind"] for r in _out(conn, tid)] == ["first"]
+    assert "approved" in fake_taskbuddy.task(key)["labels"]
+    assert [c for c in _comments(fake_taskbuddy, key) if c.startswith("Deferred")] == [
+        "Deferred (draft-2): the Gmail thread's subject could not be read; it sends on a later run."]
+
+
 def test_a_reply_in_the_same_second_as_our_send_is_answered(conn, outreach_settings, fake_gmail, fake_taskbuddy):
     """M29: `_kind` compares with >=, so a reply stamped in the second of our last send is answered."""
     tid, key, _, _ = _conversation(conn, fake_taskbuddy)
@@ -733,6 +794,29 @@ def test_recovery_does_not_move_a_task_a_newer_reply_already_moved(conn, outreac
     task = fake_taskbuddy.task(key)
     assert task["status"] == "todo" and task["assignee"]["handle"] == "press-outreach"
     assert "Sent first (draft-1) 2026-12-07T08:00:00Z" in _comments(fake_taskbuddy, key)
+
+
+def test_a_recovered_send_whose_draft_documents_were_removed_does_not_move_the_task(conn, outreach_settings,
+                                                                                    fake_gmail, fake_taskbuddy):
+    """PLT-V-004: a send whose answer was lost is recovered after every draft document of the task
+    was removed. No draft is not "nothing newer": the recovery comments, but does not move the
+    task (no waiting status, no waiting_on)."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    fake_gmail.lose_next_response("send")
+    _send(conn, outreach_settings)
+    assert _out(conn, tid)[0]["state"] == "sending"
+    for path in [p for p in fake_taskbuddy.docs if p.startswith(f"tasks/{key}/")]:
+        del fake_taskbuddy.docs[path]
+    before = fake_taskbuddy.task(key)["status"]
+
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=1))
+    assert ledger.counts["recovered: sent"] == 1
+    assert ledger.counts["recovered: superseded, task not moved"] == 1
+    task = fake_taskbuddy.task(key)
+    assert task["status"] == before != "waiting" and not task.get("waiting_on")
+    assert "Sent first (draft-1) 2026-12-07T08:00:00Z" in _comments(fake_taskbuddy, key)
+    assert fake_gmail.count("send") == 1
 
 
 @pytest.mark.parametrize("tb_error", [False, True])

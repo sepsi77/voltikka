@@ -12,6 +12,10 @@
 -- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted |
 -- merged. people.delete closes an open conversation `deleted` first (committed), so no send claims
 -- it while the erasure runs; such a row is never reopened by mail.
+-- erasing_at: set by people.delete on every conversation of the person (open and closed) before
+-- any Task Buddy or Gmail call, committed at once (PLT-V-001). A fenced row is never claimed by
+-- `outreach send`, and `outreach sync` never reopens, records into or routes mail to it; a closed
+-- row keeps its close_reason (the tally reads it). It stays set after the anonymisation.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
 -- gmail_thread_id: the Gmail thread answers go to now: the thread of the journalist's newest
 -- message (a journalist-started thread, D8, or a reply in an earlier thread); every Gmail thread
@@ -46,6 +50,7 @@ CREATE TABLE outreach_threads (
     follow_up_request TEXT,
     merge_notice TEXT,
     merged_into INTEGER,
+    erasing_at TEXT,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);

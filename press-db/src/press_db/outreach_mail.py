@@ -8,13 +8,14 @@ without a comment; a newer slot or a new revision of the slot sends nothing, tak
 and comments `Approval removed (draft-N): …`, so a changed draft needs a new approval. A send is
 never repeated blindly: an `outreach_messages` row in state `sending` is the claim on the draft slot
 (unique per thread and slot), inserted before Gmail is called and only while the conversation is
-open (an erasure closes it first: V2); its Message-ID is generated first and stored in it. A send
+open and not fenced by an erasure (`erasing_at`, set on every conversation of the person before any
+external call: V2, PLT-V-001); its Message-ID is generated first and stored in it. A send
 whose answer was lost stays `sending`, and the next run looks it up in Gmail by that Message-ID:
 found → `sent`, not found → `uncertain` (Seppo checks Gmail; it counts toward the limits). Late
 writes change only rows still `sending`. Recovery and the finishing step comment on the task, but
 move it (approval off, waiting) only when nothing newer happened since (`_superseded`, one check for
-both: no newer draft slot, the label still on, no newer message and the conversation still open;
-review M15, V3). Task Buddy updates come after the row is `sent`; a run that could not finish them
+both: the claimed slot is still the newest draft slot, the label still on, no newer message and the
+conversation still open; review M15, V3, PLT-V-004). Task Buddy updates come after the row is `sent`; a run that could not finish them
 leaves `approved` on the task, and the next run finishes them without sending again. A run that
 stops (Gmail or Task Buddy down, a send in doubt) fails the job (ledger kind `send`, review M17).
 
@@ -49,7 +50,8 @@ class _Stop(Exception):
 
 
 class _SubjectGone(Exception):
-    """Every recorded message of the Gmail thread is gone from Gmail: its subject cannot be read."""
+    """No recorded message of the target Gmail thread can be read with a subject: the reply subject
+    is unknown (V7, PLT-V-003)."""
 
 
 def _ts(at: datetime) -> str:
@@ -128,8 +130,9 @@ class _Run:
     def _superseded(self, thread_id: int, row_id: int, at: str, key: str, slot: int) -> bool:
         """Something newer than the send of row_id happened (review M15), so its task is not moved:
         the conversation closed, a newer message (auto-replies aside) is recorded, the task lost
-        `approved` (a reply took it off, or Seppo did), or a newer draft slot exists. The one check
-        of both finishing paths, recovery and `finish_claimed` (verification V3)."""
+        `approved` (a reply took it off, or Seppo did), or the newest draft slot is not the claimed
+        one (a newer slot, or no draft document left: PLT-V-004). The one check of both finishing
+        paths, recovery and `finish_claimed` (verification V3)."""
         if self.conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND closed_at IS NOT NULL",
                              (thread_id,)).fetchone():
             return True
@@ -140,7 +143,8 @@ class _Run:
         if "approved" not in (task.get("labels") or []):
             return True
         slots = self._tb(self.tb.draft_slots, key)
-        return bool(slots) and slots[-1] != slot
+        # PLT-V-004: no draft left (the documents were removed) is not "nothing newer" either.
+        return not slots or slots[-1] != slot
 
     def _mark_sent(self, row_id: int, thread_id: int, gmail_id: str, gmail_thread: str) -> bool:
         """Record Gmail's answer on a claim that is still `sending`; False when the row is no longer
@@ -240,6 +244,10 @@ class _Run:
         if not thread:
             self.ledger.count("approved without thread")
             return
+        if thread["erasing_at"]:
+            # PLT-V-001: the erasure deletes the task; nothing is sent or written to it.
+            self.ledger.count("skipped: erasure in progress")
+            return
         if thread["closed_at"]:
             return self._refuse(key, f"Not sent: the conversation is closed ({thread['close_reason']}).",
                                 "closed")
@@ -288,9 +296,12 @@ class _Run:
             return self._defer(key, slot, why)
         if kind != "first":
             # Review M3/M27: Gmail threads a message only when its subject matches the thread, so a
-            # follow-up or an answer takes the subject of the message it replies to, not the draft's.
+            # follow-up or an answer takes the subject of the message it replies to, never the
+            # draft's when a target Gmail thread exists (PLT-V-003). Without one (the first message
+            # is `uncertain`, Gmail never gave a thread) the message starts a thread of its own,
+            # and the draft's subject is the only one there is.
             try:
-                subject = self._thread_subject(thread) or subject
+                subject = self._thread_subject(thread) if thread["gmail_thread_id"] else subject
             except _SubjectGone:
                 # V7: the draft's subject would start a new Gmail thread; Seppo checks the thread.
                 return self._defer(key, slot, "the Gmail thread's subject could not be read")
@@ -390,12 +401,13 @@ class _Run:
             "AND rfc_message_id IS NOT NULL AND state != 'sending' AND kind NOT IN ('auto', 'bounce') ORDER BY at, id",
             (thread["id"], thread["gmail_thread_id"]))]
         try:
-            # V2: the claim is taken only while the conversation is open, in one statement, so an
-            # erasure that closed it first (people.delete) is never raced by a new send.
+            # V2, PLT-V-001: the claim is taken only while the conversation is open and not fenced,
+            # in one statement, so an erasure that fenced it first (people.delete) is never raced
+            # by a new send.
             cur = self.conn.execute(
                 "INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, angle, rfc_message_id, "
                 "state, at) SELECT ?, 'out', ?, ?, ?, ?, 'sending', ? WHERE EXISTS (SELECT 1 FROM outreach_threads "
-                "WHERE id = ? AND closed_at IS NULL AND journalist_id IS NOT NULL)",
+                "WHERE id = ? AND closed_at IS NULL AND journalist_id IS NOT NULL AND erasing_at IS NULL)",
                 (thread["id"], kind, slot, angle, rfc, at, thread["id"]))
         except sqlite3.IntegrityError:
             self.ledger.count("already claimed")   # a send happened or is in doubt: never again
@@ -431,12 +443,13 @@ class _Run:
         self.ledger.count(f"sent: {kind}")
         self._finish(key, kind, slot, "sent", at)
 
-    def _thread_subject(self, thread) -> str | None:
-        """The subject of the newest readable recorded message (auto-replies and bounces aside) in
-        the Gmail thread the send goes to, read from Gmail. A message deleted from Gmail (NotFound)
-        is passed over for an earlier one (V7). None when the thread has no recorded message or the
-        readable one has no subject (the draft's is used); _SubjectGone when every recorded message
-        is gone."""
+    def _thread_subject(self, thread) -> str:
+        """The subject of the newest recorded message (auto-replies and bounces aside) in the Gmail
+        thread the send goes to (thread["gmail_thread_id"], set) that can be read from Gmail and has
+        a subject. A message deleted from Gmail (NotFound, V7) or with a blank subject is passed over
+        for an earlier one (PLT-V-003). _SubjectGone when none is usable: no recorded message in the
+        thread, or every one gone or blank. The caller then defers before the claim, because the
+        draft's subject would start a new Gmail thread."""
         rows = self.conn.execute(
             "SELECT gmail_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
             "AND gmail_message_id IS NOT NULL AND kind NOT IN ('auto', 'bounce') ORDER BY at DESC, id DESC",
@@ -449,10 +462,9 @@ class _Run:
             except ApiError as exc:
                 raise self._down("gmail", exc) from None
             self.ledger.outcome("gmail", True)
-            return msg.subject.strip() or None
-        if rows:
-            raise _SubjectGone()
-        return None
+            if subject := msg.subject.strip():
+                return subject
+        raise _SubjectGone()
 
     # -- helpers --------------------------------------------------------------------------
     def _thread(self, key: str):

@@ -96,6 +96,11 @@ def first_message_block(conn, settings, journalist_id: int | None, email: str | 
         return "journalist missing"   # deleted (GDPR erasure); pipeline clean-up keeps rows with outreach
     if j["status"] != "active":
         return f"journalist {j['status']}"
+    if conn.execute("SELECT 1 FROM outreach_threads WHERE journalist_id = ? AND erasing_at IS NOT NULL",
+                    (journalist_id,)).fetchone():
+        # PLT-V-001: an erasure of this person is under way (people.delete fenced their conversations):
+        # no new conversation, whose task the erasure would not know, is planned or sent.
+        return "erasure in progress"
     email = (email or "").strip().lower()
     if not conn.execute("SELECT 1 FROM contacts WHERE journalist_id = ? AND type = 'email' AND value = ? "
                         "AND status = 'verified'", (journalist_id, email)).fetchone():

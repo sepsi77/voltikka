@@ -517,6 +517,116 @@ def test_mail_in_the_earlier_gmail_thread_still_matches_and_erasure_trashes_both
                         (tid,)).fetchone()[0] == 0
 
 
+def _erasure_paused(monkeypatch, during, cls=Gmail, name="trash_thread"):
+    """people.delete pauses at its first cls.name call (both are after its Gmail snapshot: Task
+    Buddy's approval removal, or the Gmail trash) and runs during() there once, as another process
+    would meanwhile. Later calls, the other process's own included, pass through."""
+    original = getattr(cls, name)
+    calls = []
+
+    def paused(self, *args, **kwargs):
+        if not calls:
+            calls.append(args)
+            during()
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(cls, name, paused)
+
+
+def test_a_late_reply_during_erasure_never_reopens_a_closed_conversation_and_is_swept(conn, outreach_settings,
+                                                                                    fake_gmail, fake_taskbuddy,
+                                                                                    monkeypatch):
+    """PLT-V-001: the erasure fences every conversation of the person, closed ones too, before any
+    external call. While it is paused after its Gmail snapshot, the journalist writes a new mail
+    (a new Gmail thread) and a sync on another connection reads it: the closed `no_reply`
+    conversation is not reopened, nothing is recorded, no task is touched, and the erasure's
+    address sweep trashes the new thread, which no snapshot knew."""
+    from press_db import people
+    from press_db.db import connect
+
+    tid, key, jid, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'no_reply' WHERE id = ?",
+                 (_ts(NOW + 21 * DAY), tid))
+    other = fake_gmail.new_message("muu@example.fi", "Eri asia", "Ei liity.", at=NOW + 21 * DAY)
+    late = {}
+
+    def reply_and_sync():
+        assert _thread(conn, tid)["erasing_at"]                        # fenced before any external call
+        late["id"] = fake_gmail.new_message(email, "Vielä yksi asia", "Hei, ehtisitkö vastata?", at=NOW + 22 * DAY)
+        late["cc"] = fake_gmail.new_message(email, "Ja toinen", "Hei taas.", at=NOW + 22 * DAY + timedelta(minutes=5))
+        fake_gmail.page_size = 1                                       # the sweep follows every page
+        other_conn = connect(outreach_settings.database)
+        late["ledger"] = _sync(other_conn, outreach_settings, NOW + 22 * DAY + timedelta(hours=1))
+        other_conn.close()
+
+    _erasure_paused(monkeypatch, reply_and_sync)
+    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings),
+                           at=NOW + 22 * DAY)
+    assert late["ledger"].counts["ignored: erasure in progress"] == 2
+    assert "inbound: manual" not in late["ledger"].counts
+    row = _thread(conn, tid)
+    assert (row["close_reason"], row["journalist_id"], row["gmail_thread_id"]) == ("no_reply", None, None)
+    assert row["closed_at"] == _ts(NOW + 21 * DAY) and row["erasing_at"]
+    assert _inbound(conn, tid) == []
+    assert result["gmail_threads_trashed"] == 3                         # the known thread and the two swept
+    assert all("TRASH" in fake_gmail.messages[late[k]]["labelIds"] for k in ("id", "cc"))
+    assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values() if m["threadId"] == gthread)
+    assert "TRASH" not in fake_gmail.messages[other]["labelIds"]       # someone else's mail stays
+    assert key not in fake_taskbuddy.tasks
+
+
+def test_an_approved_draft_on_a_fenced_conversation_is_not_claimed(conn, outreach_settings, fake_gmail,
+                                                                   fake_taskbuddy, monkeypatch):
+    """PLT-V-001: during an erasure paused after its Gmail snapshot (before its Task Buddy calls),
+    the agent's answer draft on the closed-then-fenced conversation is approved and `outreach send`
+    runs on another connection: nothing is claimed or sent, and the task gets no comment."""
+    from press_db import people
+    from press_db.db import connect
+    from test_outreach_send import _out
+
+    tid, key, jid, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_gmail.reply(gthread, email, "Kiitos, kerro lisää.", at=NOW + DAY)
+    _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'replied_closed' WHERE id = ?",
+                 (_ts(NOW + 15 * DAY), tid))
+    sends = fake_gmail.count("send")
+    late = {}
+
+    def approve_and_send():
+        # A reopen that slipped past the fence (as before PLT-V-001) must not let the claim through.
+        conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ?", (tid,))
+        _draft(fake_taskbuddy, key, body="Hei,\n\ntässä vastaus.\n")
+        comments = len(_comments(fake_taskbuddy, key))
+        other_conn = connect(outreach_settings.database)
+        late["ledger"] = _send(other_conn, outreach_settings, NOW + 16 * DAY)
+        other_conn.close()
+        late["comments"] = len(_comments(fake_taskbuddy, key)) - comments
+
+    _erasure_paused(monkeypatch, approve_and_send, TaskBuddy, "update_task")
+    people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings),
+                  at=NOW + 16 * DAY)
+    assert late["ledger"].counts["skipped: erasure in progress"] == 1
+    assert late["comments"] == 0
+    assert fake_gmail.count("send") == sends and [r["kind"] for r in _out(conn, tid)] == ["first"]
+
+
+def test_sync_leaves_the_task_of_a_fenced_conversation_alone(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """PLT-V-001: while an erasure runs, the agent's `opt-out` label and a pending merge notice on a
+    fenced conversation write nothing (no comment, no suppression, no status): the erasure deletes
+    the task."""
+    tid, key, _, email, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.act("tasks.update", {"task": key, "add_labels": ["opt-out"]}, "press-outreach")
+    conn.execute("UPDATE outreach_threads SET erasing_at = ?, merge_notice = 'pending' WHERE id = ?",
+                 (_ts(NOW), tid))
+    comments = _comments(fake_taskbuddy, key)
+    ledger = _sync(conn, outreach_settings, NOW + DAY)
+    assert ledger.counts["ignored: erasure in progress"] == 1
+    assert "opt-out label: closed" not in ledger.counts and "merged: task closed" not in ledger.counts
+    assert _comments(fake_taskbuddy, key) == comments and fake_taskbuddy.task(key)["status"] != "done"
+    assert not conn.execute("SELECT 1 FROM suppression_list WHERE email = ?", (email,)).fetchone()
+    assert _thread(conn, tid)["merge_notice"] == "pending"
+
+
 def test_a_reply_in_the_older_of_two_gmail_threads_is_answered_there(conn, outreach_settings, fake_gmail,
                                                                     fake_taskbuddy):
     """V4b: the journalist wrote first in a new Gmail thread, then answers in the original one; the

@@ -108,18 +108,26 @@ class Gmail:
     def list_ids(self, q: str, max_results: int | None = None) -> list[str]:
         """Message ids matching a Gmail search, newest first, following nextPageToken to the last
         page (VOL-58 review M19: a backlog after an outage is read whole); max_results caps it."""
-        ids: list[str] = []
+        return [m["id"] for m in self._list(q, max_results)]
+
+    def list_thread_ids(self, q: str) -> list[str]:
+        """The Gmail threads of every message matching a search (all pages), each once, newest
+        first. Like list_ids it leaves out the trash and spam (erasure sweep, PLT-V-001)."""
+        return list(dict.fromkeys(m["threadId"] for m in self._list(q, None)))
+
+    def _list(self, q: str, max_results: int | None) -> list[dict]:
+        found: list[dict] = []
         token = None
-        while max_results is None or len(ids) < max_results:
-            params = {"q": q, "maxResults": 500 if max_results is None else min(500, max_results - len(ids))}
+        while max_results is None or len(found) < max_results:
+            params = {"q": q, "maxResults": 500 if max_results is None else min(500, max_results - len(found))}
             if token:
                 params["pageToken"] = token
             data = self._request("GET", "/messages", "Gmail list", params=params)
-            ids += [m["id"] for m in data.get("messages") or []]
+            found += data.get("messages") or []
             token = data.get("nextPageToken")
             if not token:
                 break
-        return ids if max_results is None else ids[:max_results]
+        return found if max_results is None else found[:max_results]
 
     def get(self, message_id: str) -> Message:
         data = self._request("GET", f"/messages/{message_id}", "Gmail get", params={"format": "full"})

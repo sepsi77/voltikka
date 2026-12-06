@@ -14,8 +14,12 @@ recorded messages, so mail in an earlier Gmail thread of the conversation still 
 delivery report by the original Message-ID in its text; an unmatched message from a known
 journalist's address goes to that journalist's newest thread (agent decision D8). Mail matching a
 conversation a merge closed goes to the conversation it was merged into (`merged_into`, V4); a
-merged or erased (`deleted`) row is never reopened. A reply or journalist-started message makes its
-Gmail thread the answer target, so the answer goes where the journalist wrote (V4).
+merged or erased (`deleted`) row is never reopened. Mail that matches a conversation an erasure
+fenced (`erasing_at`, open or closed) is left in Gmail unrecorded (ledger `ignored: erasure in
+progress`): nothing reopens, records into or routes to it, and the erasure's address sweep trashes
+it (PLT-V-001). The fenced rows also skip the opt-out labels, merge notices and timing rules. A
+reply or journalist-started message makes its Gmail thread the answer target, so the answer goes
+where the journalist wrote (V4).
 Classification order: bounce (a delivery report whose Action is failed; other reports are
 auto), auto-reply, opt-out (words in the reply's own text, quotes excluded), reply. Mail from
 unknown senders stays in Gmail unrecorded. DMARC aggregate reports come to this mailbox on purpose
@@ -200,6 +204,8 @@ class _Sync(_Run):
             thread = self._bounced_thread(msg) or thread
             if not thread:
                 return self.ledger.count("ignored: unmatched delivery report")
+            if thread["erasing_at"]:
+                return self.ledger.count("ignored: erasure in progress")
             if not _failed(msg):
                 return self._auto(thread, msg)   # a delay or success notice is not a failure
             return self._bounce(thread, msg)
@@ -210,6 +216,8 @@ class _Sync(_Run):
             if thread is None:
                 return self.ledger.count("ignored: unknown sender" if not auto else "ignored: unmatched auto-reply")
             started = True
+        if thread["erasing_at"]:
+            return self.ledger.count("ignored: erasure in progress")
         own = own_text(msg.text)
         if auto:
             return self._auto(thread, msg)
@@ -218,8 +226,8 @@ class _Sync(_Run):
         self._reply(thread, msg, "manual" if started else "reply", own)
 
     def _auto(self, thread, msg) -> None:
-        self._record(thread["id"], "in", "auto", msg, "received")
-        self.ledger.count("inbound: auto")
+        if self._record(thread["id"], "in", "auto", msg, "received"):
+            self.ledger.count("inbound: auto")
 
     def _bounce(self, thread, msg) -> None:
         day = outreach.helsinki_date(msg.date)
@@ -229,8 +237,8 @@ class _Sync(_Run):
         self._close(thread["id"], "bounce")
         self._end_task(thread, f"Bounced ({day}): mail to {email} could not be delivered. The address is marked "
                                "invalid and the conversation is closed.")
-        self._record(thread["id"], "in", "bounce", msg, "received")
-        self.ledger.count("inbound: bounce")
+        if self._record(thread["id"], "in", "bounce", msg, "received"):
+            self.ledger.count("inbound: bounce")
 
     def _opt_out(self, thread, msg) -> None:
         day = outreach.helsinki_date(msg.date)
@@ -238,8 +246,8 @@ class _Sync(_Run):
         self._close(thread["id"], "opt_out")
         self._end_task(thread, f"Opt-out ({day}): the journalist asked not to get more messages. "
                                f"Suppressed: {', '.join(emails)}. Nothing is sent; the conversation is closed.")
-        self._record(thread["id"], "in", "opt_out", msg, "received")
-        self.ledger.count("inbound: opt_out")
+        if self._record(thread["id"], "in", "opt_out", msg, "received"):
+            self.ledger.count("inbound: opt_out")
 
     def _reply(self, thread, msg, kind: str, own: str) -> None:
         """A reply, or a journalist-started message (manual, D8): approval off, the own text to the
@@ -259,10 +267,11 @@ class _Sync(_Run):
                 self.ledger.count("task missing")
         self._reopen(thread["id"])
         # Answers go where the journalist wrote: the thread they started (D8), or the earlier Gmail
-        # thread of the conversation they replied in (V4).
-        self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ?", (msg.thread_id, thread["id"]))
-        self._record(thread["id"], "in", kind, msg, "received")
-        self.ledger.count(f"inbound: {kind}")
+        # thread of the conversation they replied in (V4). Never on a row an erasure fenced meanwhile.
+        self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ? AND erasing_at IS NULL",
+                          (msg.thread_id, thread["id"]))
+        if self._record(thread["id"], "in", kind, msg, "received"):
+            self.ledger.count(f"inbound: {kind}")
 
     def _sent(self, msg) -> None:
         """Seppo answered in Gmail: a sent message in a conversation's Gmail thread press.db does not
@@ -274,6 +283,8 @@ class _Sync(_Run):
         thread = self._gmail_thread(msg.thread_id)
         if thread is None:
             return self.ledger.count("ignored: sent mail outside conversations")
+        if thread["erasing_at"]:
+            return self.ledger.count("ignored: erasure in progress")
         key = thread["tb_task_key"]
         if key:
             text = f"Seppo answered in Gmail ({outreach.helsinki_date(msg.date)})\n\nGmail message at {msg.date}."
@@ -285,8 +296,8 @@ class _Sync(_Run):
             except NotFound:
                 self.ledger.count("task missing")
         self._reopen(thread["id"])
-        self._record(thread["id"], "out", "manual", msg, "sent")
-        self.ledger.count("sent: manual")
+        if self._record(thread["id"], "out", "manual", msg, "sent"):
+            self.ledger.count("sent: manual")
 
     # -- (2) the agent's opt-out label --------------------------------------------------------
     def apply_opt_out_labels(self) -> None:
@@ -297,6 +308,9 @@ class _Sync(_Run):
         for task in self._tb(self.tb.list_tasks, labels=["outreach", "opt-out"], status=OPEN_STATUSES):
             thread = self._thread(task["key"])
             if thread is None:
+                continue
+            if thread["erasing_at"]:
+                self.ledger.count("ignored: erasure in progress")   # the erasure deletes the task
                 continue
             emails = self._suppress([thread["recipient_email"]], f"opt-out reply {self.today}")
             self._close(thread["id"], "opt_out")
@@ -311,7 +325,8 @@ class _Sync(_Run):
         names the conversation that goes on, then `approved` off and done. Resumable: the notice
         stays pending until Task Buddy took both."""
         for thread in self.conn.execute(
-                "SELECT * FROM outreach_threads WHERE merge_notice = 'pending' ORDER BY id").fetchall():
+                "SELECT * FROM outreach_threads WHERE merge_notice = 'pending' AND erasing_at IS NULL "
+                "ORDER BY id").fetchall():
             if not thread["tb_task_key"] and thread["marker"]:
                 # A task whose create answer was lost is found by the stored marker.
                 found = self._tb(self.tb.find_by_marker, thread["marker"])
@@ -337,7 +352,7 @@ class _Sync(_Run):
         close_days = timedelta(days=int(self.settings.get("outreach.close_after_days", 14)))
         for thread in self.conn.execute(
                 "SELECT * FROM outreach_threads WHERE closed_at IS NULL AND tb_task_key IS NOT NULL "
-                "AND journalist_id IS NOT NULL ORDER BY id").fetchall():
+                "AND journalist_id IS NOT NULL AND erasing_at IS NULL ORDER BY id").fetchall():
             rows = self.conn.execute("SELECT * FROM outreach_messages WHERE thread_id = ?", (thread["id"],)).fetchall()
             if any(r["state"] == "sending" for r in rows):
                 continue   # a send in doubt: `outreach send` resolves it first
@@ -447,15 +462,25 @@ class _Sync(_Run):
         return done
 
     def _reopen(self, thread_id: int) -> None:
-        """A closed conversation opens again, except one a merge (`merged`) or an erasure in progress
-        (`deleted`) closed: those never come back (V2, V4)."""
+        """A closed conversation opens again, except one a merge (`merged`) or an erasure (`deleted`)
+        closed, or one an erasure fenced (`erasing_at`, a closed one too): those never come back
+        (V2, V4, PLT-V-001). The fence is in the statement, so one set after the read holds."""
         self.conn.execute("UPDATE outreach_threads SET closed_at = NULL, close_reason = NULL WHERE id = ? "
-                          "AND COALESCE(close_reason, '') NOT IN ('merged', 'deleted')", (thread_id,))
+                          "AND COALESCE(close_reason, '') NOT IN ('merged', 'deleted') AND erasing_at IS NULL",
+                          (thread_id,))
 
-    def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> None:
-        self.conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
-                          "gmail_thread_id, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                          (thread_id, direction, kind, msg.rfc_message_id, msg.id, msg.thread_id, state, msg.date))
+    def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> bool:
+        """One message row; False (nothing written) when an erasure fenced the conversation after
+        it was read (PLT-V-001): the mail stays in Gmail for the erasure's address sweep."""
+        cur = self.conn.execute(
+            "INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
+            "gmail_thread_id, state, at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM outreach_threads "
+            "WHERE id = ? AND erasing_at IS NULL)",
+            (thread_id, direction, kind, msg.rfc_message_id, msg.id, msg.thread_id, state, msg.date, thread_id))
+        if cur.rowcount != 1:
+            self.ledger.count("ignored: erasure in progress")
+            return False
+        return True
 
     def _gmail_thread(self, gmail_thread_id: str):
         """The conversation of a Gmail thread: its current reply target (outreach_threads) or the

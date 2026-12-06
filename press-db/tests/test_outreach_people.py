@@ -104,12 +104,31 @@ def test_a_service_failure_leaves_press_db_unchanged_and_a_rerun_finishes(conn, 
     with pytest.raises(ApiError):
         people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
     assert conn.execute("SELECT journalist_id, tb_task_key FROM outreach_threads").fetchone()[:] == (jid, key)
+    # Only the fence (PLT-V-001) is written: it stays for the rerun, and the closed row keeps its reason.
+    fence = conn.execute("SELECT erasing_at, close_reason FROM outreach_threads").fetchone()
+    assert fence["erasing_at"] and fence["close_reason"] == "deleted"
     assert conn.execute("SELECT 1 FROM contacts WHERE journalist_id = ?", (jid,)).fetchone()
     assert key not in fake_taskbuddy.tasks          # the task was deleted before Gmail failed
 
     result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
     assert (result["outreach_tasks_deleted"], result["gmail_threads_trashed"]) == (0, 1)
     assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone()
+
+
+def test_a_fenced_person_gets_no_new_first_message(conn, settings):
+    """PLT-V-001: while an erasure runs (a conversation fenced), `outreach plan` and `outreach
+    send` refuse a first message to the person, so no conversation the erasure does not know of
+    starts."""
+    from press_db import outreach
+
+    jid, outlet = _journalist(conn)
+    tid = _thread(conn, jid, outlet, closed=True)
+    conn.execute("UPDATE outreach_messages SET at = '2025-01-01T00:00:00Z'")   # no gap rule in the way
+    today = outreach.helsinki_today()
+    assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch", today) is None
+    conn.execute("UPDATE outreach_threads SET erasing_at = ? WHERE id = ?", (now(), tid))
+    assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch", today) == \
+        "erasure in progress"
 
 
 def test_merge_moves_conversations_and_keeps_both_rows_of_a_shared_batch(conn):
