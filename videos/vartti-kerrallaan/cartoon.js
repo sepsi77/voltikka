@@ -51,6 +51,7 @@ function shape(ctx, pts, t, seed, { fill, stroke = INK, width = LINE, amp = 1.6 
 const blob = (ctx, cx, cy, rx, ry, t, seed, o) => shape(ctx, ellipsePts(cx, cy, rx, ry), t, seed, o);
 const box = (ctx, x, y, w, h, r, t, seed, o) => shape(ctx, rrectPts(x, y, w, h, r), t, seed, o);
 function inkLine(ctx, pts, t, seed, { color = INK, width = LINE, amp = 1.2, cap = 'round' } = {}) {
+    if (pts.length < 2) return; // e.g. a panel still off-screen
     const j = jitter(pts, t, seed, amp);
     ctx.beginPath(); ctx.moveTo(j[0][0], j[0][1]);
     for (let i = 1; i < j.length; i++) ctx.lineTo(j[i][0], j[i][1]);
