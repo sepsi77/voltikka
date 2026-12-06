@@ -29,6 +29,7 @@
                 ['sailytys', 'Tietojen säilytys'],
                 ['luovuttaminen', 'Tietojen luovuttaminen'],
                 ['oikeudet', 'Käyttäjän oikeudet'],
+                ['toimittajat', 'Toimittajien tiedot'],
                 ['yhteys', 'Yhteydenotot'],
             ]" />
 
@@ -208,6 +209,100 @@
                         pyytää lisätietoja. Sinulla voi tilanteesta riippuen olla oikeus saada pääsy tietoihin, pyytää tietojen
                         korjaamista tai poistamista sekä vastustaa tietojen käsittelyä.
                     </p>
+                </section>
+
+                {{-- Toimittajien tiedot (VOL-58): press-db and journalist outreach. Facts: press-db/README.md, press-db/AGENTS.md. --}}
+                <section id="toimittajat" class="vk-lr-section">
+                    <x-site.section-heading size="compact" wave="150">Toimittajien tiedot</x-site.section-heading>
+                    <p class="vk-lr-text">
+                        Tämä kohta koskee toimittajia, jotka kirjoittavat sähkön hinnasta. Keräämme heistä työhön liittyviä
+                        tietoja, jotta voimme kertoa Voltikkan aineistosta toimittajille, joiden aiheisiin se liittyy.
+                    </p>
+
+                    <div class="flex flex-col gap-4">
+                        <div class="vk-lr-subsection">
+                            <h3 class="vk-lr-h3">Mitä tietoja ja mistä</h3>
+                            <ul class="vk-lr-list vk-lr-text">
+                                <li>nimi, media, jolle kirjoitat, sekä työnimike ja osasto, jos media on julkaissut ne</li>
+                                <li>sähkön hintaa käsittelevät juttusi: otsikko, osoite, julkaisupäivä, aiheet ja lyhyt tiivistelmä</li>
+                                <li>arvio siitä, kuinka paljon olet kirjoittanut aiheesta viime kuukausina</li>
+                                <li>työsähköpostiosoite, julkaistu työpuhelinnumero, median kirjoittajasivusi ja sosiaalisen median
+                                    profiili, johon kirjoittajasivu linkittää</li>
+                                <li>sähköpostiosoitteen tarkistuksen tulos</li>
+                                <li>lähettämiemme viestien päivät ja tyyppi sekä se, vastasitko tai kieltäydyitkö viesteistä</li>
+                            </ul>
+                            <p class="vk-lr-text">
+                                Tiedot ovat peräisin julkaistuista jutuista ja niiden kirjoittajatiedoista, jotka löydämme Googlen
+                                uutishausta sekä medioiden uutissyötteistä, sekä medioiden julkaisemista yhteystieto- ja
+                                kirjoittajasivuista. Jos media kertoo sähköpostiosoitteidensa muodon, voimme muodostaa
+                                osoitteesi sen mukaan. Jokaisen yhteystiedon lähde ja keruupäivä tallennetaan. Emme hae tietoja
+                                LinkedInistä tai kirjautumisen takaa, emmekä tallenna juttujen koko tekstiä.
+                            </p>
+                        </div>
+
+                        <div class="vk-lr-subsection">
+                            <h3 class="vk-lr-h3">Mihin käytämme tietoja</h3>
+                            <p class="vk-lr-text">
+                                Lähetämme sinulle henkilökohtaisen sähköpostin, kun julkaisemme kuukausittaisen
+                                markkinakatsauksen tai kun aineistomme täydentää juttua, jonka olet kirjoittanut. Viestin lähettää
+                                {{ \App\Livewire\AboutPage::MAINTAINER_NAME }} voltikka.fi-osoitteesta. Ihminen lukee ja hyväksyy
+                                jokaisen viestin ennen lähettämistä. Jos et vastaa, voit saada samaan viestiketjuun yhden
+                                jatkoviestin. Uusia viestejä lähetämme enintään yhden 30 päivässä, ja vain osoitteeseen, jonka
+                                olemassaolo on tarkistettu.
+                            </p>
+                            <p class="vk-lr-text">
+                                Käsittelyn peruste on oikeutettu etu (EU:n yleisen tietosuoja-asetuksen 6 artiklan 1 kohdan
+                                f alakohta): lähetämme aineistoa, joka liittyy aiheeseen, josta kirjoitat työksesi. Käsittelemme
+                                vain työhösi liittyviä tietoja.
+                            </p>
+                        </div>
+
+                        <div class="vk-lr-subsection">
+                            <h3 class="vk-lr-h3">Palveluntarjoajat</h3>
+                            <ul class="vk-lr-list vk-lr-text">
+                                <li>Google (Google Workspace): viestit lähetetään ja vastaukset luetaan Voltikkan
+                                    sähköpostilaatikossa.</li>
+                                <li>Bouncer tarkistaa, onko työsähköpostiosoite olemassa. Se kysyy asiaa vastaanottavalta
+                                    postipalvelimelta eikä lähetä sinulle viestiä.</li>
+                                <li>OpenRouter välittää jutun ja toimituksen yhteystietosivun tekstin kielimallille, joka poimii
+                                    kirjoittajan, aiheet ja tiivistelmän. Emme tallenna koko tekstiä.</li>
+                                <li>Anthropic: kielimalli kirjoittaa viestiluonnoksen julkaistujen juttujesi ja Voltikkan
+                                    aineiston pohjalta. Ihminen tarkistaa luonnoksen.</li>
+                            </ul>
+                        </div>
+
+                        <div class="vk-lr-subsection">
+                            <h3 class="vk-lr-h3">Säilytys</h3>
+                            <p class="vk-lr-text">
+                                Säilytämme tietoja niin kauan kuin kirjoitat sähkön hinnasta. Jos sinulta ei ole 120 päivään
+                                ilmestynyt aiheesta juttua pääasiallisessa mediassasi, emme lähetä sinulle enää viestejä. Tiedot jäävät silloin
+                                tietokantaan, kunnes pyydät niiden poistamista. Sähköpostiosoitteen tarkistamme uudelleen
+                                90 päivän välein. Viestit ja vastauksesi säilyvät sähköpostilaatikossamme, kunnes pyydät
+                                poistamista.
+                            </p>
+                        </div>
+
+                        <div class="vk-lr-subsection">
+                            <h3 class="vk-lr-h3">Kielto ja poisto</h3>
+                            <p class="vk-lr-text">
+                                Voit vastustaa käsittelyä milloin tahansa. Kun vastaat mihin tahansa viestiimme ”ei kiitos”,
+                                osoitteesi lisätään estolistalle, emmekä lähetä siihen enää mitään.
+                            </p>
+                            <p class="vk-lr-text">
+                                Voit myös pyytää tietojesi poistamista kohdassa
+                                <a href="#yhteys" class="vk-text-link vk-focus">yhteydenotot</a> mainitusta osoitteesta.
+                                Poistamme silloin nimesi, yhteystietosi ja viestiketjusi. Juttujesi tiedot jäävät tietokantaan
+                                ilman nimeäsi, ja viestien määrät jäävät tilastoon ilman tunnistetietoja. Jotta nimesi ei palaisi
+                                uusista jutuista, sähköpostiosoitteesi jää estolistalle ja nimestäsi tallennetaan tiiviste, josta
+                                nimeä ei voi lukea. Poisto ei ulotu varmuuskopioihin, jotka poistuvat noin kahden vuoden kuluessa.
+                                Jos palautamme varmuuskopion, teemme poiston uudelleen.
+                            </p>
+                            <p class="vk-lr-text">
+                                Sinulla on oikeus saada pääsy tietoihisi ja pyytää niiden korjaamista. Voit myös tehdä valituksen
+                                tietosuojaviranomaiselle, Suomessa tietosuojavaltuutetun toimistolle.
+                            </p>
+                        </div>
+                    </div>
                 </section>
 
                 {{-- Yhteydenotot --}}
