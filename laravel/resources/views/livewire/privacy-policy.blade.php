@@ -284,11 +284,10 @@
                         <div class="vk-lr-subsection">
                             <h3 class="vk-lr-h3">Säilytys</h3>
                             <p class="vk-lr-text">
-                                Säilytämme tietojasi, kunnes pyydät niiden poistamista. Jos sinulta ei ole 120 päivään ilmestynyt
-                                sähkön hinnasta juttua pääasiallisessa mediassasi, emme aloita kanssasi uusia viestiketjuja. Jo
-                                aloitetussa ketjussa voimme silti lähettää yhden jatkoviestin tai vastata viestiisi.
-                                Sähköpostiosoitteesi tarkistamme uudelleen, kun edellisestä tarkistuksesta on kulunut yli
-                                90 päivää. Viestit, viestiluonnokset ja vastauksesi säilyvät sähköpostilaatikossamme ja
+                                Säilytämme tietojasi, kunnes pyydät niiden poistamista. Tarkistamme säännöllisesti, kirjoitatko
+                                yhä sähkön hinnasta. Jos et ole kirjoittanut siitä moneen kuukauteen, emme aloita kanssasi uusia
+                                viestiketjuja. Jo aloitetussa ketjussa voimme silti lähettää yhden jatkoviestin tai vastata
+                                viestiisi. Viestit, viestiluonnokset ja vastauksesi säilyvät sähköpostilaatikossamme ja
                                 Task Buddyssa, kunnes pyydät poistamista.
                             </p>
                         </div>
