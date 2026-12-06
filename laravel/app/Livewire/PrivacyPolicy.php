@@ -13,6 +13,9 @@ use Livewire\Component;
  * Analytics uses cookieless Plausible (loaded through Google Tag Manager) and first-party seller-link events without visitor
  * or session IDs. Ordinary server and error logs can also exist.
  *
+ * Section #toimittajat (VOL-58) covers the journalist data in press-db and the outreach email;
+ * its facts come from press-db/README.md and press-db/AGENTS.md. Keep it in step with them.
+ *
  * Contact email reuses AboutPage::CONTACT_EMAIL via the click-to-reveal <x-obfuscated-email>
  * so the address is not harvested from the HTML source.
  */
@@ -23,7 +26,7 @@ class PrivacyPolicy extends Component
      * "Päivitetty viimeksi" stamp and the sitemap <lastmod>. Bump only when the policy
      * text actually changes — not on every deploy.
      */
-    public const LAST_UPDATED = '2026-10-30';
+    public const LAST_UPDATED = '2026-12-06';
 
     public function render()
     {

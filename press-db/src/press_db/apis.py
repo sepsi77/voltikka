@@ -1,4 +1,4 @@
-"""DataForSEO Google News, OpenRouter and Bouncer clients."""
+"""DataForSEO Google News, OpenRouter and Bouncer clients, and the shared API errors and retry rule."""
 
 from __future__ import annotations
 
@@ -12,7 +12,25 @@ from .ledger import Ledger
 
 
 class ApiError(RuntimeError):
-    pass
+    """A failed API call. status is the HTTP status when there was an answer (0 for a network error)."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class NotFound(ApiError):
+    """HTTP 404: the thing is gone (deleted task, message or thread), not a service failure."""
+
+
+class Conflict(ApiError):
+    """HTTP 409: a write lost a race, e.g. a Task Buddy document is at another revision."""
+
+
+class Uncertain(ApiError):
+    """A write that is not safe to repeat may or may not have happened: the request was sent and no
+    clear answer came back (timeout, dropped connection, 5xx). Never retried; the caller looks up
+    the result (Gmail by Message-ID, Task Buddy by marker)."""
 
 
 class GoogleNews:
@@ -198,3 +216,35 @@ class Bouncer:
             self.ledger.flush()   # the charge is stored before the caller stores the check
             return data
         raise ApiError("Bouncer: no answer")
+
+
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+
+
+def request_with_retry(do, name: str, idempotent: bool, attempts: int = 4, backoff: float = 2.0) -> httpx.Response:
+    """Run do() (one HTTP request) until it gives a final answer, which is returned as is.
+
+    429 and a failed connection never reached a handler and are retried for every call. A timeout,
+    a dropped connection or a 5xx can come after the server acted, so they are retried only for an
+    idempotent call; for any other call they raise Uncertain at once. Messages name the call and
+    the status only, never a token or a URL with credentials."""
+    last: ApiError | None = None
+    for attempt in range(attempts):
+        try:
+            r = do()
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            last = ApiError(f"{name}: {type(exc).__name__}", 0)
+        except httpx.HTTPError as exc:
+            if not idempotent:
+                raise Uncertain(f"{name}: {type(exc).__name__}", 0) from None
+            last = ApiError(f"{name}: {type(exc).__name__}", 0)
+        else:
+            if r.status_code == 429 or (idempotent and r.status_code in RETRY_STATUSES):
+                last = ApiError(f"{name}: HTTP {r.status_code}", r.status_code)
+            elif not idempotent and r.status_code >= 500:
+                raise Uncertain(f"{name}: HTTP {r.status_code}", r.status_code)
+            else:
+                return r
+        if attempt < attempts - 1:
+            time.sleep(backoff * (attempt + 1))
+    raise last

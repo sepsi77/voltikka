@@ -88,3 +88,28 @@ schedule:
   discover_and_enrich: "15 6 * * *"
   contacts: "30 7 * * 1"
   freshness: "0 8 1 * *"
+
+# Journalist outreach (VOL-58). Task Buddy tasks per conversation, sends from the outreach mailbox.
+# Env (worker only; AGENTS.md "Outreach mailbox"): OUTREACH_GMAIL_CLIENT_ID, OUTREACH_GMAIL_CLIENT_SECRET,
+# OUTREACH_GMAIL_REFRESH_TOKEN, OUTREACH_SENDER, TASKBUDDY_URL, TASKBUDDY_TOKEN, OUTREACH_OWNER.
+outreach:
+  space: voltikka                 # Task Buddy Space of the conversation tasks
+  agent: press-outreach           # drafting agent slug (assignee)
+  sender_name: "Seppo Puusa | Voltikka"
+  site_url: https://voltikka.fi
+  privacy_url: https://voltikka.fi/tietosuoja#toimittajat
+  # The footer every first message and follow-up must carry as one line (the press-outreach skill's
+  # exact line); `outreach send` refuses a draft without it. Answers are exempt.
+  opt_out_line: "Jos et halua jatkossa viestejä Voltikalta, vastaa ”ei kiitos”. Näin käsittelemme tietojasi: {privacy_url}"
+  review: {max_journalists: 25, check_days: 10}     # first 10 days of a month
+  pitch: {max_per_week: 8, article_days: 7}
+  engaged_gap_days: 30
+  cold_gap_days: 90
+  cold_silent_limit: 2            # after 2 silent first messages: no review notices
+  daily_send_cap: 15              # sends of any kind per Helsinki day
+  outlet_week_first_messages: 1   # first messages per outlet per ISO week
+  follow_up_after_days: 7
+  close_after_days: 14
+  sync_overlap_days: 2
+  opt_out_words: ["ei kiitos", "poista", "älä lähetä", "unsubscribe"]
+  gmail: {api_base: "https://gmail.googleapis.com", token_url: "https://oauth2.googleapis.com/token"}

@@ -229,12 +229,13 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
         """UPDATE articles SET canonical_url = ?, outlet_id = ?, title = ?, description = ?, published_at = ?,
            status = 'enriched', attempts = attempts + 1, fetch_method = ?, fetch_error = ?, author_source = ?,
            byline_raw = ?, agency_bylines = ?, is_relevant = ?, angles = ?, summary_fi = ?,
-           mentions_voltikka = ?, competitors_mentioned = ?, llm_scope = ?, enriched_at = ?, content_type = ?
+           mentions_voltikka = ?, competitors_mentioned = ?, llm_scope = ?, enriched_at = ?, content_type = ?,
+           voltikka_alias_match = ?, links_voltikka = ?
            WHERE id = ?""",
         (canonical, outlet_id, o.title, (o.description or "")[:600] or None, o.published_at, o.fetch_method,
          o.error, author_source, byline_raw if relevant else None, jdump(agencies), int(relevant),
          jdump(e["angles"]), e["summary_fi"], int(e["mentions_voltikka"]), jdump(e["competitors_mentioned"]),
-         o.llm_scope, now(), content_type, article_id),
+         o.llm_scope, now(), content_type, _flag(e.get("voltikka_alias_match")), _links(o), article_id),
     )
     conn.execute("DELETE FROM quoted_sources WHERE article_id = ?", (article_id,))
     if relevant:
@@ -248,6 +249,16 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     ledger.count("enriched")
     ledger.count("relevant" if relevant else "not_relevant")
     return True
+
+
+def _flag(value) -> int | None:
+    return None if value is None else int(bool(value))
+
+
+def _links(o: Outcome) -> int | None:
+    """links_voltikka: 1/0 when the content root was read and used (body scope); NULL for a head-only
+    enrichment (ai_restricted outlet, no body text) or no page."""
+    return int(o.ext.links_voltikka) if o.ext and o.llm_scope == "body" else None
 
 
 def classify(content_types: dict, title: str | None, url: str) -> str:
@@ -266,7 +277,13 @@ def classify(content_types: dict, title: str | None, url: str) -> str:
 def reclassify(conn, settings) -> dict:
     """Re-map outlets and apply settings.content_types to stored articles (after config edits).
     Non-article pages lose their author links;
-    a journalist left with no article at all is removed (their rows came only from such pages)."""
+    a journalist left with no article at all is removed (their rows came only from such pages).
+
+    A journalist with an outreach conversation is never hard-deleted here (VOL-58 review M1):
+    SQLite can give a deleted highest id to the next new journalist, who would then inherit the
+    conversation. The row stays with status `invalid_name` (name rules tightened; author links
+    removed) or `orphan` (no article left), which `outreach.first_message_block` blocks. GDPR
+    erasure stays `people.delete`."""
     types = settings.get("content_types") or {}
     outlets = Outlets(conn)
     changed = _clean_names(conn)
@@ -283,11 +300,23 @@ def reclassify(conn, settings) -> dict:
             changed += 1
         if kind != "article":
             conn.execute("DELETE FROM article_authors WHERE article_id = ?", (r["id"],))
-    for j in conn.execute("SELECT id, full_name FROM journalists").fetchall():
+    outreach = "SELECT journalist_id FROM outreach_threads WHERE journalist_id IS NOT NULL"
+    kept = {r[0] for r in conn.execute(outreach)}
+    for j in conn.execute("SELECT id, full_name, status FROM journalists").fetchall():
         if not is_person_name(j["full_name"]):   # name rules tightened since the row was created
-            conn.execute("DELETE FROM journalists WHERE id = ?", (j["id"],))
+            if j["id"] not in kept:
+                conn.execute("DELETE FROM journalists WHERE id = ?", (j["id"],))
+            elif j["status"] != "invalid_name":
+                conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (j["id"],))
+                conn.execute("UPDATE journalists SET status = 'invalid_name' WHERE id = ?", (j["id"],))
+            else:
+                continue
             changed += 1
-    orphans = conn.execute("DELETE FROM journalists WHERE id NOT IN (SELECT journalist_id FROM article_authors)").rowcount
+    orphans = conn.execute("DELETE FROM journalists WHERE id NOT IN (SELECT journalist_id FROM article_authors) "
+                           f"AND id NOT IN ({outreach})").rowcount
+    changed += conn.execute("UPDATE journalists SET status = 'orphan' WHERE status NOT IN ('invalid_name', 'orphan') "
+                            "AND id NOT IN (SELECT journalist_id FROM article_authors) "
+                            f"AND id IN ({outreach})").rowcount
     conn.execute("COMMIT")
     return {"reclassified": changed, "journalists_removed": orphans}
 

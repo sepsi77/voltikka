@@ -40,7 +40,9 @@ def run(conn, settings, ledger) -> None:
                WHERE aa.journalist_id = ? AND a.outlet_id = ?""", (j["id"], primary)).fetchone()[0]
         last_at_primary = _parse(last)
         status = j["status"]
-        if status != "possible_move":
+        # possible_move waits for a review; invalid_name stays (pipeline.reclassify kept the row only
+        # for its outreach history); an orphan becomes a journalist again once it has stories.
+        if status not in ("possible_move", "invalid_name") and (status != "orphan" or stories):
             status = "active" if last_at_primary and (today - last_at_primary).days <= inactive_days else "inactive_at_outlet"
         conn.execute(
             """UPDATE journalists SET primary_outlet_id = ?, status = ?, articles_90d = ?, articles_365d = ?,

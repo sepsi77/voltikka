@@ -6,13 +6,16 @@ import argparse
 import sqlite3
 import sys
 
-from . import contacts, discover, export, people, pipeline, report, scoring
+from . import (contacts, discover, export, outreach, outreach_mail, outreach_sync, outreach_tally, people, pipeline,
+               report, scoring)
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
 from .ledger import BudgetExceeded, Ledger
+from .mail import Gmail
 from .net import Net
 from .outlets import Outlets, sync
+from .taskbuddy import TaskBuddy
 
 
 def _job(conn, settings, name: str, fn) -> str:
@@ -82,6 +85,59 @@ def job_freshness(conn, settings) -> str:
     return _job(conn, settings, "freshness", lambda ledger: scoring.run(conn, settings, ledger))
 
 
+OUTREACH_PLAN_JOBS = {"review": "outreach_plan_reviews", "pitch": "outreach_plan_pitches"}
+
+
+def job_outreach_plan(conn, settings, kind: str) -> str:
+    """kind review (last month's market review notice) or pitch (this ISO week's pitches)."""
+    def run(ledger):
+        outreach.plan(conn, settings, ledger, TaskBuddy(settings), kind, outreach.helsinki_today())
+    return _job(conn, settings, OUTREACH_PLAN_JOBS[kind], run)
+
+
+def job_outreach_send(conn, settings) -> str:
+    """Send the approved drafts (recovering lost sends first); see outreach_mail."""
+    return _job(conn, settings, "outreach_send",
+                lambda ledger: outreach_mail.send(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
+
+
+def job_outreach_sync(conn, settings) -> str:
+    """Read the outreach mailbox (replies, opt-outs, bounces, Seppo's Gmail answers) and apply the
+    follow-up and closing rules; see outreach_sync. Runs before `outreach send`."""
+    return _job(conn, settings, outreach_sync.JOB,
+                lambda ledger: outreach_sync.sync(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
+
+
+def erasure_cleanup(conn, settings) -> int:
+    """The Task Buddy and Gmail clean-up erasures left (VOL-58 D21, people.erasure_cleanup); exit 1
+    while anything is left. Without outreach configured nothing external is done."""
+    configured = not outreach.missing_config(settings)
+    if not configured:
+        print("outreach is not configured: the Task Buddy and Gmail clean-up was not done")
+    result = people.erasure_cleanup(conn, TaskBuddy(settings) if configured else None,
+                                    Gmail(settings) if configured else None)
+    print(people.cleanup_summary(result))
+    return 1 if result["left"] else 0
+
+
+def job_outreach_mail(conn, settings) -> list[str]:
+    """`outreach sync`, then `outreach send` in the same process (VOL-58 review M10): the send runs
+    only after a sync that ended ok, because sync takes `approved` off a task a reply arrived for.
+    A sync that fails or raises sends nothing. The statuses of the jobs that ran."""
+    statuses = [job_outreach_sync(conn, settings)]
+    if statuses[0] != "ok":
+        print(f"outreach mail: sync ended {statuses[0]}; nothing is sent")
+        return statuses
+    return statuses + [job_outreach_send(conn, settings)]
+
+
+def job_outreach_tally(conn, settings) -> str:
+    """Post last month's (and any missed month's) outreach tally comment; see outreach_tally."""
+    return _job(conn, settings, outreach_tally.JOB,
+                lambda ledger: outreach_tally.tally(conn, settings, ledger, TaskBuddy(settings),
+                                                    outreach.helsinki_today()))
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="press-db", description=__doc__)
     p.add_argument("--settings", help="settings.yaml path (default config/settings.yaml or $PRESS_DB_SETTINGS)")
@@ -113,7 +169,15 @@ def main(argv=None) -> int:
     d = sub.add_parser("delete-journalist", help="GDPR erasure of one person")
     d.add_argument("journalist_id", type=int)
     d.add_argument("--reason", required=True)
-    d.add_argument("--no-suppress", action="store_true", help="for data clean-up only, e.g. a misparsed name")
+    d.add_argument("--no-suppress", action="store_true",
+                   help="for data clean-up only, e.g. a misparsed name: the addresses are not suppressed and "
+                        "not swept from Gmail (the conversations' own Gmail threads and tasks still go)")
+    d.add_argument("--force", action="store_true",
+                   help="erase even though an outreach run is `running` or the person has a `sending`/"
+                        "`uncertain` send (only after checking that no outreach process runs, since a crashed run "
+                        "stays `running`, and after trashing such a send by hand in Gmail Sent)")
+    sub.add_parser("erasure-cleanup", help="retry the Task Buddy and Gmail clean-up of earlier erasures "
+                                           "(exit 1 while anything is left)")
     s = sub.add_parser("suppress", help="add an email address (or with --name a person's name) to the suppression lists")
     s.add_argument("email", nargs="?")
     s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
@@ -136,9 +200,24 @@ def main(argv=None) -> int:
     sc.add_argument("-n", type=int, default=30)
     sc.add_argument("--seed", type=int)
     sub.add_parser("crontab", help="print cron lines for the configured schedule")
+    o = sub.add_parser("outreach", help="journalist outreach (VOL-58): conversation tasks, outreach mailbox")
+    osub = o.add_subparsers(dest="outreach_cmd", required=True)
+    op = osub.add_parser("plan", help="open Task Buddy conversation tasks for a review notice or the week's pitches")
+    which = op.add_mutually_exclusive_group(required=True)
+    which.add_argument("--reviews", action="store_true", help="last month's market review, once it is published")
+    which.add_argument("--pitches", action="store_true", help="journalists with a new relevant article")
+    osub.add_parser("mail", help="sync, then send in one process (the schedule's command); no send after a "
+                                 "failed sync")
+    osub.add_parser("send", help="send approved drafts from the outreach mailbox (Seppo's approval only)")
+    osub.add_parser("sync", help="read replies, opt-outs and bounces from the outreach mailbox; follow-ups, closing")
+    osub.add_parser("tally", help="monthly tally comment on the Task Buddy task \"Outreach tally\"")
     args = p.parse_args(argv)
 
     settings = load_settings(args.settings)
+    if args.cmd == "outreach" and (missing := outreach.missing_config(settings)):
+        # Before the mailbox and Task Buddy setup: a scheduled step is a quiet no-op, not a failure.
+        print(f"outreach {args.outreach_cmd}: skipped (not configured: {', '.join(missing)})")
+        return 0
     if args.cmd == "mark-email" and not args.apply:
         # Preview: read only, no sync. An existing database is opened read-only.
         uri = f"{settings.database.resolve().as_uri()}?mode=ro"   # encoded: a # or ? in the path stays a path
@@ -180,14 +259,39 @@ def main(argv=None) -> int:
                 first_exc = first_exc or exc
         if first_exc:
             raise first_exc
+    elif args.cmd == "outreach" and args.outreach_cmd == "plan":
+        statuses.append(job_outreach_plan(conn, settings, "review" if args.reviews else "pitch"))
+    elif args.cmd == "outreach" and args.outreach_cmd == "mail":
+        statuses += job_outreach_mail(conn, settings)
+    elif args.cmd == "outreach" and args.outreach_cmd == "send":
+        statuses.append(job_outreach_send(conn, settings))
+    elif args.cmd == "outreach" and args.outreach_cmd == "sync":
+        statuses.append(job_outreach_sync(conn, settings))
+    elif args.cmd == "outreach" and args.outreach_cmd == "tally":
+        statuses.append(job_outreach_tally(conn, settings))
     elif args.cmd == "export":
         n = export.journalists_csv(conn, args.out, min_articles=args.min_articles, window_days=args.window_days,
                                    angle=args.angle, outlet_type=args.outlet_type,
                                    active_within_days=args.active_within_days, min_score=args.min_score)
         print(f"wrote {n} journalists to {args.out}")
     elif args.cmd == "delete-journalist":
-        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
+        # press.db first, in one transaction; then the Task Buddy and Gmail clean-up it recorded
+        # (VOL-58 D21). What is left is retried by `erasure-cleanup`. D22: refused while an
+        # outreach run is `running` or the person has a `sending`/`uncertain` send.
+        try:
+            result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
+                                   force=args.force)
+        except people.OutreachRunning as exc:
+            print(f"delete-journalist refused, nothing changed: {exc}. A run in progress: wait for it to finish "
+                  "(or pause the press-db group's schedules: press-db/AGENTS.md, \"Release procedure for the "
+                  "press-db group\") and run it again; a run that crashed stays `running`: check that no outreach "
+                  "process runs, then add --force. An unconfirmed send: find it in Gmail Sent by its Message-ID "
+                  "and trash it by hand, then add --force.")
+            return 2
         print(f"deleted journalist {args.journalist_id}: {result}")
+        return erasure_cleanup(conn, settings)
+    elif args.cmd == "erasure-cleanup":
+        return erasure_cleanup(conn, settings)
     elif args.cmd == "suppress":
         if not (args.email or args.name):
             p.error("suppress needs an email address, --name, or both")
