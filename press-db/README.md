@@ -196,6 +196,12 @@ addresses are never sent.
 | undeliverable | `invalid` | contact removed; the pattern and staff pages do not add it back for 90 days |
 | risky, unknown, or a domain that accepts every address (bonniernews.fi) | `unknown` | unchanged |
 
+A domain where Bouncer never decides (at least 5 checks, all unknown: on 2026-12-06 hs.fi,
+iltasanomat.fi, sanoma.com and bonniernews.fi) is skipped, because another check would only come
+back unknown again. One address per such domain is still checked once every 90 days; a decided
+result ends the skip. Yle stays checked: it accepts most addresses, but its checks still find ones
+that bounce.
+
 Each result is stored in `email_checks` (result, Bouncer status and reason, time). A check costs one
 credit ($0.008; unknown results are free) and counts toward the `contacts` budget. Without credits
 (HTTP 402) the step stops and the rest wait for the next week.

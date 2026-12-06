@@ -181,6 +181,7 @@ def verify_emails(conn, settings, ledger) -> None:
         "SELECT DISTINCT c.value FROM contacts c LEFT JOIN email_checks e ON e.email = c.value "
         "WHERE c.type = 'email' AND c.value NOT IN (SELECT email FROM suppression_list) "
         "AND (e.checked_at IS NULL OR e.checked_at < ?) ORDER BY c.value", (_cutoff(settings),))]
+    emails = _skip_unverifiable_domains(conn, settings, ledger, emails)
     for email in emails:
         try:
             data = bouncer.verify(email)
@@ -199,6 +200,33 @@ def verify_emails(conn, settings, ledger) -> None:
         record_check(conn, email, result, data.get("status"), data.get("reason"), "bouncer")
         ledger.count(f"emails_{result}")
     ledger.flush()
+
+
+def unverifiable_domains(conn, min_checks: int) -> dict[str, str]:
+    """Domains where Bouncer never decided: at least min_checks checks and every one unknown
+    (the server accepts every address, or answers "risky"). Value: the newest check time."""
+    rows = conn.execute(
+        "SELECT substr(email, instr(email, '@') + 1) AS domain, COUNT(*), SUM(result != 'unknown'), MAX(checked_at) "
+        "FROM email_checks WHERE provider = 'bouncer' GROUP BY domain").fetchall()
+    return {domain: newest for domain, n, decided, newest in rows if n >= min_checks and not decided}
+
+
+def _skip_unverifiable_domains(conn, settings, ledger, emails: list[str]) -> list[str]:
+    """A check at an unverifiable domain only comes back unknown again, so it is skipped (user
+    decision 2026-12-06). One address per such domain is still checked once per recheck window, so a
+    domain that starts answering is noticed: a decided result ends the skip for the next run."""
+    min_checks = int((settings.get("contacts.email_verification") or {}).get("skip_domain_after_unknown", 5))
+    skip = unverifiable_domains(conn, min_checks)
+    cutoff, probed, kept = _cutoff(settings), set(), []
+    for email in emails:
+        domain = email.rsplit("@", 1)[-1]
+        if domain in skip:
+            if skip[domain] >= cutoff or domain in probed:
+                ledger.count("emails_skipped_unverifiable_domain")
+                continue
+            probed.add(domain)
+        kept.append(email)
+    return kept
 
 
 def bouncer_result(data: dict) -> str:

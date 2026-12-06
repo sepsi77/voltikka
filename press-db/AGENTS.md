@@ -32,7 +32,10 @@ personal data that must not enter the site database, its local production snapsh
   fetcher skips it without credentials.
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
   invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
-  unchanged. Suppressed addresses are never sent to Bouncer. A recent valid result (a check or
+  unchanged. Suppressed addresses are never sent to Bouncer. Domains with at least
+  `skip_domain_after_unknown` Bouncer checks, all unknown, are skipped except one probe per
+  domain per recheck window (user decision 2026-12-06: checks that cannot decide are not worth
+  credits). A recent valid result (a check or
   `mark-email --delivered`) verifies a contact added later without a new check. `contacts.origin`
   keeps how an address was obtained apart from `status`: stale-address cleanup goes by origin, so
   a verified generated address still leaves when the pattern or a page gives a different one.
