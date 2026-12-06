@@ -49,7 +49,12 @@ llm:
   screen_batch_size: 60          # titles per batched relevance screen
 
 contacts:
-  email_verification: null       # no verification API configured; generated addresses stay pattern_generated
+  # Bouncer checks each email contact at the receiving mail server without sending anything
+  # (VOL-55). valid → verified; invalid → removed and not added back for recheck_days; risky,
+  # unknown or accept-all → unchanged. Needs BOUNCER_API_KEY; without it the step is skipped.
+  email_verification:
+    provider: bouncer
+    recheck_days: 90
   fetch_author_pages: true
 
 freshness:
@@ -64,6 +69,7 @@ backfill:
 prices:
   firecrawl_usd_per_credit: 0.0042   # Hobby: 5,000 credits for about $21/month (unverified list price)
   decodo_usd_per_gb: 4.0             # residential traffic, approximate (unverified list price)
+  bouncer_usd_per_check: 0.008       # 1,000 credits for $8 (bought 2026-12-06); unknown results are free
 
 # Monthly USD cap per job (calendar month, UTC). A job stops when the next call would exceed it.
 budgets:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 
 from . import contacts, discover, export, people, pipeline, report, scoring
@@ -117,6 +118,14 @@ def main(argv=None) -> int:
     s.add_argument("email", nargs="?")
     s.add_argument("--name", help="full name: blocks re-creating the person from bylines (stored as a hash)")
     s.add_argument("--reason", required=True)
+    me = sub.add_parser("mark-email", help="record what a real send showed: --bounced removes the address, "
+                                           "--delivered marks it verified")
+    me.add_argument("email")
+    outcome = me.add_mutually_exclusive_group(required=True)
+    outcome.add_argument("--bounced", action="store_true")
+    outcome.add_argument("--delivered", action="store_true")
+    me.add_argument("--note", help="for example the bounce message or the pitch date")
+    me.add_argument("--apply", action="store_true", help="record it (without: show what would be recorded)")
     m = sub.add_parser("merge-journalists", help="merge a reviewed possible_move duplicate into another row")
     m.add_argument("keep_id", type=int)
     m.add_argument("drop_id", type=int)
@@ -130,6 +139,15 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
 
     settings = load_settings(args.settings)
+    if args.cmd == "mark-email" and not args.apply:
+        # Preview: read only, no sync. An existing database is opened read-only.
+        uri = f"{settings.database.resolve().as_uri()}?mode=ro"   # encoded: a # or ? in the path stays a path
+        ro = sqlite3.connect(uri, uri=True)
+        rows = ro.execute("SELECT journalist_id, status FROM contacts WHERE type = 'email' AND value = ?",
+                          (args.email.strip().lower(),)).fetchall()
+        result = "invalid (removes the address)" if args.bounced else "valid (marks it verified)"
+        print(f"would record {args.email} as {result}; contact rows now: {rows or 'none'}. Add --apply to record it.")
+        return 0
     conn = connect(settings.database)
     sync(conn, settings)
     statuses: list[str] = []
@@ -181,6 +199,11 @@ def main(argv=None) -> int:
             conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
                          (people.name_hash(args.name), args.reason, now()))
             print("suppressed the name (stored as a hash)")
+    elif args.cmd == "mark-email":
+        result, raw = ("invalid", "bounced") if args.bounced else ("valid", "delivered")
+        changed = contacts.record_check(conn, args.email, result, raw, args.note, "manual")
+        effect = "contact rows removed" if args.bounced else "contact rows marked verified"
+        print(f"{args.email}: {raw} recorded as {result}; {changed} {effect}")
     elif args.cmd == "merge-journalists":
         people.merge(conn, args.keep_id, args.drop_id)
         print(f"merged {args.drop_id} into {args.keep_id}")

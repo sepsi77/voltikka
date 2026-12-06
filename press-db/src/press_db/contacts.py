@@ -1,18 +1,20 @@
 """Weekly contact enrichment for journalists with at least one relevant article.
 
 Professional contact data only: work email, published work phone, title, desk, the outlet's author
-page and a social handle that page links to. Every row keeps source_url and collected_at.
+page and a social handle that page links to. Every row keeps source_url and collected_at. Email
+addresses are verified with Bouncer (contacts.email_verification); results live in email_checks.
 No LinkedIn and no page that needs a login.
 """
 
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from .apis import LLM
+from .apis import LLM, ApiError, Bouncer, BouncerUnavailable
 from .bylines import first_last
 from .db import now
 from .ledger import BudgetExceeded
@@ -48,8 +50,8 @@ def run(conn, settings, ledger) -> None:
         for j in people:
             email = pattern_email(pattern, j["full_name"]) if pattern else None
             conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' "
-                         "AND status = 'pattern_generated' AND value != ?", (j["id"], email or ""))
-            if email:
+                         "AND origin = 'pattern_generated' AND value != ?", (j["id"], email or ""))
+            if email and not known_invalid(conn, settings, email):
                 _add(conn, j["id"], "email", email, "pattern_generated",
                      outlet["email_pattern_source"] or f"outlet email pattern: {pattern}")
                 ledger.count("emails_pattern")
@@ -81,9 +83,11 @@ def run(conn, settings, ledger) -> None:
                     continue
                 email = (p.get("email") or "").strip().lower()
                 if email and email in text.lower():
-                    _add(conn, j["id"], "email", email, "found_on_page", page_url)
+                    # The published address replaces the generated guess even when it was rejected.
                     _promote_generated(conn, j["id"], email)
-                    ledger.count("emails_found_on_page")
+                    if not known_invalid(conn, settings, email):
+                        _add(conn, j["id"], "email", email, "found_on_page", page_url)
+                        ledger.count("emails_found_on_page")
                 phone = (p.get("phone") or "").strip()
                 if phone and fold(phone) and fold(phone) in folded_page:
                     _add(conn, j["id"], "phone", phone, "found_on_page", page_url)
@@ -143,6 +147,97 @@ def run(conn, settings, ledger) -> None:
                 ledger.count("social_found")
         ledger.flush()
 
+    # 4. Verify email addresses (VOL-55). Last, so it covers the addresses added above.
+    verify_emails(conn, settings, ledger)
+
+
+def _cutoff(settings) -> str:
+    days = int((settings.get("contacts.email_verification") or {}).get("recheck_days", 90))
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def known_invalid(conn, settings, email: str) -> bool:
+    """An address that was rejected (or bounced) within the recheck window is not added back."""
+    row = conn.execute("SELECT result, checked_at FROM email_checks WHERE email = ?", (email.lower(),)).fetchone()
+    return bool(row and row["result"] == "invalid" and row["checked_at"] >= _cutoff(settings))
+
+
+def verify_emails(conn, settings, ledger) -> None:
+    """Check every email contact whose last check is missing or older than recheck_days.
+    Suppressed addresses are never sent to the verifier."""
+    # A recent valid result (a check, or mark-email --delivered) applies to a contact added after it,
+    # at no cost: the address is not checked again inside the window.
+    conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' "
+                 "AND status IN ('pattern_generated', 'found_on_page') AND value IN "
+                 "(SELECT email FROM email_checks WHERE result = 'valid' AND checked_at >= ?)", (_cutoff(settings),))
+    if (settings.get("contacts.email_verification") or {}).get("provider") != "bouncer":
+        return
+    try:
+        bouncer = Bouncer(settings, ledger)
+    except BouncerUnavailable as exc:
+        ledger.error(f"email verification skipped: {exc}")
+        return
+    emails = [r[0] for r in conn.execute(
+        "SELECT DISTINCT c.value FROM contacts c LEFT JOIN email_checks e ON e.email = c.value "
+        "WHERE c.type = 'email' AND c.value NOT IN (SELECT email FROM suppression_list) "
+        "AND (e.checked_at IS NULL OR e.checked_at < ?) ORDER BY c.value", (_cutoff(settings),))]
+    for email in emails:
+        try:
+            data = bouncer.verify(email)
+        except BudgetExceeded:
+            raise
+        except BouncerUnavailable as exc:   # no credits or a rejected key: the rest wait for next week
+            ledger.outcome("email_check", False)
+            ledger.error(f"email verification stopped: {exc}")
+            break
+        except ApiError as exc:
+            ledger.outcome("email_check", False)
+            ledger.error(f"verify {email}: {exc}")
+            continue
+        ledger.outcome("email_check", True)
+        result = bouncer_result(data)
+        record_check(conn, email, result, data.get("status"), data.get("reason"), "bouncer")
+        ledger.count(f"emails_{result}")
+    ledger.flush()
+
+
+def bouncer_result(data: dict) -> str:
+    status = data.get("status")
+    # Verified only when Bouncer says the domain rejects unknown addresses; "yes", "unknown" or a
+    # missing value proves nothing about this mailbox.
+    if status == "deliverable" and (data.get("domain") or {}).get("acceptAll") == "no":
+        return "valid"
+    if status == "undeliverable":
+        return "invalid"
+    return "unknown"   # risky, unknown, or a domain that accepts every address
+
+
+def record_check(conn, email: str, result: str, raw_status: str | None, reason: str | None, provider: str) -> int:
+    """Store a verification result and apply it: valid → verified, invalid → the address is removed,
+    unknown changes nothing. Returns the number of contact rows changed."""
+    email = email.strip().lower()
+    conn.execute("SAVEPOINT record_check")   # the check and its contact change commit together
+    try:
+        conn.execute("INSERT INTO email_checks (email, result, raw_status, reason, provider, checked_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET result = excluded.result, "
+                     "raw_status = excluded.raw_status, reason = excluded.reason, provider = excluded.provider, "
+                     "checked_at = excluded.checked_at", (email, result, raw_status, reason, provider, now()))
+        conn.execute("INSERT OR IGNORE INTO email_check_owners (email, journalist_id) "
+                     "SELECT DISTINCT ?, journalist_id FROM contacts WHERE type = 'email' AND value = ?", (email, email))
+        if result == "valid":
+            changed = conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' AND value = ? "
+                                   "AND status IN ('pattern_generated', 'found_on_page')", (email,)).rowcount
+        elif result == "invalid":
+            changed = conn.execute("DELETE FROM contacts WHERE type = 'email' AND value = ?", (email,)).rowcount
+        else:
+            changed = 0
+    except BaseException:
+        conn.execute("ROLLBACK TO record_check")
+        conn.execute("RELEASE record_check")
+        raise
+    conn.execute("RELEASE record_check")
+    return changed
+
 
 def handle_matches_name(handle: str, full_name: str) -> bool:
     user = re.sub(r"[^a-z]", "", ascii_name(handle.rsplit("/", 1)[-1].split(".")[0]))
@@ -162,16 +257,26 @@ def pattern_email(pattern: str, full_name: str) -> str | None:
 
 
 def _add(conn, journalist_id: int, kind: str, value: str, status: str, source_url: str) -> None:
+    """status is also the origin of a new row. A page find upgrades a generated row's origin and
+    source; a verified status is kept."""
     conn.execute(
-        "INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) VALUES (?, ?, ?, ?, ?, ?) "
+        "INSERT INTO contacts (journalist_id, type, value, status, origin, source_url, collected_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (journalist_id, type, value) DO UPDATE SET collected_at = excluded.collected_at, "
         "status = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.status ELSE contacts.status END, "
-        "source_url = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.source_url ELSE contacts.source_url END",
-        (journalist_id, kind, value, status, source_url, now()),
+        "source_url = CASE WHEN contacts.origin = 'pattern_generated' AND excluded.origin != 'pattern_generated' "
+        "OR contacts.status = 'pattern_generated' THEN excluded.source_url ELSE contacts.source_url END, "
+        "origin = CASE WHEN excluded.origin = 'found_on_page' THEN 'found_on_page' ELSE contacts.origin END",
+        (journalist_id, kind, value, status, status, source_url, now()),
     )
+    if kind == "email":
+        # An address that already has a check (e.g. mark-email before the contact existed) gets this
+        # journalist as an owner, so a GDPR delete still finds the check after the contact is gone.
+        conn.execute("INSERT OR IGNORE INTO email_check_owners (email, journalist_id) "
+                     "SELECT email, ? FROM email_checks WHERE email = ?", (journalist_id, value.lower()))
 
 
 def _promote_generated(conn, journalist_id: int, email: str) -> None:
     """A published address that differs from the generated one means the pattern guess was wrong."""
-    conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' AND status = 'pattern_generated' "
+    conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' AND origin = 'pattern_generated' "
                  "AND value != ?", (journalist_id, email))

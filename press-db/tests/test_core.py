@@ -25,12 +25,18 @@ AGENCIES = ["STT", "Lännen Media", "Helsingin Sanomat", "Kaleva"]
 def settings(tmp_path, monkeypatch):
     # config honours PRESS_DB_DATABASE (production); tests must never reach a real database.
     monkeypatch.setenv("PRESS_DB_DATABASE", str(tmp_path / "test.db"))
+    # Paid services: an empty variable wins over the local .env (load_dotenv never overrides), so
+    # no test can spend real credits. Tests that need a client mock it.
+    for key in ("BOUNCER_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "OPENROUTER_API_KEY",
+                "FIRECRAWL_API_KEY", "DECODO_PROXY_USER", "DECODO_PROXY_PASSWORD"):
+        monkeypatch.setenv(key, "")
     cfg = tmp_path / "settings.yaml"
     cfg.write_text(
         f"extends: {ROOT / 'config' / 'settings.yaml'}\n"
         f"database: {tmp_path / 'test.db'}\n"
         f"topic: {ROOT / 'config' / 'topics' / 'electricity_prices.yaml'}\n"
-        f"outlets: {ROOT / 'config' / 'outlets.yaml'}\n")
+        f"outlets: {ROOT / 'config' / 'outlets.yaml'}\n"
+        "contacts:\n  email_verification: null\n")
     return load_settings(cfg)
 
 
@@ -965,3 +971,210 @@ def test_merge_reopens_a_resolved_review_when_the_dropped_one_was_open(conn):
     conn.execute("INSERT INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) VALUES (2, 3, 'x', 'now')")
     people.merge(conn, 1, 2)
     assert conn.execute("SELECT resolved_at FROM journalist_reviews WHERE journalist_id = 1 AND other_journalist_id = 3").fetchone()[0] is None
+
+
+# -- email verification (VOL-55) ------------------------------------------------------------
+def _verifying(settings):
+    settings.raw.setdefault("contacts", {})["email_verification"] = {"provider": "bouncer", "recheck_days": 90}
+    settings.env["BOUNCER_API_KEY"] = "test-key"
+    return settings
+
+
+def _journalist_with_emails(conn, *emails, status="pattern_generated"):
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    for e in emails:
+        conn.execute("INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) "
+                     "VALUES (7, 'email', ?, ?, 'https://x.fi/yhteystiedot', '2026-12-01')", (e, status))
+
+
+def test_verify_emails_applies_each_bouncer_result(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.apis import Bouncer
+    from press_db.ledger import Ledger
+
+    _verifying(settings)
+    _journalist_with_emails(conn, "ok@hs.fi", "gone@hs.fi", "all@ts.fi", "risky@yle.fi", "quiet@mt.fi")
+    conn.execute("INSERT INTO suppression_list (email, reason, added_at) VALUES ('quiet@mt.fi', 'asked', 'now')")
+    answers = {
+        "ok@hs.fi": {"status": "deliverable", "reason": "accepted_email", "domain": {"acceptAll": "no"}},
+        "gone@hs.fi": {"status": "undeliverable", "reason": "rejected_email", "domain": {"acceptAll": "no"}},
+        "all@ts.fi": {"status": "deliverable", "reason": "accepted_email", "domain": {"acceptAll": "yes"}},
+        "risky@yle.fi": {"status": "risky", "reason": "low_deliverability", "domain": {"acceptAll": "no"}},
+    }
+    asked = []
+    monkeypatch.setattr(Bouncer, "verify", lambda self, email: asked.append(email) or answers[email])
+
+    contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))
+    status = {r[0]: r[1] for r in conn.execute("SELECT value, status FROM contacts WHERE type = 'email'")}
+    assert status == {"ok@hs.fi": "verified", "all@ts.fi": "pattern_generated",
+                      "risky@yle.fi": "pattern_generated", "quiet@mt.fi": "pattern_generated"}
+    assert "quiet@mt.fi" not in asked   # a suppressed address never goes to the verifier
+    checks = {r[0]: r[1] for r in conn.execute("SELECT email, result FROM email_checks")}
+    assert checks == {"ok@hs.fi": "valid", "gone@hs.fi": "invalid", "all@ts.fi": "unknown", "risky@yle.fi": "unknown"}
+
+    asked.clear()
+    contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))
+    assert asked == []   # checked within recheck_days: not asked again
+    assert contacts.known_invalid(conn, settings, "gone@hs.fi")
+    assert not contacts.known_invalid(conn, settings, "ok@hs.fi")
+
+
+def test_verify_emails_stops_when_bouncer_is_unavailable(conn, settings, monkeypatch):
+    from press_db import contacts
+    from press_db.apis import Bouncer, BouncerUnavailable
+    from press_db.ledger import Ledger
+
+    _verifying(settings)
+    _journalist_with_emails(conn, "a@hs.fi", "b@hs.fi")
+    calls = []
+
+    def no_credits(self, email):
+        calls.append(email)
+        raise BouncerUnavailable("Bouncer HTTP 402")
+
+    monkeypatch.setattr(Bouncer, "verify", no_credits)
+    ledger = Ledger(conn, "contacts", None)
+    contacts.verify_emails(conn, settings, ledger)
+    assert calls == ["a@hs.fi"]   # stops at once, keeps the addresses
+    assert conn.execute("SELECT COUNT(*) FROM contacts WHERE type = 'email'").fetchone()[0] == 2
+    assert ledger.outcomes["email_check"] == [0, 1]
+
+
+def test_bouncer_client_records_cost_and_stops_on_402(conn, settings):
+    import httpx
+
+    from press_db.apis import Bouncer, BouncerUnavailable
+    from press_db.ledger import Ledger
+
+    _verifying(settings)
+    ledger = Ledger(conn, "contacts", None)
+    b = Bouncer(settings, ledger)
+    b.client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(
+        200, json={"status": "deliverable", "domain": {"acceptAll": "no"}})))
+    assert b.verify("x@hs.fi")["status"] == "deliverable"
+    b.client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(402, json={})))
+    with pytest.raises(BouncerUnavailable):
+        b.verify("y@hs.fi")
+    ledger.flush()
+    costs = [r[0] for r in conn.execute("SELECT cost_usd FROM api_calls WHERE service = 'bouncer' ORDER BY id")]
+    assert costs == [0.008, 0.0]
+
+
+def test_pattern_step_does_not_add_back_a_rejected_address(conn, settings):
+    from press_db import contacts
+
+    _verifying(settings)
+    contacts.record_check(conn, "liisa.virtanen@hs.fi", "invalid", "undeliverable", "rejected_email", "bouncer")
+    assert contacts.known_invalid(conn, settings, "Liisa.Virtanen@hs.fi")
+    conn.execute("UPDATE email_checks SET checked_at = '2026-01-01T00:00:00Z'")
+    assert not contacts.known_invalid(conn, settings, "liisa.virtanen@hs.fi")   # older than recheck_days
+
+
+def test_mark_email_and_gdpr_delete(conn, settings):
+    from press_db import cli
+
+    _journalist_with_emails(conn, "bounce@hs.fi", "fine@hs.fi")
+    assert cli.main(["--settings", str(settings.path), "mark-email", "bounce@hs.fi", "--bounced", "--note", "550", "--apply"]) == 0
+    assert cli.main(["--settings", str(settings.path), "mark-email", "fine@hs.fi", "--delivered", "--apply"]) == 0
+    assert [tuple(r) for r in conn.execute("SELECT value, status FROM contacts WHERE type = 'email'")] == [("fine@hs.fi", "verified")]
+    assert conn.execute("SELECT provider, raw_status FROM email_checks WHERE email = 'bounce@hs.fi'").fetchone()[:] == ("manual", "bounced")
+    from press_db import contacts
+    own_pattern = conn.execute("SELECT email_pattern FROM outlets WHERE id = 1").fetchone()[0]
+    own = contacts.pattern_email(own_pattern, "Liisa Virtanen")
+    other = "liisa.virtanen@elsewhere.fi"   # a namesake's address at another outlet: not this person's
+    for address in (own, other):
+        contacts.record_check(conn, address, "invalid", "undeliverable", None, "bouncer")
+    people.delete(conn, 7, "erasure request")
+    left = {r[0] for r in conn.execute("SELECT email FROM email_checks")}
+    assert left == {other}   # owned checks (bounced page address) and the own-outlet pattern go
+    suppressed = {r[0] for r in conn.execute("SELECT email FROM suppression_list")}
+    assert {"bounce@hs.fi", "fine@hs.fi"} <= suppressed
+
+
+def test_a_verified_generated_address_is_still_cleaned_up_when_the_pattern_changes(conn, settings):
+    from press_db import contacts
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts._add(conn, 7, "email", "liisa.virtanen@old.fi", "pattern_generated", "pattern")
+    contacts.record_check(conn, "liisa.virtanen@old.fi", "valid", "deliverable", "accepted_email", "bouncer")
+    assert conn.execute("SELECT status, origin FROM contacts").fetchone()[:] == ("verified", "pattern_generated")
+    # The weekly pattern step for a new outlet: the old generated address goes, verified or not.
+    conn.execute("DELETE FROM contacts WHERE journalist_id = 7 AND type = 'email' "
+                 "AND origin = 'pattern_generated' AND value != ?", ("liisa.virtanen@new.fi",))
+    contacts._add(conn, 7, "email", "liisa.virtanen@new.fi", "pattern_generated", "pattern")
+    contacts._promote_generated(conn, 7, "lv@new.fi")   # a page address replaces generated ones too
+    assert [r[0] for r in conn.execute("SELECT value FROM contacts")] == []
+
+
+def test_a_recent_delivered_result_verifies_the_address_when_it_comes_back(conn, settings):
+    from press_db import contacts
+    from press_db.ledger import Ledger
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts._add(conn, 7, "email", "liisa.virtanen@hs.fi", "pattern_generated", "pattern")
+    contacts.record_check(conn, "liisa.virtanen@hs.fi", "invalid", "bounced", None, "manual")
+    contacts.record_check(conn, "liisa.virtanen@hs.fi", "valid", "delivered", None, "manual")
+    contacts._add(conn, 7, "email", "liisa.virtanen@hs.fi", "pattern_generated", "pattern")   # next week
+    contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))   # verification off in tests
+    assert conn.execute("SELECT status FROM contacts").fetchone()[0] == "verified"
+    assert conn.execute("SELECT journalist_id FROM email_check_owners").fetchone()[0] == 7
+
+
+def test_mark_email_previews_without_apply(conn, settings, capsys):
+    from press_db import cli
+
+    _journalist_with_emails(conn, "x@hs.fi")
+    assert cli.main(["--settings", str(settings.path), "mark-email", "x@hs.fi", "--bounced"]) == 0
+    assert "would record" in capsys.readouterr().out
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 1
+
+
+def test_shared_address_check_survives_until_its_last_owner_is_deleted(conn, settings):
+    from press_db import contacts
+
+    for jid, name in ((7, "Liisa Virtanen"), (8, "Matti Mäki")):
+        conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                     "VALUES (?, ?, ?, 1, 'active', '2026-01-01', '2026-01-01')", (jid, name, name.lower()))
+        contacts._add(conn, jid, "email", "talous@hs.fi", "found_on_page", "https://hs.fi/yhteystiedot")
+    contacts.record_check(conn, "talous@hs.fi", "invalid", "undeliverable", "rejected_email", "bouncer")
+    people.delete(conn, 7, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 1   # Matti still owns it
+    assert conn.execute("SELECT COUNT(*) FROM suppression_list WHERE email = 'talous@hs.fi'").fetchone()[0] == 1
+    people.delete(conn, 8, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+
+
+def test_accept_all_must_be_a_clear_no(conn):
+    from press_db.contacts import bouncer_result
+
+    assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "no"}}) == "valid"
+    assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "unknown"}}) == "unknown"
+    assert bouncer_result({"status": "deliverable"}) == "unknown"
+
+
+def test_a_contact_added_after_its_check_becomes_an_owner(conn, settings):
+    from press_db import contacts
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts.record_check(conn, "lv@hs.fi", "valid", "delivered", None, "manual")   # before the contact exists
+    contacts._add(conn, 7, "email", "lv@hs.fi", "found_on_page", "https://hs.fi/yhteystiedot")
+    conn.execute("DELETE FROM contacts")   # later cleanup
+    people.delete(conn, 7, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM suppression_list WHERE email = 'lv@hs.fi'").fetchone()[0] == 1
+
+
+def test_mark_email_preview_handles_special_characters_in_the_path(tmp_path, settings, monkeypatch):
+    from press_db import cli
+    from press_db.db import connect
+
+    odd = tmp_path / "press#review.db"
+    connect(odd).close()
+    monkeypatch.setenv("PRESS_DB_DATABASE", str(odd))
+    assert cli.main(["--settings", str(settings.path), "mark-email", "x@hs.fi", "--bounced"]) == 0
+    assert not (tmp_path / "press").exists()

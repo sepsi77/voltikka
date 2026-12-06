@@ -26,9 +26,24 @@ personal data that must not enter the site database, its local production snapsh
   not stored on purpose.
 - **Exit status:** a job whose work all failed ends `failed`, and `budget_stopped` also exits
   non-zero, so the Temporal step reports one Sentry Issue.
-- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`
-  (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`); `OPENROUTER_API_KEY` is the
-  site's. No Decodo in production: the fetcher skips it without credentials.
+- Secrets on the worker role only: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY`,
+  `BOUNCER_API_KEY` (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`,
+  `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
+  fetcher skips it without credentials.
+- **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
+  invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
+  unchanged. Suppressed addresses are never sent to Bouncer. A recent valid result (a check or
+  `mark-email --delivered`) verifies a contact added later without a new check. `contacts.origin`
+  keeps how an address was obtained apart from `status`: stale-address cleanup goes by origin, so
+  a verified generated address still leaves when the pattern or a page gives a different one.
+  `email_check_owners` keeps every journalist an address belonged to (a desk address can be
+  shared) after the contact is removed, and merges move it to the kept journalist. A GDPR delete
+  suppresses the person's owned addresses and removes a check only when no other journalist owns
+  it; an unowned check goes when it is the person's own address or their outlet's pattern
+  address. `record_check` writes the check and the contact change in one savepoint, and each
+  Bouncer charge is flushed to `api_calls` before the check is stored.
+  Tests blank every paid key in the `settings` fixture: a test must never spend credits (it did
+  once: 4 Bouncer credits, 2026-12-06).
 
 ## Files
 

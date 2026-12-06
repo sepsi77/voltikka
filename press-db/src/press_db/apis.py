@@ -1,4 +1,4 @@
-"""DataForSEO Google News and OpenRouter clients."""
+"""DataForSEO Google News, OpenRouter and Bouncer clients."""
 
 from __future__ import annotations
 
@@ -147,3 +147,54 @@ def parse_json(text: str) -> dict:
     if start < 0 or end < 0:
         raise ApiError("LLM returned no JSON object")
     return json.loads(text[start : end + 1])
+
+
+class BouncerUnavailable(ApiError):
+    """No credits left or the key was rejected: stop verifying for this run."""
+
+
+class Bouncer:
+    """Email verification (https://usebouncer.com). One call checks one address at the receiving
+    mail server without sending anything; the address goes to Bouncer as a processor."""
+
+    URL = "https://api.usebouncer.com/v1.1/email/verify"
+
+    def __init__(self, settings, ledger: Ledger):
+        self.settings = settings
+        self.ledger = ledger
+        key = settings.secret("BOUNCER_API_KEY")
+        if not key:
+            raise BouncerUnavailable("BOUNCER_API_KEY missing")
+        self.price = float(settings.get("prices.bouncer_usd_per_check", 0.008))
+        self.client = httpx.Client(headers={"x-api-key": key}, timeout=httpx.Timeout(60.0, connect=10.0))
+
+    def verify(self, email: str) -> dict:
+        """Bouncer's answer: status deliverable | risky | undeliverable | unknown, reason, domain.acceptAll."""
+        for attempt in range(3):
+            self.ledger.check(self.price)
+            try:
+                r = self.client.get(self.URL, params={"email": email})
+            except httpx.HTTPError as exc:
+                self.ledger.record("bouncer", "verify", False, 0.0)
+                if attempt == 2:
+                    raise ApiError(f"Bouncer: {exc}") from exc
+                time.sleep(5)
+                continue
+            if r.status_code in (401, 402, 403):
+                self.ledger.record("bouncer", "verify", False, 0.0)
+                raise BouncerUnavailable(f"Bouncer HTTP {r.status_code}")
+            if r.status_code == 429 or r.status_code >= 500:
+                self.ledger.record("bouncer", "verify", False, 0.0)
+                if attempt == 2:
+                    raise ApiError(f"Bouncer HTTP {r.status_code}")
+                time.sleep(10 * (attempt + 1))
+                continue
+            if r.status_code >= 400:
+                self.ledger.record("bouncer", "verify", False, 0.0)
+                raise ApiError(f"Bouncer HTTP {r.status_code}")
+            data = r.json()
+            # Bouncer does not charge for an unknown result.
+            self.ledger.record("bouncer", "verify", True, 0.0 if data.get("status") == "unknown" else self.price)
+            self.ledger.flush()   # the charge is stored before the caller stores the check
+            return data
+        raise ApiError("Bouncer: no answer")
