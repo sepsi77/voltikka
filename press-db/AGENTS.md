@@ -35,7 +35,8 @@ personal data that must not enter the site database, its local production snapsh
   unchanged. Suppressed addresses are never sent to Bouncer. Domains with at least
   `skip_domain_after_unknown` Bouncer checks, all unknown, are skipped except one probe per
   domain per recheck window (user decision 2026-12-06: checks that cannot decide are not worth
-  credits). A recent valid result (a check or
+  credits). `contacts._DomainGate` counts this run's results too, so a new accept-all domain
+  stops after the threshold within its first run. A recent valid result (a check or
   `mark-email --delivered`) verifies a contact added later without a new check. `contacts.origin`
   keeps how an address was obtained apart from `status`: stale-address cleanup goes by origin, so
   a verified generated address still leaves when the pattern or a page gives a different one.
