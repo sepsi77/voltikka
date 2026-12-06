@@ -14,6 +14,7 @@ use App\Services\CanonicalPricing\SpotForward\SpotForwardPriceEstimator;
 use App\Services\CanonicalPricing\SupplierAdjusted\CurrentPriceEpisodeResolver;
 use App\Services\CanonicalPricing\SupplierAdjusted\SupplierAdjustedPriceEstimator;
 use App\Services\ContractListCacheService;
+use App\Support\LocalSqliteDatabaseGuard;
 use DateTimeZone;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\ScheduledTaskFailed;
@@ -86,6 +87,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // A worktree's copied .env must not reach the main checkout's database (VOL-57).
+        LocalSqliteDatabaseGuard::check(
+            (string) $this->app->environment(),
+            $this->app->basePath(),
+            (array) config('database.connections.'.config('database.default'), []),
+        );
+
         RateLimiter::for('analytics-events', function (Request $request) {
             return Limit::perMinute(30)->by($request->ip());
         });
