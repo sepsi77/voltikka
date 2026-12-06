@@ -424,7 +424,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   claim's own time, not of the run's start (round 3: a run that crosses Helsinki midnight counts
   its later claims on the new day). Round 4: the clock is read once per claim, and both counts and
   the claim INSERT run in one `BEGIN IMMEDIATE` transaction with that time, so a claim another run
-  took on the new day is seen (the deferral's Task Buddy comment follows the rollback); `approved`
+  took on the new day is seen (the deferral's Task Buddy comment follows the rollback). Round 5:
+  the clock is read after the write lock is held, so a lock wait across Helsinki midnight counts
+  and claims on the new day; `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
   `References` = all of them, auto-replies and bounces excluded; only messages whose
@@ -524,7 +526,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   (outreach_messages).`, status todo and `OUTREACH_OWNER` assigned (not the agent: there is no text
   to draft from); ledger `handoff resumed: reply gone from Gmail`, never `task missing`. A resume
   that finds such a gone-reply comment already posted assigns `OUTREACH_OWNER` unless the owner
-  has the task, whoever has it now: the agent holding it is no handover (CodeRabbit round 4). A pending
+  has the task, whoever has it now: the agent holding it is no handover (CodeRabbit round 4). It
+  still runs the other newer-than-the-comment checks (`approved`, a draft written after it) and
+  then leaves the task alone, so the owner never gets a task that still reads `approved`
+  (CodeRabbit round 5). A pending
   row of an erased or suppressed conversation is just cleared. `outreach send` sends nothing on a conversation with a pending handoff. An attachment
   that answers 404 while its message exists is an `ApiError` (the sync stops and retries), not
   `NotFound`.

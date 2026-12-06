@@ -337,7 +337,8 @@ class _Sync(_Run):
         again (a newer approval stays) and nothing is posted twice; only an assignment the stopped
         run did not reach is made, and only while nothing newer happened since the comment (no draft
         written after it, the agent not on the task, no approval); for a reply gone from Gmail, until
-        the owner has the task, whoever has it now. Otherwise: approval off first (a
+        the owner has the task, whoever has it now, unless an approval or a newer draft came after
+        the comment (the agent holding the task alone does not count). Otherwise: approval off first (a
         run that stops later must not leave an approved draft to send), the comment (own text, or
         the text read from Gmail again when resuming), the agent assigned. When resuming finds the
         reply gone from Gmail (CodeRabbit round 3), the comment says so and names the press.db row,
@@ -353,7 +354,10 @@ class _Sync(_Run):
                 if gone:
                     # CodeRabbit round 4: a reply gone from Gmail is handed over only when the owner
                     # has the task; the agent holding it (from before the reply) does not count.
-                    if not _is_owner(found["task"].get("assignee"), self.owner):
+                    # Round 5: but an approval or a draft newer than the comment does, as on the
+                    # normal path, so the owner never gets a task that still reads `approved`.
+                    if not _is_owner(found["task"].get("assignee"), self.owner) \
+                            and not self._handed_since(found, comment, agent_counts=False):
                         self._tb(self.tb.update_task, key, status="todo", assignee=self.owner)
                 elif not self._handed_since(found, comment):
                     self._tb(self.tb.update_task, key, status="todo", assignee=self.agent)
@@ -367,12 +371,13 @@ class _Sync(_Run):
         self._handoff_done(row_id)
         return gone
 
-    def _handed_since(self, found: dict, comment: dict) -> bool:
-        """After the reply comment something newer happened: the agent has the task, Seppo approved,
-        or a draft was written after the comment (the agent handed back). A time that cannot be read
-        counts as newer, so the task is left alone."""
+    def _handed_since(self, found: dict, comment: dict, agent_counts: bool = True) -> bool:
+        """After the reply comment something newer happened: the agent has the task (only when
+        agent_counts; for a reply gone from Gmail the agent may hold it from before the reply),
+        Seppo approved, or a draft was written after the comment (the agent handed back). A time
+        that cannot be read counts as newer, so the task is left alone."""
         task = found["task"]
-        if _is_agent(task.get("assignee"), self.agent) or "approved" in (task.get("labels") or []):
+        if (agent_counts and _is_agent(task.get("assignee"), self.agent)) or "approved" in (task.get("labels") or []):
             return True
         try:
             posted = _parse(comment["created_at"])

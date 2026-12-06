@@ -441,10 +441,12 @@ class _Run:
         # CodeRabbit round 4: one clock read per claim. The daily cap, the outlet-week limit and the
         # claim INSERT use that time in one write transaction, so a run that crosses midnight after
         # another run's claim on the new day sees that claim and cannot exceed the new day's cap.
-        live = self.clock()
-        at = _ts(live)
+        # Round 5: the read comes after the write lock is held, so a lock wait (up to the 60 s busy
+        # timeout) that crosses Helsinki midnight counts and claims on the new day.
         self.conn.execute("BEGIN IMMEDIATE")
         try:
+            live = self.clock()
+            at = _ts(live)
             why = self._defer_reason(thread, kind, live)
             # D21: the claim is taken only while the conversation is open with a journalist, the
             # recipient is not suppressed and no reply handoff is pending (D23), in one statement,

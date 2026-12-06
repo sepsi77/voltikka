@@ -1150,3 +1150,53 @@ def test_a_claim_after_midnight_sees_another_runs_claim_on_the_new_day(conn, fak
     assert _out(conn, tid) == [] and fake_gmail.count("send") == 0
     assert _comments(fake_taskbuddy, key)[-1].startswith("Deferred (draft-1):")
     assert "approved" in fake_taskbuddy.task(key)["labels"]
+
+
+# -- PR #67 round 5 (CodeRabbit) ------------------------------------------------------------------
+@pytest.mark.parametrize("case", ["daily cap", "outlet week", "room"])
+def test_a_lock_wait_across_midnight_counts_and_claims_on_the_new_day(conn, fake_gmail, fake_taskbuddy,
+                                                                    outreach_settings, tmp_path, case):
+    """CodeRabbit round 5 (outreach_mail.py:72): the claim waits on BEGIN IMMEDIATE from Sunday
+    23:59 Helsinki (ISO week 50) while another run claims a send at Monday 00:00:30 (week 51, same
+    outlet for the week limit), and gets the lock at Monday 00:01. The clock is read after the lock:
+    with a limit of 1 this send is deferred as the new day's (new week's) second; with room, its
+    claim is recorded at the Monday time, not the Sunday one."""
+    capped = load_settings(write_settings(tmp_path, "midnight.yaml", (
+        f"outreach:\n  daily_send_cap: {1 if case == 'daily cap' else 15}\n"
+        f"  gmail: {{api_base: '{fake_gmail.url}', token_url: '{fake_gmail.url}/token'}}\n")))
+    outlet = _outlet(conn, "sama") if case == "outlet week" else None
+    other, _, _, _ = _conversation(conn, fake_taskbuddy, "Ville Muu", outlet=outlet)
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy, outlet=outlet)
+    _draft(fake_taskbuddy, key)
+    sunday = datetime(2026, 12, 13, 21, 59, tzinfo=UTC)                 # Sunday 23:59 Helsinki
+    monday = datetime(2026, 12, 13, 22, 1, tzinfo=UTC)                  # Monday 00:01 Helsinki
+    clock = [sunday]
+    execute = conn.execute
+    hooked = []
+
+    class Conn:
+        """The lock wait: while BEGIN IMMEDIATE waits, another run commits its claim (limit cases)
+        and Helsinki midnight passes."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def execute(self, sql, *args):
+            if sql == "BEGIN IMMEDIATE" and not hooked:
+                hooked.append(True)
+                if case != "room":
+                    execute("INSERT INTO outreach_messages (thread_id, direction, kind, draft_slot, rfc_message_id, "
+                            "state, at) VALUES (?, 'out', 'first', 1, '<other@voltikka.fi>', 'sent', ?)",
+                            (other, _ts(monday - timedelta(seconds=30))))
+                clock[0] = monday
+            return execute(sql, *args)
+
+    ledger = Ledger(conn, "outreach_send", None)
+    outreach_mail.send(Conn(), capped, ledger, TaskBuddy(capped), Gmail(capped), now=sunday, clock=lambda: clock[0])
+    assert hooked
+    if case == "room":
+        assert ledger.counts["sent: first"] == 1 and "deferred" not in ledger.counts
+        assert [r["at"] for r in _out(conn, tid)] == [_ts(monday)]
+    else:
+        assert ledger.counts["deferred"] == 1 and "sent: first" not in ledger.counts
+        assert _out(conn, tid) == [] and fake_gmail.count("send") == 0

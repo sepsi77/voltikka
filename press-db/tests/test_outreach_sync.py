@@ -2,7 +2,7 @@
 timing) on a real SQLite press.db with the fake Gmail and Task Buddy servers. The conversations are
 real: `outreach send` mails their first messages."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -1302,3 +1302,40 @@ def test_a_manual_send_after_an_opt_out_keeps_the_opt_out(conn, outreach_setting
     assert fake_taskbuddy.task(key)["status"] == "done" and _comments(fake_taskbuddy, key) == comments
     _sync(conn, outreach_settings, NOW + 20 * DAY)                      # no timing on a reopened conversation
     assert _thread(conn, tid)["close_reason"] == "opt_out" and fake_taskbuddy.task(key)["status"] == "done"
+
+
+# -- PR #67 round 5 (CodeRabbit) ------------------------------------------------------------------
+@pytest.mark.parametrize("newer", ["approval", "draft"])
+def test_a_gone_reply_handoff_leaves_a_task_with_a_newer_approval_or_draft_alone(
+        conn, outreach_settings, fake_gmail, fake_taskbuddy, monkeypatch, newer):
+    """CodeRabbit round 5 (outreach_sync.py): the resume that found the reply gone from Gmail posted
+    its comment and was killed before the owner assignment. Then Seppo approved and gave the task
+    to the agent, or the agent wrote a newer draft and kept the task. The next sync runs the normal
+    path's newer-approval and newer-draft checks: it does not hand the task to the owner, so the
+    owner never gets a task that still reads `approved`."""
+    tid, key, _, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    gid = fake_gmail.reply(gthread, email, "Kerro lisää.", at=NOW + DAY)
+    _die(monkeypatch, TaskBuddy, "get_task")
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=1))
+    del fake_gmail.messages[gid]                                        # gone from Gmail for good
+    _die(monkeypatch, TaskBuddy, "comment", after=True)
+    with pytest.raises(RuntimeError):
+        _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=2))
+    assert _pending(conn, tid) == [1] and "approved" not in fake_taskbuddy.task(key)["labels"]
+    if newer == "approval":
+        _approve(fake_taskbuddy, key)
+    else:
+        slot = fake_taskbuddy.write_draft(key, "Markkinakatsaus", "hintojen lasku",
+                                          f"Hei,\n\npalaan vielä.\n\n{FOOTER}\n")
+        posted = next(c["created_at"] for c in fake_taskbuddy.task(key)["comments"]
+                      if c["body_md"].startswith("Reply from the journalist"))
+        later = datetime.fromisoformat(posted) + timedelta(seconds=1)   # the fake can write both in one ms
+        fake_taskbuddy.docs[f"tasks/{key}/draft-{slot}.md"]["updated_at"] = later.isoformat()
+    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
+    labels = fake_taskbuddy.task(key)["labels"]
+
+    ledger = _sync(conn, outreach_settings, NOW + DAY + timedelta(hours=3))
+    assert ledger.counts["handoff resumed: reply gone from Gmail"] == 1 and _pending(conn, tid) == [0]
+    assert _assignee(fake_taskbuddy, key) == "press-outreach" and fake_taskbuddy.task(key)["labels"] == labels
+    assert sum(c.startswith("Reply from the journalist") for c in _comments(fake_taskbuddy, key)) == 1
