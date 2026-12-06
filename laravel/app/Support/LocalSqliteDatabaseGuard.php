@@ -40,9 +40,12 @@ final class LocalSqliteDatabaseGuard
         $relativeToRoot = $root.DIRECTORY_SEPARATOR.$database;
 
         // Resolve like SQLiteConnector: the path as given (relative to the working directory),
-        // then relative to the base path. A file that does not exist yet (migrate can create it)
-        // is checked through its resolved directory.
-        $missing = str_starts_with($database, DIRECTORY_SEPARATOR) ? $database : $relativeToRoot;
+        // then relative to the base path. A file that does not exist yet is checked where
+        // `migrate` would create it (touch() on the raw path, so relative to the working
+        // directory), through its resolved directory.
+        $missing = str_starts_with($database, DIRECTORY_SEPARATOR)
+            ? $database
+            : (getcwd() ?: $root).DIRECTORY_SEPARATOR.$database;
         $path = realpath($database)
             ?: realpath($relativeToRoot)
             ?: (realpath(dirname($missing)) ?: dirname($missing)).DIRECTORY_SEPARATOR.basename($missing);

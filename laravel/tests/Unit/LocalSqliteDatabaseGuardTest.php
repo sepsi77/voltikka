@@ -92,8 +92,8 @@ class LocalSqliteDatabaseGuardTest extends TestCase
         // Run from outside the checkout, like `php laravel/artisan` from the repository root.
         chdir($this->tempRoot);
 
-        // Inside the checkout only through the base path: allowed, also before the file exists.
-        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('database/not-created-yet.sqlite'));
+        // An existing file inside the checkout only through the base path: allowed.
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('database/database.sqlite'));
         $this->addToAssertionCount(1);
 
         // Exists only relative to the working directory, which SQLiteConnector tries first.
@@ -104,17 +104,29 @@ class LocalSqliteDatabaseGuardTest extends TestCase
         ));
     }
 
+    public function test_a_missing_relative_file_is_checked_where_migrate_would_create_it(): void
+    {
+        // `migrate --force` touches the raw relative path, so from another checkout's directory
+        // it would create the file there.
+        chdir($this->otherCheckout);
+
+        $this->expectException(RuntimeException::class);
+
+        LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite('database/not-created-yet.sqlite'));
+    }
+
     public function test_it_allows_the_checkouts_own_database(): void
     {
         foreach ([
             $this->basePath.'/database/database.sqlite',
             'database/database.sqlite',
             $this->basePath.'/database/.production-sync-abc123',
+            'database/not-created-yet.sqlite',
         ] as $database) {
             LocalSqliteDatabaseGuard::check('local', $this->basePath, $this->sqlite($database));
         }
 
-        $this->addToAssertionCount(3);
+        $this->addToAssertionCount(4);
     }
 
     public function test_it_ignores_memory_other_drivers_and_other_environments(): void
