@@ -16,6 +16,9 @@
 -- marker: the task marker `outreach:<batch_key>:<journalist_id>`, stored once when the row is
 -- reserved and never recomputed, so a merge (which moves the row to another journalist and may rewrite its
 -- batch key) or a later run still finds the task whose create answer was lost. NULL after erasure.
+-- follow_up_request: NULL | requested | handed. `outreach sync` writes `requested` before it asks
+-- the agent for the follow-up draft in Task Buddy and `handed` after the assignment, so a run that
+-- stops in between is finished by the next one, never lost or repeated (VOL-58 review M4).
 CREATE TABLE outreach_threads (
     id INTEGER PRIMARY KEY,
     journalist_id INTEGER,
@@ -29,6 +32,7 @@ CREATE TABLE outreach_threads (
     closed_at TEXT,
     close_reason TEXT,
     marker TEXT UNIQUE,
+    follow_up_request TEXT,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);

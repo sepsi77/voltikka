@@ -1,5 +1,8 @@
 """Journalist outreach (VOL-58 U7): `outreach sync`, the reading side of the outreach mailbox.
 
+`outreach mail` (cli) runs this sync and then `outreach send` in one process; the send only after a
+sync that ended ok (VOL-58 review M10).
+
 One run: (1) read inbound mail (anything not sent, draft, trash or spam, so archived replies count:
 D10) and sent mail newer than the last ok run's start minus `sync_overlap_days` (first run: 30
 days), skipping Gmail ids press.db already has, oldest first; (2) apply the agent's `opt-out`
@@ -267,15 +270,17 @@ class _Sync(_Run):
                 continue   # a send in doubt: `outreach send` resolves it first
             out = [r for r in rows if r["direction"] == "out" and r["state"] in _COUNTED]
             firsts = [_parse(r["at"]) for r in out if r["kind"] == "first"]
-            if not firsts:
-                if self.now - _parse(thread["opened_at"]) >= close_days:
-                    self._expire(thread, close_days.days)
-                continue
+            # A journalist's message first: a thread the journalist started (no first message from
+            # us, D8) closes 14 days after its newest message, not by the D11 expiry (review M3).
             if any(r["direction"] == "in" and r["kind"] in ("reply", "manual") for r in rows):
                 newest = max(_parse(r["at"]) for r in rows if r["kind"] not in ("auto", "bounce"))
                 if self.now - newest >= close_days:
                     self._close_timed(thread, "replied_closed", "no message for "
                                       f"{close_days.days} days after the journalist's reply")
+                continue
+            if not firsts:
+                if self.now - _parse(thread["opened_at"]) >= close_days:
+                    self._expire(thread, close_days.days)
                 continue
             # Seppo's own Gmail message (manual) counts as the follow-up.
             follow = [_parse(r["at"]) for r in out if r["kind"] in ("follow_up", "manual")]
@@ -288,16 +293,23 @@ class _Sync(_Run):
                 self._request_follow_up(thread, min(firsts))
 
     def _request_follow_up(self, thread, first_at: datetime) -> None:
+        """One follow-up request per conversation, resumable (review M4): the stored state
+        `follow_up_request` goes `requested` before Task Buddy is called and `handed` after the
+        assignment. A `requested` row is finished by the next run: the comment only when the task
+        has none yet, then the assignment."""
+        if thread["follow_up_request"] == "handed":
+            return
         key = thread["tb_task_key"]
+        self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'requested' WHERE id = ?", (thread["id"],))
         try:
             task = self._tb(self.tb.get_task, key)
-            if any((c.get("body_md") or "").startswith(FOLLOW_UP_HEADING) for c in task.get("comments") or []):
-                return   # one request per conversation
-            self._tb(self.tb.comment, key, f"{FOLLOW_UP_HEADING}{self.today})\n\nNo reply since the first message of "
-                                           f"{outreach.helsinki_date(_ts(first_at))}. Draft one follow-up.")
+            if not any((c.get("body_md") or "").startswith(FOLLOW_UP_HEADING) for c in task.get("comments") or []):
+                self._tb(self.tb.comment, key, f"{FOLLOW_UP_HEADING}{self.today})\n\nNo reply since the first message "
+                                               f"of {outreach.helsinki_date(_ts(first_at))}. Draft one follow-up.")
             self._tb(self.tb.update_task, key, status="todo", assignee=self.agent, remove_labels=["declined"])
         except NotFound:
             return self.ledger.count("task missing")
+        self.conn.execute("UPDATE outreach_threads SET follow_up_request = 'handed' WHERE id = ?", (thread["id"],))
         self.ledger.count("follow-up requested")
 
     def _expire(self, thread, days: int) -> None:

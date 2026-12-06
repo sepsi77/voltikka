@@ -452,3 +452,41 @@ def test_mail_in_the_earlier_gmail_thread_still_matches_and_erasure_trashes_both
     assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
     assert conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id IS NOT NULL",
                         (tid,)).fetchone()[0] == 0
+
+
+# -- resumable follow-up handoff (review M4) ------------------------------------------------------
+def _follow_up_state(conn, tid):
+    return conn.execute("SELECT follow_up_request FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0]
+
+
+def test_a_follow_up_request_whose_comment_answer_was_lost_is_finished_once(conn, outreach_settings, fake_gmail,
+                                                                             fake_taskbuddy):
+    tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.lose_next_response("tasks.comment")     # the comment is posted, its answer lost
+    ledger = _sync(conn, outreach_settings, NOW + 7 * DAY)
+    assert ledger.all_failed() == ["sync"] and _follow_up_state(conn, tid) == "requested"
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa"           # not handed over yet
+
+    ledger = _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
+    assert ledger.counts["follow-up requested"] == 1 and _follow_up_state(conn, tid) == "handed"
+    assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
+    assert _assignee(fake_taskbuddy, key) == "press-outreach" and fake_taskbuddy.task(key)["status"] == "todo"
+
+    # Handed: the agent passes the task on; later runs neither comment nor reassign.
+    fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "seppo-puusa"}, "press-outreach")
+    ledger = _sync(conn, outreach_settings, NOW + 8 * DAY)
+    assert "follow-up requested" not in ledger.counts and _assignee(fake_taskbuddy, key) == "seppo-puusa"
+
+
+def test_a_follow_up_request_whose_assignment_failed_is_assigned_by_the_next_run(conn, outreach_settings, fake_gmail,
+                                                                                  fake_taskbuddy):
+    tid, key, _, _, _ = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    fake_taskbuddy.fail_next("tasks.update", TaskBuddy.attempts, 503)   # Task Buddy down after the comment
+    _sync(conn, outreach_settings, NOW + 7 * DAY)
+    assert _follow_up_state(conn, tid) == "requested"
+    assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
+    assert _assignee(fake_taskbuddy, key) == "seppo-puusa"
+
+    _sync(conn, outreach_settings, NOW + 7 * DAY + timedelta(hours=4))
+    assert sum(c.startswith("Follow-up request") for c in _comments(fake_taskbuddy, key)) == 1
+    assert _assignee(fake_taskbuddy, key) == "press-outreach" and _follow_up_state(conn, tid) == "handed"

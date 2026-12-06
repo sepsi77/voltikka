@@ -31,9 +31,10 @@ personal data that must not enter the site database, its local production snapsh
   `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
   fetcher skips it without credentials.
 - **Outreach schedules (VOL-58, group `press-db`):** `press-db-weekly` ends with `outreach plan
-  --pitches` (`always`); `outreach-mail` 09:00/13:00/17:00 runs `outreach sync`, then `outreach
-  send` **without** `always` (sync takes `approved` off when a reply arrived, so a failed sync
-  must stop the send; send is not interruptible, so a deploy drain lets it finish its claims);
+  --pitches` (`always`); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
+  then send in **one process on one worker** (VOL-58 review M10; `cli.job_outreach_mail`). Sync
+  takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
+  command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
   `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 08:00 on
   the 1st. Mail goes out only for a task Seppo labelled `approved`.
 - **Outreach secrets (worker role only, never web):** `OUTREACH_GMAIL_CLIENT_ID`,
@@ -92,6 +93,8 @@ personal data that must not enter the site database, its local production snapsh
   `outreach_plan_reviews`, `outreach_plan_pitches`). `outreach_mail.py`: `outreach send`
   (`send`, `parse_draft`; job `outreach_send`). `outreach_sync.py`: `outreach sync` (`sync`,
   `own_text`, `opt_out_word`; job `outreach_sync`), reusing `outreach_mail._Run`'s helpers.
+  `outreach mail` (`cli.job_outreach_mail`) runs both jobs in turn, the send only after an ok sync;
+  `sync` and `send` stay separate commands for manual use.
   `outreach_tally.py`: `outreach tally` (`tally`, `due_months`, `month_tally`, `stories`; job
   `outreach_tally`). Migration 007 also adds `articles.links_voltikka` and
   `articles.voltikka_alias_match` (written by `pipeline.apply`; `extract.links_to`,
@@ -219,7 +222,11 @@ personal data that must not enter the site database, its local production snapsh
   task whose newest slot already has a sent/uncertain row gets only its Task Buddy trail
   finished. (3) `declined` tasks close the conversation (`declined`) and go `done`. (4) Approved
   tasks assigned to `OUTREACH_OWNER`, oldest first. The newest `draft-N.md` is read at send
-  time, so Seppo's edits go out. The `sending` row (Message-ID
+  time, so Seppo's edits go out. **Live re-check before the claim (review M13,
+  `_approval_changed`):** after the block, privacy and defer checks the task is read again; when
+  `approved` is gone, the assignee is no longer `OUTREACH_OWNER` (handle, `@handle` or
+  `user:handle`) or the slot is no longer the newest draft, nothing is sent, nothing is commented
+  and the task is not touched (ledger `skipped: …`); the next run decides again. The `sending` row (Message-ID
   `<outreach.<thread>.<N>.<random>@<sender domain>>`, generated first) is inserted before Gmail
   is called; the unique (thread_id, draft_slot) out index is the claim, and any existing row for
   the slot means "sent or in doubt": never again. Gmail `Uncertain` leaves `sending` and ends the
@@ -228,20 +235,34 @@ personal data that must not enter the site database, its local production snapsh
   end the run (Gmail down is not the draft's fault). After `sent`: comment `Sent <kind> (draft-N)
   <UTC>` first, then `approved` off and status `waiting` (`journalist reply`); comment first so a
   run that fails in between leaves `approved` for step (2), which checks the comments before
-  posting. Any Task Buddy failure ends the run. A comment explains every refusal.
-- **Message kind (agent decision D6):** no counted (`sent`/`uncertain`) first message on the thread
-  → `first`; an inbound `reply`/`manual` newer than the last counted outbound → `answer`;
-  otherwise `follow_up`, refused (comment, `approved` off) when the thread already has one. First
+  posting. Any Task Buddy failure ends the run, and **a stopped run fails the job** (ledger kind
+  `send`, review M17; exit 1), even after some sends. A comment explains every refusal.
+  **Recovery moves the task only when nothing is newer (review M15, `_superseded`):** a recovered
+  `sending` row always gets its comment, but `approved` off / waiting / assignment happen only when
+  the conversation is open, no newer message (auto-replies aside) is recorded, the task still has
+  `approved` and the slot is still the newest draft; otherwise ledger `recovered: superseded, task
+  not moved` (a reply that came in meanwhile already gave the task to the agent).
+- **Message kind (agent decision D6, `_kind`):** an inbound `reply`/`manual` at or after (`>=`, same
+  second included: review M29) the last counted (`sent`/`uncertain`) outbound message, or any when
+  nothing went out (the journalist wrote first, D8: review M3) → `answer`; no counted outbound and
+  no inbound → `first`; otherwise `follow_up`, refused (comment, `approved` off) when the thread
+  already has a `follow_up` or an outbound `manual` (Seppo's own Gmail message counts as the
+  follow-up: review M5). First
   messages re-run `first_message_block` (block → not sent, conversation closed `blocked`, task
   done) and must contain `outreach.privacy_url` (agent decision D4; the thread stays open for a
-  fixed draft). Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer
-  (`sending`/`sent`/`uncertain`) on today's Helsinki date, and for first messages
+  fixed draft). Defer, not block: `daily_send_cap` sends of kinds first/follow_up/answer/manual
+  (Seppo's Gmail messages count: review M22; `sending`/`sent`/`uncertain`) on today's Helsinki date, and for first messages
   `outlet_week_first_messages` on other threads of the same outlet in the ISO week; `approved`
   stays and one `Deferred (draft-N): …` comment is posted per slot. Follow-ups and answers reply in
   the Gmail thread (`threadId`, `In-Reply-To` = newest known Message-ID of the thread,
-  `References` = all of them, auto-replies and bounces excluded) with "Re: " unless the subject
-  already starts with Re:/VS:.
-- **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; runs before `send`).**
+  `References` = all of them, auto-replies and bounces excluded). **Their subject is read from
+  Gmail (review M3/M27, `_thread_subject`):** the subject of the newest recorded message (auto and
+  bounce aside) in the Gmail thread the send goes to, with "Re: " unless it starts with Re:/VS:;
+  the draft's `Subject:` is used only when no such message exists. Gmail adds a message to
+  `threadId` only when the subject matches, so a draft subject would start a new thread; the fake
+  Gmail does the same (`FakeGmail.subject_mismatches`).
+- **`outreach sync` reads the mailbox (VOL-58 U7, `outreach_sync.sync`; `outreach mail` runs it
+  before `send` in the same process).**
   Window: `after:` the start of the last `outreach_sync` run that ended ok minus
   `sync_overlap_days` (first run: 30 days). Inbound is `-in:sent -in:drafts -in:trash -in:spam`,
   not `in:inbox` (agent decision D10: Seppo can archive a reply in Gmail before the next sync);
@@ -280,18 +301,25 @@ personal data that must not enter the site database, its local production snapsh
 - **Seppo's Gmail answers:** a sent message in a known Gmail thread that press.db does not know
   (its Message-ID is not one of our out rows) → out row kind `manual`, state `sent`; comment
   `Seppo answered in Gmail (<date>)`, `approved` off, waiting on `journalist reply`.
-- **Timing (agent decision D9; no conversation stays open forever):** for open threads with a
-  counted first message and no `sending` row. No inbound reply/manual: a follow-up request
-  (comment `Follow-up request (<date>)`, the exact heading the skill's case (c) reads; status todo,
-  agent assigned) once `follow_up_after_days` after the first message, only when no follow-up was
-  sent and no request exists in the task's comments; close `no_reply` at max(first +
+- **Timing (agent decision D9; no conversation stays open forever):** for open threads with no
+  `sending` row. With an inbound reply/manual (checked first, so a thread the journalist started
+  without a first message from us is not expired by D11: review M3): see `replied_closed` below.
+  Otherwise, with a counted first message: a follow-up request (comment `Follow-up request
+  (<date>)`, the exact heading the skill's case (c) reads; status todo, agent assigned) once
+  `follow_up_after_days` after the first message, only when no follow-up was sent. **The handoff
+  is resumable (review M4):** `outreach_threads.follow_up_request` goes `requested` before Task
+  Buddy is called and `handed` after the assignment; a `requested` row is finished by the next
+  run (comment only if the task has none with that heading, then the assignment), and a `handed`
+  one is never requested again; close `no_reply` at max(first +
   follow_up_after_days + close_after_days, follow-up + close_after_days). Seppo's manual Gmail
   message counts as the follow-up here. With an inbound reply/manual: close `replied_closed` when
   the newest message (auto and bounce excluded) is `close_after_days` old. Closing comments
   `Closed (<date>): …`, takes `approved` off and sets the task done; a later reply reopens it.
-  `declined` (in `send`): with a counted first message only the task goes done and the thread
-  closes by these rules; without one the conversation closes `declined` at once.
-  **Agent decision D11:** a thread with no counted first message and no `sending` row closes
+  `declined` (in `send`, `_started`): in a started conversation (a counted outbound message or an
+  inbound reply/manual) only the task goes done and the thread closes by these rules; otherwise the
+  conversation closes `declined` at once.
+  **Agent decision D11:** a thread with no counted first message, no inbound reply/manual and no
+  `sending` row closes
   `expired` (task comment `Closed (<date>): …`, done) once `opened_at` is `close_after_days` old,
   unless its task has `approved` (an approved draft deferred by a send limit waits). Otherwise a
   never-approved first draft would block every first message to that journalist ("open

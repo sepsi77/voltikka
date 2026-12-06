@@ -975,7 +975,7 @@ EXPECTED_SCHEDULES = {
     "spot-fetch-forecast": ("spot", [["spot:fetch-forecast"]], [([0, 6, 12, 18], 0, None, None)]),
     "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["freshness"], ["contacts"],
                                      ["outreach", "plan", "--pitches"]], [([13], 0, 1, None)]),
-    "outreach-mail": ("press-db", [["outreach", "sync"], ["outreach", "send"]], [([9, 13, 17], 0, None, None)]),
+    "outreach-mail": ("press-db", [["outreach", "mail"]], [([9, 13, 17], 0, None, None)]),
     "outreach-reviews": ("press-db", [["outreach", "plan", "--reviews"]], [([8], 30, None, list(range(1, 11)))]),
     "outreach-tally": ("press-db", [["outreach", "tally"]], [([8], 0, None, 1)]),
 }
@@ -1278,12 +1278,12 @@ def test_press_db_steps_run_the_press_db_cli_and_continue_after_a_failure():
     assert argv[1:] == ["-m", "press_db.cli", "discover"] and cwd is None
 
 
-def test_outreach_send_runs_only_after_a_successful_sync():
+def test_outreach_mail_syncs_and_sends_in_one_step():
     wanted = schedules(Settings.from_env())
-    sync, send = wanted["outreach-mail"].action.args[0].steps
-    # sync takes `approved` off a task when a reply arrived: a failed sync must skip the send.
-    assert (sync.args, sync.always) == (["outreach", "sync"], False)
-    assert (send.args, send.always, send.interruptible) == (["outreach", "send"], False, False)
+    # One `outreach mail` step (VOL-58 review M10): sync and send run in one process on one worker,
+    # and the command sends nothing after a failed sync (sync takes `approved` off a replied task).
+    [step] = wanted["outreach-mail"].action.args[0].steps
+    assert (step.args, step.interruptible, step.timeout_minutes) == (["outreach", "mail"], False, 30)
     assert {"outreach-mail", "outreach-reviews", "outreach-tally", "press-db-weekly"} <= GROUPS["press-db"]
     for name in ("outreach-mail", "outreach-reviews", "outreach-tally"):
         assert {step.kind for step in wanted[name].action.args[0].steps} == {"press-db"}, name

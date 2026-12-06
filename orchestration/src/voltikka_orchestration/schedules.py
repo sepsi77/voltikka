@@ -126,13 +126,13 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
         # secrets are set (press-db AGENTS.md, agent decision D3).
         Step(["outreach", "plan", "--pitches"], 20, always=True, kind="press-db"),
     )),
-    # Outreach mailbox: read replies first, then send what Seppo approved. No `always` on send: a
-    # failed sync must stop it, because sync takes `approved` off a task when a reply arrived.
-    # Send is claim-based (one `sending` row per draft slot), so it finishes during a deploy drain
-    # instead of leaving a claim for the next tick to look up.
+    # Outreach mailbox: one command, `outreach mail`, reads replies (sync) and then sends what Seppo
+    # approved, in one process on one worker (VOL-58 review M10): a failed sync sends nothing,
+    # because sync takes `approved` off a task when a reply arrived. Send is claim-based (one
+    # `sending` row per draft slot), so the step finishes during a deploy drain instead of leaving
+    # a claim for the next tick to look up.
     "outreach-mail": ("press-db", [at([9, 13, 17], 0)], job(
-        Step(["outreach", "sync"], 15, kind="press-db"),
-        Step(["outreach", "send"], 15, interruptible=False, kind="press-db"),
+        Step(["outreach", "mail"], 30, interruptible=False, kind="press-db"),
     )),
     # Review notice: opens the batch on the first of days 1-10 when last month's edition answers 200.
     "outreach-reviews": ("press-db", [at([8], 30, day=list(range(1, 11)))], job(

@@ -3,8 +3,9 @@
 import re
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from conftest import write_settings
-from press_db import cli, outreach_mail
+from press_db import cli, outreach_mail, outreach_sync
 from press_db.config import load_settings
 from press_db.db import now as db_now
 from press_db.ledger import Ledger
@@ -269,7 +270,7 @@ def test_gmail_down_keeps_the_approval_for_the_next_run(conn, outreach_settings,
     _draft(fake_taskbuddy, key)
     fake_gmail.fail_next("send", Gmail.attempts, 429)
     ledger = _send(conn, outreach_settings)
-    assert ledger.all_failed() == ["gmail"] and _out(conn, tid) == []
+    assert ledger.all_failed() == ["gmail", "send"] and _out(conn, tid) == []   # a stopped run fails (M17)
     assert "approved" in fake_taskbuddy.task(key)["labels"] and _comments(fake_taskbuddy, key) == []
     _send(conn, outreach_settings)
     assert len(fake_gmail.sent()) == 1
@@ -401,3 +402,203 @@ def test_not_configured_send_is_skipped_with_exit_0(settings, capsys):
     assert cli.main(["--settings", str(settings.path), "outreach", "send"]) == 0
     assert capsys.readouterr().out.startswith("outreach send: skipped (not configured: OUTREACH_GMAIL_CLIENT_ID,")
     assert not settings.database.exists()
+
+
+# -- review fixes F1b (M3, M5, M13, M15, M17, M22, M26, M27, M29) ------------------------------
+
+def _sync(conn, settings, at):
+    ledger = Ledger(conn, "outreach_sync", None)
+    outreach_sync.sync(conn, settings, ledger, TaskBuddy(settings), Gmail(settings), now=at)
+    ledger.finish("failed" if ledger.all_failed() else "ok")
+    conn.execute("UPDATE runs SET started_at = ? WHERE id = ?", (_ts(at), ledger.run_id))
+    return ledger
+
+
+def _gthread(conn, tid):
+    return conn.execute("SELECT gmail_thread_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("change, skipped", [
+    ("unlabel", "skipped: approval removed"),
+    ("reassign", "skipped: reassigned"),
+    ("newer draft", "skipped: newer draft"),
+])
+def test_an_approval_that_changed_after_the_list_sends_nothing(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                               monkeypatch, change, skipped):
+    """M13/M26: the task is read again right before the claim; the change happens between the
+    list of approved tasks and the claim (here: while the draft document is read)."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    get_doc = TaskBuddy.get_doc
+
+    def get_doc_then_change(self, task_key, path):
+        doc = get_doc(self, task_key, path)
+        if change == "unlabel":
+            fake_taskbuddy.act("tasks.update", {"task": key, "remove_labels": ["approved"]}, "seppo-puusa")
+        elif change == "reassign":
+            fake_taskbuddy.act("tasks.update", {"task": key, "assignee": "press-outreach"}, "seppo-puusa")
+        else:
+            fake_taskbuddy.write_draft(key, SUBJECT, "uusi kulma", f"Hei,\n\nuusi versio.\n\n{FOOTER}\n")
+        return doc
+
+    monkeypatch.setattr(TaskBuddy, "get_doc", get_doc_then_change)
+    ledger = _send(conn, outreach_settings)
+    assert ledger.counts[skipped] == 1 and "sent: first" not in ledger.counts
+    assert fake_gmail.count("send") == 0 and _out(conn, tid) == []
+    assert _comments(fake_taskbuddy, key) == []                          # a skip, not a refusal
+    if change == "newer draft":
+        # The approval still stands for the newest slot: the next run sends draft-2, not draft-1.
+        monkeypatch.setattr(TaskBuddy, "get_doc", get_doc)
+        _send(conn, outreach_settings, NOW + timedelta(hours=4))
+        assert [r["draft_slot"] for r in _out(conn, tid)] == [2]
+        assert "uusi versio" in _text(fake_gmail.sent()[0])
+
+
+def test_a_journalist_who_wrote_first_gets_an_answer_in_their_thread_with_its_subject(conn, outreach_settings,
+                                                                                     fake_gmail, fake_taskbuddy):
+    """M3/M27: no first message went out; the journalist's own mail makes the next draft an answer,
+    sent in their Gmail thread with "Re: <their subject>" read from Gmail, not the draft's Subject."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)            # opened NOW - 1 day, no first sent
+    new = fake_gmail.new_message(email, "Kysymys sopimushinnoista", "Hei, mikä on halvin pörssisähkö?",
+                                 at=NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    assert _gthread(conn, tid) == fake_gmail.messages[new]["threadId"]
+    _draft(fake_taskbuddy, key, body="Hei,\n\ntässä vastaus.\n")       # no privacy line: not a first message
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert ledger.counts["sent: answer"] == 1
+    [row] = _out(conn, tid)
+    assert row["kind"] == "answer"
+    answer = fake_gmail.sent()[0]
+    assert answer["Subject"] == "Re: Kysymys sopimushinnoista"
+    assert answer["In-Reply-To"] == fake_gmail.parsed(new)["Message-ID"]
+    assert fake_gmail.subject_mismatches == 0
+    assert row["gmail_thread_id"] == fake_gmail.messages[new]["threadId"]
+
+    # The conversation closes 14 days after the newest message, not by the expiry of an unsent first draft.
+    _sync(conn, outreach_settings, NOW + timedelta(days=14))
+    assert conn.execute("SELECT closed_at FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] is None
+    _sync(conn, outreach_settings, NOW + timedelta(hours=3, days=14))
+    assert conn.execute("SELECT close_reason FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] == \
+        "replied_closed"
+
+
+def test_a_follow_up_takes_the_gmail_thread_subject_not_the_drafts(conn, outreach_settings, fake_gmail,
+                                                                   fake_taskbuddy):
+    """M27: the fake Gmail starts a new thread when the subject does not match, as Gmail does."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    _draft(fake_taskbuddy, key, subject="Ihan eri otsikko", body="Hei,\n\npalaan vielä.\n")
+    _send(conn, outreach_settings, NOW + timedelta(days=7))
+    follow = fake_gmail.sent()[1]
+    assert follow["Subject"] == f"Re: {SUBJECT}" and fake_gmail.subject_mismatches == 0
+    assert {m["threadId"] for m in fake_gmail.messages.values()} == {_gthread(conn, tid)}
+
+
+def test_a_reply_in_the_same_second_as_our_send_is_answered(conn, outreach_settings, fake_gmail, fake_taskbuddy):
+    """M29: `_kind` compares with >=, so a reply stamped in the second of our last send is answered."""
+    tid, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, state, at) "
+                 "VALUES (?, 'in', 'reply', '<same-second@example.fi>', 'received', ?)", (tid, _ts(NOW)))
+    _draft(fake_taskbuddy, key, body="Hei,\n\nkiitos vastauksesta.\n")
+    _send(conn, outreach_settings, NOW + timedelta(hours=1))
+    assert [r["kind"] for r in _out(conn, tid)] == ["first", "answer"]
+
+
+def test_seppos_gmail_message_counts_as_the_follow_up_and_toward_the_daily_cap(conn, fake_gmail, fake_taskbuddy,
+                                                                               outreach_settings, tmp_path):
+    """M5/M22: an outbound message Seppo wrote by hand in Gmail uses the one follow-up and counts
+    toward the daily send cap."""
+    capped = load_settings(write_settings(tmp_path, "cap1.yaml", (
+        "outreach:\n  daily_send_cap: 1\n"
+        f"  gmail: {{api_base: '{fake_gmail.url}', token_url: '{fake_gmail.url}/token'}}\n")))
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    _send(conn, capped)
+    later = NOW + timedelta(days=7)
+    fake_gmail.send_by_hand(_gthread(conn, tid), email, "Hei, palaan vielä katsaukseen.", at=later)
+    _sync(conn, capped, later + timedelta(minutes=5))
+    assert [(r["kind"], r["draft_slot"]) for r in _out(conn, tid)] == [("first", 1), ("manual", None)]
+
+    _draft(fake_taskbuddy, key, body="Hei,\n\npalaan vielä.\n")
+    ledger = _send(conn, capped, later + timedelta(hours=1))
+    assert ledger.counts["not sent: second follow-up"] == 1 and fake_gmail.count("send") == 1
+
+    # Seppo's manual message is today's one send under a cap of 1: another first message defers.
+    t2, k2, _, _ = _conversation(conn, fake_taskbuddy, name="Toinen Toimittaja")
+    _draft(fake_taskbuddy, k2)
+    ledger = _send(conn, capped, later + timedelta(hours=2))
+    assert ledger.counts["deferred"] == 1 and _out(conn, t2) == []
+    assert "daily cap of 1 sends" in _comments(fake_taskbuddy, k2)[-1]
+
+
+def test_recovery_does_not_move_a_task_a_newer_reply_already_moved(conn, outreach_settings, fake_gmail,
+                                                                   fake_taskbuddy):
+    """M15: a send whose answer was lost is recovered after the journalist already replied; the
+    recovery records it and comments, but leaves the task with the agent (todo), not waiting."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    fake_gmail.lose_next_response("send")
+    _send(conn, outreach_settings)
+    assert _out(conn, tid)[0]["state"] == "sending"
+    [gid] = fake_gmail.messages
+    fake_gmail.reply(fake_gmail.messages[gid]["threadId"], email, "Kiitos, kerro lisää.",
+                     at=NOW + timedelta(hours=1))
+    _sync(conn, outreach_settings, NOW + timedelta(hours=2))
+    task = fake_taskbuddy.task(key)
+    assert task["status"] == "todo" and task["assignee"]["handle"] == "press-outreach"
+
+    ledger = _send(conn, outreach_settings, NOW + timedelta(hours=3))
+    assert ledger.counts["recovered: sent"] == 1
+    assert ledger.counts["recovered: superseded, task not moved"] == 1
+    assert _out(conn, tid)[0]["state"] == "sent"
+    task = fake_taskbuddy.task(key)
+    assert task["status"] == "todo" and task["assignee"]["handle"] == "press-outreach"
+    assert "Sent first (draft-1) 2026-12-07T08:00:00Z" in _comments(fake_taskbuddy, key)
+
+
+def test_a_send_run_stopped_after_a_success_exits_non_zero(conn, outreach_settings, fake_gmail, fake_taskbuddy,
+                                                          capsys):
+    """M17: Task Buddy failing after one finished send stops the run, and the job fails."""
+    for name in ("Eka Toimittaja", "Toka Toimittaja"):
+        _, key, _, _ = _conversation(conn, fake_taskbuddy, name=name)
+        _draft(fake_taskbuddy, key)
+    fake_taskbuddy.fail_after("tasks.comment", 1, 503)       # the second Sent comment: unknown, stop
+    assert cli.main(["--settings", str(outreach_settings.path), "outreach", "send"]) == 1
+    assert "outreach_send: failed" in capsys.readouterr().out
+    assert fake_gmail.count("send") == 2
+    run = conn.execute("SELECT job, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    assert tuple(run) == ("outreach_send", "failed")
+
+
+def test_cli_mail_syncs_then_sends_and_a_reply_stops_the_approved_draft(conn, outreach_settings, fake_gmail,
+                                                                       fake_taskbuddy, capsys):
+    """M10: one command, one process: the reply read by sync takes `approved` off before send runs."""
+    tid, key, _, email = _conversation(conn, fake_taskbuddy, name="Vastaaja Ensin")
+    _draft(fake_taskbuddy, key)
+    _send(conn, outreach_settings)
+    _draft(fake_taskbuddy, key, body="Hei,\n\npalaan vielä.\n")      # an approved follow-up waits
+    fake_gmail.reply(_gthread(conn, tid), email, "Kiitos, kerro lisää.")
+    t2, k2, _, _ = _conversation(conn, fake_taskbuddy, name="Uusi Toimittaja")
+    _draft(fake_taskbuddy, k2)
+
+    assert cli.main(["--settings", str(outreach_settings.path), "outreach", "mail"]) == 0
+    out = capsys.readouterr().out
+    assert out.index("outreach_sync: ok") < out.index("outreach_send: ok")
+    assert [r["kind"] for r in _out(conn, tid)] == ["first"]          # the follow-up was not sent
+    assert "approved" not in fake_taskbuddy.task(key)["labels"]
+    assert [r["kind"] for r in _out(conn, t2)] == ["first"]
+    jobs = [r[0] for r in conn.execute("SELECT job FROM runs ORDER BY id")]
+    assert jobs[-2:] == ["outreach_sync", "outreach_send"]
+
+
+def test_cli_mail_sends_nothing_after_a_failed_sync(conn, outreach_settings, fake_gmail, fake_taskbuddy, capsys):
+    _, key, _, _ = _conversation(conn, fake_taskbuddy)
+    _draft(fake_taskbuddy, key)
+    fake_gmail.fail_next("list", 10, 503)
+    assert cli.main(["--settings", str(outreach_settings.path), "outreach", "mail"]) == 1
+    assert "outreach mail: sync ended failed; nothing is sent" in capsys.readouterr().out
+    assert fake_gmail.count("send") == 0 and "approved" in fake_taskbuddy.task(key)["labels"]
+    assert [tuple(r) for r in conn.execute("SELECT job, status FROM runs")] == [("outreach_sync", "failed")]

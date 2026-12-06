@@ -68,8 +68,8 @@ uv run press-db --settings config/test/settings.yaml run-all
   runs `discover`, `enrich`, `freshness` and `contacts` every Monday at 13:00 Helsinki (freshness
   before contacts, so pattern emails follow a changed primary outlet), then `outreach plan
   --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
-  same group): `outreach-mail` (`outreach sync`, then `outreach send`; 09:00, 13:00, 17:00; no send
-  after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
+  same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
+  17:00; no send after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
   `outreach-tally` (08:00 on the 1st). Mail goes out only after Seppo's `approved` label.
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
@@ -257,6 +257,7 @@ and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
 ```bash
 uv run press-db outreach plan --reviews   # notice of last month's market review
 uv run press-db outreach plan --pitches   # this ISO week's pitches
+uv run press-db outreach mail             # sync, then send (the schedule's command; no send after a failed sync)
 uv run press-db outreach sync             # read replies, opt-outs, bounces; follow-ups and closing
 uv run press-db outreach send             # mail the approved drafts from the outreach mailbox
 uv run press-db outreach tally            # monthly tally comment on the task "Outreach tally"
@@ -276,17 +277,27 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   otherwise, no review notice after 2 unanswered first messages) are in
   `outreach.first_message_block`.
 - `send` mails the newest `draft-N.md` of every task labelled `outreach` + `approved` and assigned
-  to `OUTREACH_OWNER`, with the text as it is at send time. Seppo adds `approved`; the worker
+  to `OUTREACH_OWNER`, with the text as it is at send time. Right before sending, the task is read
+  again: if `approved` is gone, the task is no longer Seppo's, or a newer draft exists, nothing is
+  sent and nothing is commented (the next run decides again). Seppo adds `approved`; the worker
   removes it after the send, comments `Sent <kind> (draft-N) <time>` and sets the task waiting on
   the journalist. Not sent, with a comment saying why: a closed conversation, a malformed draft, a
-  second follow-up, a first message without the privacy link, or a first-message rule that now
+  second follow-up (Seppo's own Gmail message after a first message counts as the follow-up), a
+  first message without the privacy link, or a first-message rule that now
   blocks (that also closes the conversation), or a follow-up or answer to an address that is
   suppressed or bounced (that closes it too). Deferred, with one comment, and sent by a later run:
-  the daily cap (15 sends per Helsinki day) or the outlet's first message of the ISO week.
+  the daily cap (15 sends per Helsinki day, Seppo's own Gmail messages included) or the outlet's
+  first message of the ISO week. A journalist's message that is not answered yet makes the draft an
+  answer, also when the journalist wrote first. Follow-ups and answers go in the Gmail thread with
+  "Re: " and the subject of the message they reply to, read from Gmail (Gmail threads a message
+  only when the subject matches), not the draft's `Subject:` line.
   A send is never repeated: a run that lost Gmail's answer leaves the message `sending`, and the
   next run looks it up by its Message-ID (found → sent; not found → the task waits on Seppo to
-  check Gmail). A task labelled `declined` closes its conversation when no first message went
-  out; after one, only the task goes done and the timing rules below close the conversation.
+  check Gmail). It comments either way, but moves the task only when nothing newer happened (no
+  newer draft, the label still on, no newer message, the conversation open). A run that stops
+  (Gmail or Task Buddy down, a send in doubt) exits non-zero. A task labelled `declined` closes
+  its conversation when nothing was exchanged yet; after a sent message or a journalist's message,
+  only the task goes done and the timing rules below close the conversation.
 - `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
   last ok run, minus a 2-day overlap). Replies are matched by any Gmail thread of the conversation, delivery failures by the original Message-ID.
   An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
@@ -295,8 +306,10 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   reply, or a new message from a journalist we wrote to, takes `approved` off and goes to the
   agent with the reply's text in a comment. Seppo's own answers in Gmail are recorded as sent.
   Seven days after a first message without a reply the task gets one `Follow-up request` comment
-  for the agent. Conversations close 21 days after a silent first message (or 14 days after a
-  follow-up), and 14 days after the last message of a replied one; a later reply reopens them.
+  and goes to the agent; a run that stops halfway is finished by the next one, without a second
+  comment. Conversations close 21 days after a silent first message (or 14 days after a
+  follow-up), and 14 days after the last message of a replied one (also one the journalist started); a later
+  reply reopens them.
   A conversation whose first draft was not approved within 14 days of opening closes as
   `expired` (an approved draft waiting on a send limit stays).
   Mail from unknown senders stays in Gmail unrecorded.

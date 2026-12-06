@@ -108,6 +108,17 @@ def job_outreach_sync(conn, settings) -> str:
                 lambda ledger: outreach_sync.sync(conn, settings, ledger, TaskBuddy(settings), Gmail(settings)))
 
 
+def job_outreach_mail(conn, settings) -> list[str]:
+    """`outreach sync`, then `outreach send` in the same process (VOL-58 review M10): the send runs
+    only after a sync that ended ok, because sync takes `approved` off a task a reply arrived for.
+    A sync that fails or raises sends nothing. The statuses of the jobs that ran."""
+    statuses = [job_outreach_sync(conn, settings)]
+    if statuses[0] != "ok":
+        print(f"outreach mail: sync ended {statuses[0]}; nothing is sent")
+        return statuses
+    return statuses + [job_outreach_send(conn, settings)]
+
+
 def job_outreach_tally(conn, settings) -> str:
     """Post last month's (and any missed month's) outreach tally comment; see outreach_tally."""
     return _job(conn, settings, outreach_tally.JOB,
@@ -175,6 +186,8 @@ def main(argv=None) -> int:
     which = op.add_mutually_exclusive_group(required=True)
     which.add_argument("--reviews", action="store_true", help="last month's market review, once it is published")
     which.add_argument("--pitches", action="store_true", help="journalists with a new relevant article")
+    osub.add_parser("mail", help="sync, then send in one process (the schedule's command); no send after a "
+                                 "failed sync")
     osub.add_parser("send", help="send approved drafts from the outreach mailbox (Seppo's approval only)")
     osub.add_parser("sync", help="read replies, opt-outs and bounces from the outreach mailbox; follow-ups, closing")
     osub.add_parser("tally", help="monthly tally comment on the Task Buddy task \"Outreach tally\"")
@@ -228,6 +241,8 @@ def main(argv=None) -> int:
             raise first_exc
     elif args.cmd == "outreach" and args.outreach_cmd == "plan":
         statuses.append(job_outreach_plan(conn, settings, "review" if args.reviews else "pitch"))
+    elif args.cmd == "outreach" and args.outreach_cmd == "mail":
+        statuses += job_outreach_mail(conn, settings)
     elif args.cmd == "outreach" and args.outreach_cmd == "send":
         statuses.append(job_outreach_send(conn, settings))
     elif args.cmd == "outreach" and args.outreach_cmd == "sync":

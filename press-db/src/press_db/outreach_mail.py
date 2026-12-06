@@ -1,18 +1,24 @@
 """Journalist outreach (VOL-58): `outreach send`, the outreach mailbox side.
 
 `send` mails the newest draft of every approved conversation task (label `approved`, added only by
-Seppo, task assigned to him). A send is never repeated blindly: an `outreach_messages` row in state
+Seppo, task assigned to him). Right before the claim the task is read again (VOL-58 review M13): the
+label is still there, the task is still Seppo's and the slot is still the newest draft; any change
+skips the send without a comment. A send is never repeated blindly: an `outreach_messages` row in state
 `sending` is the claim on the draft slot (unique per thread and slot) and is inserted before Gmail
 is called; its Message-ID is generated first and stored in it. A send whose answer was lost stays
 `sending`, and the next run looks it up in Gmail by that Message-ID: found → `sent`, not found →
-`uncertain` (Seppo checks Gmail; it counts toward the limits). Task Buddy updates come after the
-row is `sent`; a run that could not finish them leaves `approved` on the task, and the next run
-finishes them without sending again.
+`uncertain` (Seppo checks Gmail; it counts toward the limits). Recovery comments on the task, but
+moves it (approval off, waiting) only when nothing newer happened since: no newer draft slot, the
+label still on, no newer message and the conversation still open (review M15). Task Buddy updates
+come after the row is `sent`; a run that could not finish them leaves `approved` on the task, and
+the next run finishes them without sending again. A run that stops (Gmail or Task Buddy down, a send
+in doubt) fails the job (ledger kind `send`, review M17).
 
 Order of one run: (1) recover `sending` rows of earlier runs, (2) finish Task Buddy updates of
 claimed newest drafts whose task still has `approved`, (3) close the conversations of `declined`
 tasks (only the task when a first message went out: D9), (4) send approved drafts, oldest task
-first. `outreach sync` (outreach_sync.py) reads the mailbox and runs before it.
+first. `outreach mail` runs `outreach sync` (outreach_sync.py) first in the same process and sends
+only after a sync that ended ok (review M10).
 """
 
 from __future__ import annotations
@@ -29,6 +35,9 @@ OPEN_STATUSES = ["backlog", "todo", "in_progress", "waiting", "in_review"]
 # Out rows that count toward the limits and block a second send of the same slot.
 _COUNTED = ("sent", "uncertain")
 _HELD = ("sending", "sent", "uncertain")
+# Outbound kinds that count toward the daily cap: Seppo's own Gmail messages (`manual`) included
+# (review M22).
+_SENDS = ("first", "follow_up", "answer", "manual")
 
 
 class _Stop(Exception):
@@ -49,7 +58,8 @@ def send(conn, settings, ledger, tb, gmail, now: datetime | None = None) -> None
         run.close_declined()
         run.send_approved()
     except _Stop:
-        pass
+        # A stopped run fails even after some sends (review M17): the step reports it.
+        ledger.outcome("send", False)
 
 
 class _Run:
@@ -93,14 +103,34 @@ class _Run:
             if found:
                 self._mark_sent(m["id"], m["thread_id"], found.id, found.thread_id)
                 self.ledger.count("recovered: sent")
-                if m["tb_task_key"]:
-                    self._finish(m["tb_task_key"], m["kind"], m["draft_slot"], "sent", m["at"], check=True)
             else:
                 self.conn.execute("UPDATE outreach_messages SET state = 'uncertain' WHERE id = ?", (m["id"],))
                 self.ledger.count("recovered: uncertain")
-                if m["tb_task_key"]:
-                    self._finish(m["tb_task_key"], m["kind"], m["draft_slot"], "uncertain", m["at"], check=True,
-                                 rfc=m["rfc_message_id"])
+            if not m["tb_task_key"]:
+                continue
+            try:
+                superseded = self._superseded(m)
+            except NotFound:
+                self.ledger.count("task missing")
+                continue
+            self._finish(m["tb_task_key"], m["kind"], m["draft_slot"], "sent" if found else "uncertain", m["at"],
+                         check=True, rfc=m["rfc_message_id"], move=not superseded)
+
+    def _superseded(self, m) -> bool:
+        """Something newer than the recovered send happened (review M15): the conversation closed, a
+        newer message (auto-replies aside) is recorded, the task lost `approved` (a reply took it
+        off, or Seppo did), or a newer draft slot exists. The task is then not moved."""
+        if self.conn.execute("SELECT 1 FROM outreach_threads WHERE id = ? AND closed_at IS NOT NULL",
+                             (m["thread_id"],)).fetchone():
+            return True
+        if self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND id != ? AND kind != 'auto' "
+                             "AND at > ?", (m["thread_id"], m["id"], m["at"])).fetchone():
+            return True
+        task = self._tb(self.tb.get_task, m["tb_task_key"])["task"]
+        if "approved" not in (task.get("labels") or []):
+            return True
+        slots = self._tb(self.tb.draft_slots, m["tb_task_key"])
+        return bool(slots) and slots[-1] != m["draft_slot"]
 
     def _mark_sent(self, row_id: int, thread_id: int, gmail_id: str, gmail_thread: str) -> None:
         self.conn.execute("UPDATE outreach_messages SET state = 'sent', gmail_message_id = ?, gmail_thread_id = ? "
@@ -109,10 +139,11 @@ class _Run:
                           (gmail_thread, thread_id))
 
     def _finish(self, key: str, kind: str, slot: int, state: str, at: str, check: bool = False,
-                rfc: str | None = None) -> None:
+                rfc: str | None = None, move: bool = True) -> None:
         """The Task Buddy trail of a sent (or uncertain) draft: one comment, then `approved` off and
         the waiting status. Comment first, so a run that fails in between leaves `approved` on the
-        task and the next run finishes it; with check, an existing comment is not posted again."""
+        task and the next run finishes it; with check, an existing comment is not posted again.
+        move False (a superseded recovery): the comment only."""
         if state == "sent":
             prefix = f"Sent {kind} (draft-{slot})"
             text = f"{prefix} {at}"
@@ -125,6 +156,9 @@ class _Run:
         try:
             if not (check and self._has_comment(key, prefix)):
                 self._tb(self.tb.comment, key, text)
+            if not move:
+                self.ledger.count("recovered: superseded, task not moved")
+                return
             fields = {"remove_labels": ["approved"], "status": "waiting", "waiting_on": waiting_on}
             if state != "sent" and self.owner:
                 fields["assignee"] = self.owner
@@ -159,12 +193,13 @@ class _Run:
 
     # -- (3) declined ---------------------------------------------------------------------
     def close_declined(self) -> None:
-        """A declined first message closes the conversation (`declined`). After a counted first
-        message the agent declined a follow-up or an answer: the task goes done, and the thread stays
-        open until the timing rules of `outreach sync` close it (agent decision D9)."""
+        """A declined first message closes the conversation (`declined`). In a started conversation
+        (a counted outbound message or a journalist's message) the agent declined a follow-up or an
+        answer: the task goes done, and the thread stays open until the timing rules of `outreach
+        sync` close it (agent decision D9)."""
         for task in self._tb(self.tb.list_tasks, labels=["outreach", "declined"], status=OPEN_STATUSES):
             thread = self._thread(task["key"])
-            started = thread is not None and self._has_first(thread["id"])
+            started = thread is not None and self._started(thread["id"])
             if thread and not started:
                 self._close(thread["id"], "declined")
             try:
@@ -212,8 +247,8 @@ class _Run:
         subject, angle, body = draft
         kind = self._kind(thread["id"])
         if kind is None:
-            return self._refuse(key, f"Not sent: draft-{slot} would be a second follow-up, which is not allowed.",
-                                "second follow-up")
+            return self._refuse(key, f"Not sent: draft-{slot} would be a second follow-up (a follow-up or Seppo's "
+                                     "own Gmail message already went out), which is not allowed.", "second follow-up")
         if kind == "first":
             why = outreach.first_message_block(self.conn, self.settings, thread["journalist_id"],
                                                thread["recipient_email"], thread["kind"], self.today, thread["id"])
@@ -237,20 +272,42 @@ class _Run:
                 self._tb(self.tb.comment, key, f"{prefix} {why}; it sends on a later run.")
             self.ledger.count("deferred")
             return
+        if changed := self._approval_changed(key, slot):
+            # Review M13: the task changed after the list; no send, no comment, nothing moved.
+            self.ledger.count(f"skipped: {changed}")
+            return
         self._send(thread, key, slot, kind, subject, angle, body)
 
+    def _approval_changed(self, key: str, slot: int) -> str | None:
+        """Why the approval no longer holds, read live right before the claim, or None: `approved`
+        is gone, the task is no longer assigned to the owner, or a newer draft slot exists."""
+        task = self._tb(self.tb.get_task, key)["task"]
+        if "approved" not in (task.get("labels") or []):
+            return "approval removed"
+        if not _is_owner(task.get("assignee"), self.owner):
+            return "reassigned"
+        slots = self._tb(self.tb.draft_slots, key)
+        if not slots or slots[-1] != slot:
+            return "newer draft"
+        return None
+
     def _kind(self, thread_id: int) -> str | None:
-        """first, answer or follow_up (D6); None for a refused second follow-up."""
+        """first, answer or follow_up (D6); None for a refused second follow-up.
+
+        answer: a journalist's message (reply or manual) at or after the last counted outbound one,
+        or any when none went out yet (the journalist wrote first: review M3; same second: M29).
+        first: nothing counted went out and nothing came in. Otherwise follow_up, refused when the
+        thread already has one or Seppo's own Gmail message, which counts as it (review M5)."""
         out = self.conn.execute(
             "SELECT kind, at FROM outreach_messages WHERE thread_id = ? AND direction = 'out' AND state IN (?, ?)",
             (thread_id, *_COUNTED)).fetchall()
-        if not any(r["kind"] == "first" for r in out):
-            return "first"
-        last_out = max(r["at"] for r in out)
+        last_out = max((r["at"] for r in out), default="")
         if self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND direction = 'in' "
-                             "AND kind IN ('reply', 'manual') AND at > ?", (thread_id, last_out)).fetchone():
+                             "AND kind IN ('reply', 'manual') AND at >= ?", (thread_id, last_out)).fetchone():
             return "answer"
-        if any(r["kind"] == "follow_up" for r in out):
+        if not out:
+            return "first"
+        if any(r["kind"] in ("follow_up", "manual") for r in out):
             return None
         return "follow_up"
 
@@ -258,8 +315,8 @@ class _Run:
         cap = int(self.settings.get("outreach.daily_send_cap", 15))
         since = _ts(self.now - timedelta(days=2))
         sends = [r[0] for r in self.conn.execute(
-            "SELECT at FROM outreach_messages WHERE direction = 'out' AND kind IN ('first', 'follow_up', 'answer') "
-            "AND state IN (?, ?, ?) AND at >= ?", (*_HELD, since))]
+            f"SELECT at FROM outreach_messages WHERE direction = 'out' AND kind IN ({', '.join('?' * len(_SENDS))}) "
+            "AND state IN (?, ?, ?) AND at >= ?", (*_SENDS, *_HELD, since))]
         if sum(outreach.helsinki_date(at) == self.today for at in sends) >= cap:
             return f"the daily cap of {cap} sends is reached for {self.today}"
         if kind != "first" or thread["outlet_id"] is None:
@@ -276,6 +333,12 @@ class _Run:
         return None
 
     def _send(self, thread, key: str, slot: int, kind: str, subject: str, angle: str | None, body: str) -> None:
+        if kind != "first":
+            # Review M3/M27: Gmail threads a message only when its subject matches the thread, so a
+            # follow-up or an answer takes the subject of the message it replies to, not the draft's.
+            subject = self._thread_subject(thread) or subject
+            if not subject.lower().startswith(("re:", "vs:")):
+                subject = "Re: " + subject
         domain = self.gmail.sender.rpartition("@")[2]
         rfc = f"<outreach.{thread['id']}.{slot}.{secrets.token_hex(8)}@{domain}>"
         at = _ts(self.now)
@@ -290,8 +353,6 @@ class _Run:
         except sqlite3.IntegrityError:
             self.ledger.count("already claimed")   # a send happened or is in doubt: never again
             return
-        if kind != "first" and not subject.lower().startswith(("re:", "vs:")):
-            subject = "Re: " + subject
         raw = compose(self.gmail.sender, self.gmail.sender_name, thread["recipient_email"], subject, body, rfc,
                       in_reply_to=refs[-1] if kind != "first" and refs else None,
                       references=refs if kind != "first" and refs else None)
@@ -316,6 +377,24 @@ class _Run:
         self.ledger.count(f"sent: {kind}")
         self._finish(key, kind, slot, "sent", at)
 
+    def _thread_subject(self, thread) -> str | None:
+        """The subject of the newest recorded message (auto-replies and bounces aside) in the Gmail
+        thread the send goes to, read from Gmail; None when there is none or it is gone."""
+        row = self.conn.execute(
+            "SELECT gmail_message_id FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id = ? "
+            "AND gmail_message_id IS NOT NULL AND kind NOT IN ('auto', 'bounce') ORDER BY at DESC, id DESC LIMIT 1",
+            (thread["id"], thread["gmail_thread_id"])).fetchone()
+        if not row:
+            return None
+        try:
+            msg = self.gmail.get(row["gmail_message_id"])
+        except NotFound:
+            return None
+        except ApiError as exc:
+            raise self._down("gmail", exc) from None
+        self.ledger.outcome("gmail", True)
+        return msg.subject.strip() or None
+
     # -- helpers --------------------------------------------------------------------------
     def _thread(self, key: str):
         return self.conn.execute("SELECT * FROM outreach_threads WHERE tb_task_key = ? ORDER BY id DESC LIMIT 1",
@@ -331,9 +410,11 @@ class _Run:
             return "bounce", f"{email} is invalid (bounced or failed a check)"
         return None
 
-    def _has_first(self, thread_id: int) -> bool:
-        return self.conn.execute("SELECT 1 FROM outreach_messages WHERE thread_id = ? AND direction = 'out' "
-                                 "AND kind = 'first' AND state IN (?, ?)", (thread_id, *_COUNTED)).fetchone() is not None
+    def _started(self, thread_id: int) -> bool:
+        """A counted outbound message or a journalist's message (reply or manual) is on the thread."""
+        return self.conn.execute(
+            "SELECT 1 FROM outreach_messages WHERE thread_id = ? AND ((direction = 'out' AND state IN (?, ?)) "
+            "OR (direction = 'in' AND kind IN ('reply', 'manual')))", (thread_id, *_COUNTED)).fetchone() is not None
 
     def _claim_row(self, thread_id: int, slot: int):
         return self.conn.execute("SELECT * FROM outreach_messages WHERE thread_id = ? AND direction = 'out' "
@@ -351,6 +432,14 @@ class _Run:
             fields["status"] = "done"
         self._tb(self.tb.update_task, key, **fields)
         self.ledger.count(f"not sent: {why}")
+
+
+def _is_owner(assignee: dict | None, owner: str | None) -> bool:
+    """The task's assignee is OUTREACH_OWNER, given as a handle (`seppo-puusa`, `@seppo-puusa` or
+    `user:seppo-puusa`)."""
+    handle = (owner or "").strip().lstrip("@").rpartition(":")[2].lower()
+    return bool(handle) and (assignee or {}).get("type", "user") == "user" \
+        and str((assignee or {}).get("handle") or "").lower() == handle
 
 
 def _refused(exc: ApiError) -> bool:

@@ -143,6 +143,7 @@ class FakeGmail(_Server):
         self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
         self.token_lifetime = token_lifetime
         self.page_size = 500                  # messages.list page cap (Gmail: 500); tests lower it
+        self.subject_mismatches = 0           # sends with a threadId whose subject did not match it
         self.tokens: set[str] = set()
         self.token_requests = 0
         self.messages: dict[str, dict] = {}   # id -> {id, threadId, labelIds, raw, internalDate}
@@ -309,6 +310,11 @@ class FakeGmail(_Server):
         thread = data.get("threadId")
         if thread and not any(m["threadId"] == thread for m in self.messages.values()):
             return 404, self.error_body(404, "Requested entity was not found.")
+        if thread and _topic(self._subject(raw)) != _topic(self._subject(self.thread(thread)[0]["raw"])):
+            # Like Gmail: a message joins the requested thread only when its subject matches the
+            # thread's (Re:/VS: prefixes aside); otherwise it starts a new thread.
+            self.subject_mismatches += 1
+            thread = None
         mid = self._store(raw, thread, ["SENT"], None)
         m = self.messages[mid]
         return 200, {"id": m["id"], "threadId": m["threadId"], "labelIds": m["labelIds"]}
@@ -365,6 +371,10 @@ class FakeGmail(_Server):
         return 200, {"id": args[0], "messages": [{"id": m["id"], "threadId": m["threadId"],
                                                     "labelIds": m["labelIds"]} for m in thread]}
 
+    @staticmethod
+    def _subject(raw: bytes) -> str:
+        return str(BytesParser(policy=policy.default).parsebytes(raw, headersonly=True).get("Subject") or "")
+
     # -- storage --------------------------------------------------------------------------
     def _store(self, raw: bytes, thread_id: str | None, labels: list[str], at: datetime | None) -> str:
         mid = f"{next(self._ids):x}"
@@ -391,6 +401,11 @@ class FakeGmail(_Server):
         msg["Message-ID"] = make_msgid(domain=domain)
         msg.set_content(text)
         return msg
+
+
+def _topic(subject: str) -> str:
+    """A subject without its reply and forward prefixes, case and spacing folded (Gmail's thread match)."""
+    return " ".join(re.sub(r"^(\s*(re|vs|fwd?|aw|sv)\s*:\s*)+", "", subject, flags=re.I).lower().split())
 
 
 def _re(subject: str) -> str:
