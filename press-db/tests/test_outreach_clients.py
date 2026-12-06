@@ -11,7 +11,7 @@ import pytest
 from press_db.apis import ApiError, Conflict, NotFound, Uncertain
 from press_db.db import MIGRATIONS, connect, migrate, now
 from press_db.mail import Gmail, compose
-from press_db.taskbuddy import TaskBuddy, marker_line
+from press_db.taskbuddy import TaskBuddy, draft_slot, marker_line
 
 
 # -- migration 007 -------------------------------------------------------------------------
@@ -21,9 +21,16 @@ def _columns(conn, table):
 
 def test_migration_007_creates_the_outreach_tables(conn):
     assert {"journalist_id", "batch_key", "kind", "recipient_email", "outlet_id", "tb_task_key",
-            "gmail_thread_id", "opened_at", "closed_at", "close_reason"} <= _columns(conn, "outreach_threads")
+            "gmail_thread_id", "opened_at", "closed_at", "close_reason", "marker"} <= _columns(conn, "outreach_threads")
     assert {"thread_id", "direction", "kind", "draft_slot", "angle", "rfc_message_id", "gmail_message_id",
-            "state", "at"} <= _columns(conn, "outreach_messages")
+            "gmail_thread_id", "state", "at"} <= _columns(conn, "outreach_messages")
+    insert = ("INSERT INTO outreach_threads (journalist_id, batch_key, kind, opened_at, marker) "
+              "VALUES (?, ?, 'pitch', 'x', ?)")
+    conn.execute(insert, (1, "pitch:2026-W49", "outreach:pitch:2026-W49:1"))
+    conn.execute(insert, (None, "pitch:2026-W49", None))
+    conn.execute(insert, (None, "pitch:2026-W49", None))      # erased rows: NULL markers are distinct
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (2, "pitch:2026-W49#merged-1", "outreach:pitch:2026-W49:1"))
     assert "links_voltikka" in _columns(conn, "articles")
     indexes = {r[1] for r in conn.execute("SELECT * FROM sqlite_master WHERE type = 'index'")}
     assert {"outreach_threads_journalist", "outreach_threads_task", "outreach_threads_gmail",
@@ -332,6 +339,23 @@ def test_taskbuddy_drafts_and_revisions(tb, fake_taskbuddy):
         tb.get_doc(key, "draft-99.md")
     tb.delete_task(key)
     assert fake_taskbuddy.docs == {}
+
+
+def test_only_root_level_draft_n_without_leading_zeros_is_a_draft(tb, fake_taskbuddy):
+    """Review M6: a nested copy or a zero-padded name beside draft-1.md is not the current draft."""
+    key = _open(tb)["key"]
+    fake_taskbuddy.write_draft(key, "Sähkön hinta", "Kulma", "Hei,\n\nteksti.")
+    for path in ("archive/draft-2.md", "draft-02.md", "draft-0.md", "draft-3.md.bak", "vanha-draft-4.md"):
+        fake_taskbuddy.act("docs.write", {"task": key, "path": path, "body_md": "Subject: x\nAngle: y\n\nz"},
+                           "press-outreach")
+    assert len(tb.list_task_docs(key)) == 6
+    assert tb.draft_slots(key) == [1]
+    assert fake_taskbuddy.write_draft(key, "S", "A", "B") == 2            # the agent's next slot as well
+    assert draft_slot(f"tasks/{key}/draft-12.md", key) == 12
+    assert draft_slot(f"tasks/{key.lower()}/draft-1.md", key) == 1
+    assert draft_slot("tasks/VOL-999/draft-1.md", key) is None             # another task's draft
+    assert draft_slot(f"tasks/{key}/archive/draft-2.md", key) is None
+    assert draft_slot(f"tasks/{key}/draft-02.md", key) is None
 
 
 def test_taskbuddy_find_by_marker_needs_the_exact_line(tb):

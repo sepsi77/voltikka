@@ -2,13 +2,20 @@
 -- press.db stores no message bodies or subjects: the text lives in Gmail and in the Task Buddy task.
 --
 -- journalist_id and outlet_id are plain INTEGER columns without a foreign key, on purpose.
--- people.delete anonymises a conversation (journalist_id, recipient_email, tb_task_key and
--- gmail_thread_id set to NULL) and keeps kind, dates and outcome for the monthly tally: a cascade
--- would drop those rows, and a plain foreign key would refuse the delete. Outlet folds in
--- outlets.sync drop outlet rows the same way.
+-- people.delete anonymises a conversation (journalist_id, recipient_email, tb_task_key,
+-- gmail_thread_id and marker set to NULL) and keeps kind, dates and outcome for the monthly
+-- tally: a cascade would drop those rows, and a plain foreign key would refuse the delete.
+-- Outlet folds in outlets.sync drop outlet rows the same way. pipeline.reclassify never
+-- hard-deletes a journalist with a conversation (SQLite could give the highest id to a new
+-- journalist): the row stays with status invalid_name or orphan.
 -- batch_key: review:YYYY-MM | pitch:YYYY-Www. kind: review | pitch.
 -- close_reason: replied_closed | no_reply | declined | opt_out | bounce | blocked | expired | deleted.
 -- A deleted journalist's rows have journalist_id NULL, which UNIQUE treats as distinct.
+-- gmail_thread_id: the Gmail thread answers go to now (a journalist-started thread replaces it,
+-- D8); every Gmail thread of the conversation is on its message rows.
+-- marker: the task marker `outreach:<batch_key>:<journalist_id>`, stored once when the row is
+-- reserved and never recomputed, so a merge (which moves the row to another journalist and may rewrite its
+-- batch key) or a later run still finds the task whose create answer was lost. NULL after erasure.
 CREATE TABLE outreach_threads (
     id INTEGER PRIMARY KEY,
     journalist_id INTEGER,
@@ -21,6 +28,7 @@ CREATE TABLE outreach_threads (
     opened_at TEXT NOT NULL,
     closed_at TEXT,
     close_reason TEXT,
+    marker TEXT UNIQUE,
     UNIQUE (batch_key, journalist_id)
 );
 CREATE INDEX outreach_threads_journalist ON outreach_threads(journalist_id, opened_at);
@@ -30,6 +38,8 @@ CREATE INDEX outreach_threads_gmail ON outreach_threads(gmail_thread_id);
 -- direction: out | in. kind: first | follow_up | answer | reply | auto | bounce | opt_out | manual.
 -- draft_slot: N of the task document draft-N.md that was sent (out rows from a draft).
 -- angle: the draft's one-line Angle. state: sending | sent | uncertain | received.
+-- gmail_thread_id: the Gmail thread of this message (NULL while `sending`/`uncertain`); inbound mail
+-- and deletion use every thread of the conversation, not only outreach_threads.gmail_thread_id.
 -- The partial unique index is the send claim: one out row per draft slot, so a lost run never
 -- sends the same draft twice. Manual Gmail answers have no slot (NULL is distinct).
 CREATE TABLE outreach_messages (
@@ -41,12 +51,14 @@ CREATE TABLE outreach_messages (
     angle TEXT,
     rfc_message_id TEXT,
     gmail_message_id TEXT UNIQUE,
+    gmail_thread_id TEXT,
     state TEXT NOT NULL,
     at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX outreach_messages_out_slot ON outreach_messages(thread_id, draft_slot) WHERE direction = 'out';
 CREATE INDEX outreach_messages_thread ON outreach_messages(thread_id, at);
 CREATE INDEX outreach_messages_rfc ON outreach_messages(rfc_message_id);
+CREATE INDEX outreach_messages_gmail_thread ON outreach_messages(gmail_thread_id);
 
 -- 1 = the article's content root links to voltikka.fi, 0 = it does not, NULL = unknown (head only
 -- or not yet read).

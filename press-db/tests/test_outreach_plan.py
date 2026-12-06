@@ -354,3 +354,116 @@ def test_dossier_title_contract(conn, outreach_settings, fake_taskbuddy, kind):
     key, _ = _plan(conn, outreach_settings, kind=kind)
     task = fake_taskbuddy.task(_threads(conn, key)[0]["tb_task_key"])
     assert task["title"] == f"Outreach: Title Person (Outlet t) – {key}"
+
+
+def test_a_found_task_with_only_nested_or_zero_padded_drafts_still_gets_the_agent(conn, outreach_settings,
+                                                                                  fake_taskbuddy):
+    """Review M6: archive/draft-2.md and draft-02.md are not drafts, so the task has none yet."""
+    jid = _journalist(conn, "Half done", _outlet(conn, "h"))
+    created = fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "x", "labels": ["outreach"],
+                                                  "body_md": "x\n" + marker_line(f"outreach:review:2026-11:{jid}")},
+                                 "worker")["task"]
+    for path in ("archive/draft-2.md", "draft-02.md"):
+        fake_taskbuddy.act("docs.write", {"task": created["key"], "path": path, "body_md": "Subject: x"}, "worker")
+    _plan(conn, outreach_settings)
+    assert fake_taskbuddy.task(created["key"])["assignee"]["handle"] == "press-outreach"
+
+
+# -- stored markers and merges (review M8) -----------------------------------------------------
+def _tb_down(fake_taskbuddy):
+    """The next marker search fails every attempt: the run stops after its selection."""
+    fake_taskbuddy.fail_next("tasks.list", TaskBuddy.attempts, 503)
+
+
+def _lost_create(fake_taskbuddy, marker):
+    """The task a create made before its answer was lost: in Task Buddy, unassigned, not in press.db."""
+    return fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "Outreach: lost", "labels": ["outreach"],
+                                               "body_md": "Dossier\n\n" + marker_line(marker)}, "worker")["task"]["key"]
+
+
+@pytest.mark.parametrize("clash", [False, True])
+def test_a_merge_keeps_the_marker_so_a_lost_create_is_found_not_repeated(conn, outreach_settings, fake_taskbuddy,
+                                                                        clash):
+    from press_db import people
+
+    if clash:     # both people in the batch: the moved row gets batch key review:2026-11#merged-<drop>
+        keep = _journalist(conn, "Keep", _outlet(conn, "k"), score=9)
+        drop = _journalist(conn, "Drop", _outlet(conn, "d"), score=8)
+    else:         # same outlet, lower score: only the dropped person is in the batch
+        o = _outlet(conn, "same")
+        drop = _journalist(conn, "Drop", o, score=9)
+        keep = _journalist(conn, "Keep", o, score=1)
+    _tb_down(fake_taskbuddy)
+    _plan(conn, outreach_settings)
+    moved = conn.execute("SELECT id, marker FROM outreach_threads WHERE journalist_id = ?", (drop,)).fetchone()
+    assert moved["marker"] == f"outreach:review:2026-11:{drop}"
+    lost = _lost_create(fake_taskbuddy, moved["marker"])
+
+    people.merge(conn, keep, drop)
+    row = conn.execute("SELECT * FROM outreach_threads WHERE id = ?", (moved["id"],)).fetchone()
+    assert row["journalist_id"] == keep and row["marker"] == f"outreach:review:2026-11:{drop}"
+    assert row["batch_key"] == ("review:2026-11#merged-" + str(drop) if clash else "review:2026-11")
+
+    _, ledger = _plan(conn, outreach_settings, today=TODAY + timedelta(days=1))
+    assert conn.execute("SELECT tb_task_key FROM outreach_threads WHERE id = ?", (moved["id"],)).fetchone()[0] == lost
+    assert fake_taskbuddy.count("tasks.create") == (1 if clash else 0)      # only Keep's own row is created
+    assert fake_taskbuddy.task(lost)["assignee"]["handle"] == "press-outreach"
+    assert ledger.counts["tasks_found"] == 1
+
+
+# -- stranded batches (review M11) -------------------------------------------------------------
+def test_a_pitch_run_that_failed_after_selection_is_reconciled_by_next_weeks_run(conn, outreach_settings,
+                                                                                fake_taskbuddy):
+    monday, next_monday = date(2026, 11, 30), date(2026, 12, 7)           # ISO weeks 49 and 50
+    o1, o2 = _outlet(conn, "w1"), _outlet(conn, "w2")
+    found, gone = _journalist(conn, "Lost create", o1), _journalist(conn, "Never created", o2)
+    for jid, o in ((found, o1), (gone, o2)):
+        _article(conn, jid, o, monday - timedelta(days=1))
+    _tb_down(fake_taskbuddy)
+    status_key, _ = _plan(conn, outreach_settings, kind="pitch", today=monday)
+    assert status_key == "pitch:2026-W49" and all(t["tb_task_key"] is None for t in _threads(conn))
+    lost = _lost_create(fake_taskbuddy, f"outreach:pitch:2026-W49:{found}")
+    for jid, o in ((found, o1), (gone, o2)):                               # both have a new hook next week
+        _article(conn, jid, o, next_monday - timedelta(days=1), title="Uusi juttu")
+
+    key, ledger = _plan(conn, outreach_settings, kind="pitch", today=next_monday)
+    old = {t["journalist_id"]: t for t in _threads(conn, "pitch:2026-W49")}
+    assert old[found]["tb_task_key"] == lost and old[found]["closed_at"] is None
+    assert fake_taskbuddy.task(lost)["assignee"]["handle"] == "press-outreach"
+    assert old[gone]["close_reason"] == "expired" and old[gone]["tb_task_key"] is None
+    assert ledger.counts["reconciled: linked"] == 1 and ledger.counts["reconciled: expired"] == 1
+    # The expired row no longer blocks: the journalist is in this week's batch; the linked one is
+    # still an open conversation.
+    assert [t["journalist_id"] for t in _threads(conn, key)] == [gone]
+    assert ledger.counts["blocked: open conversation"] == 1
+
+
+def test_a_review_outage_on_day_10_is_reconciled_by_next_months_run(conn, outreach_settings, fake_taskbuddy):
+    jid = _journalist(conn, "Review person", _outlet(conn, "r"))
+    _tb_down(fake_taskbuddy)
+    _plan(conn, outreach_settings, today=date(2026, 12, 10))
+    assert _threads(conn, "review:2026-11")[0]["tb_task_key"] is None
+
+    # January 1: the December edition is not out yet, but the stranded November row is closed.
+    _, ledger = _plan(conn, outreach_settings, today=date(2027, 1, 1), check=lambda s, m: (False, "HTTP 404"))
+    [old] = _threads(conn, "review:2026-11")
+    assert old["close_reason"] == "expired" and ledger.counts["reconciled: expired"] == 1
+    assert _threads(conn, "review:2026-12") == [] and fake_taskbuddy.count("tasks.create") == 0
+    assert outreach.first_message_block(conn, outreach_settings, jid, f"j{jid}@example.fi", "review",
+                                        date(2027, 1, 2)) is None
+    key, _ = _plan(conn, outreach_settings, today=date(2027, 1, 2))
+    assert [t["journalist_id"] for t in _threads(conn, key)] == [jid] and _threads(conn, key)[0]["tb_task_key"]
+
+
+def test_reconciliation_leaves_the_other_kind_and_the_current_batch_alone(conn, outreach_settings, fake_taskbuddy):
+    jid = _journalist(conn, "Pitch person", _outlet(conn, "p"))
+    _article(conn, jid, conn.execute("SELECT primary_outlet_id FROM journalists WHERE id = ?", (jid,)).fetchone()[0],
+             TODAY)
+    _tb_down(fake_taskbuddy)
+    _plan(conn, outreach_settings, kind="pitch")                         # pitch:2026-W49, no task
+    _plan(conn, outreach_settings, kind="review", check=lambda s, m: (False, "HTTP 404"))
+    [pitch] = _threads(conn, "pitch:2026-W49")
+    assert pitch["closed_at"] is None                                     # a review run never touches pitches
+    _, ledger = _plan(conn, outreach_settings, kind="pitch", today=TODAY + timedelta(days=1))
+    assert "reconciled: expired" not in ledger.counts                     # its own batch resumes instead
+    assert _threads(conn, "pitch:2026-W49")[0]["tb_task_key"]

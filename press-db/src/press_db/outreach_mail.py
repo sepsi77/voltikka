@@ -103,8 +103,8 @@ class _Run:
                                  rfc=m["rfc_message_id"])
 
     def _mark_sent(self, row_id: int, thread_id: int, gmail_id: str, gmail_thread: str) -> None:
-        self.conn.execute("UPDATE outreach_messages SET state = 'sent', gmail_message_id = ? WHERE id = ?",
-                          (gmail_id, row_id))
+        self.conn.execute("UPDATE outreach_messages SET state = 'sent', gmail_message_id = ?, gmail_thread_id = ? "
+                          "WHERE id = ?", (gmail_id, gmail_thread, row_id))
         self.conn.execute("UPDATE outreach_threads SET gmail_thread_id = ? WHERE id = ? AND gmail_thread_id IS NULL",
                           (gmail_thread, thread_id))
 

@@ -138,20 +138,35 @@ personal data that must not enter the site database, its local production snapsh
   snippet and date; only one of those links is resolved.
 - **Same name at an unrelated outlet is never merged automatically** (`possible_move` + review).
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
+- **`pipeline.reclassify` never hard-deletes a journalist with an outreach conversation** (VOL-58
+  review M1): SQLite reuses the highest INTEGER PRIMARY KEY, so a deleted newest journalist's id
+  would go to the next new journalist, who would inherit the conversation and its send history.
+  Such a row stays: status `invalid_name` (the name fails `is_person_name`; its author links are
+  removed, as the delete's cascade did) or `orphan` (no article left). Both are non-active, so
+  `outreach.first_message_block` blocks them and `plan` closes their untasked rows `blocked`;
+  `scoring.run` keeps `invalid_name` and turns an `orphan` back into `active`/`inactive_at_outlet`
+  once it has relevant stories again. Rows without outreach are still deleted. GDPR erasure stays
+  `people.delete`. (Filament shows these two statuses by their raw value.)
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
 - **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** before the
-  database transaction, every task of the person's threads loses `approved` (so a send running at
-  the same time finds nothing), then the tasks are deleted and the Gmail threads trashed;
-  `NotFound` counts as done, any other error raises with press.db unchanged, so a rerun finishes.
-  A person with a `tb_task_key` or `gmail_thread_id` and no clients (outreach not configured;
-  `cli.py` builds them only when configured) is refused with nothing changed. Then, in the same
-  transaction as the rest: threads lose journalist_id, recipient_email, tb_task_key and
-  gmail_thread_id (kind, batch_key, outlet_id, dates and close_reason stay; an open one closes
-  `deleted`), messages lose rfc_message_id, gmail_message_id and angle (direction, kind,
-  draft_slot, state and at stay; `sending` becomes `uncertain`). The tally keeps counting them.
-  `people.merge` moves threads to the kept journalist; a shared batch keeps both rows, the moved
-  one with batch_key `<batch_key>#merged-<drop_id>` (UNIQUE batch_key, journalist_id).
+  database transaction: a thread without `tb_task_key` is looked up by its stored marker (a create
+  whose answer was lost) and a found task joins the list; every task loses `approved` (so a send
+  running at the same time finds nothing), then the tasks are deleted; a `sending`/`uncertain`
+  message without a Gmail thread is looked up by its Message-ID (a send whose answer was lost);
+  then every distinct Gmail thread of the conversations (the thread rows', every message row's
+  `gmail_thread_id` and those lookups) is trashed. `NotFound` counts as done, any other error
+  raises with press.db unchanged, so a rerun finishes. A person who needs a lookup, a task or a
+  thread and has no clients (outreach not configured; `cli.py` builds them only when configured)
+  is refused with nothing changed. Then, in the same transaction as the rest: threads lose
+  journalist_id, recipient_email, tb_task_key, gmail_thread_id and marker (kind, batch_key,
+  outlet_id, dates and close_reason stay; an open one closes `deleted`), messages lose
+  rfc_message_id, gmail_message_id, gmail_thread_id and angle (direction, kind, draft_slot, state
+  and at stay; `sending` becomes `uncertain`). The tally keeps counting them.
+  `people.merge` moves threads (and their messages) to the kept journalist; a shared batch keeps
+  both rows, the moved one with batch_key `<batch_key>#merged-<drop_id>` (UNIQUE batch_key,
+  journalist_id). The moved row keeps its marker, and `plan` resumes rows by marker, so the merge
+  does not change which task belongs to it.
 - **Outreach writes are never repeated blindly** (`apis.request_with_retry`): a Gmail send,
   `tasks.create` or `tasks.comment` is retried only after 429 or a failed connection; a timeout,
   dropped answer or 5xx raises `apis.Uncertain`, and the caller looks the result up (Gmail by
@@ -167,11 +182,15 @@ personal data that must not enter the site database, its local production snapsh
   holds only block rules; defer rules (outlet week, daily cap) belong to the sender. A first
   message counts once its row is `sent` or `uncertain`. Engaged = an inbound `reply`/`manual` on
   any thread (not `opt_out`, `auto`, `bounce`) or an authored article with `voltikka_alias_match`
-  or `links_voltikka` = 1 (not `mentions_voltikka`: agent decision D13 below). A thread whose journalist row is gone (deleted or a pipeline orphan) is
+  or `links_voltikka` = 1 (not `mentions_voltikka`: agent decision D13 below). A thread whose journalist row is gone
+  (erased) or not `active` (including `invalid_name`/`orphan` from `pipeline.reclassify`) is
   blocked.
 - **A batch is selected once** (agent decision D5, VOL-58): the first `outreach plan` run of a batch
-  key inserts every selected thread in one transaction (recipient_email and outlet_id pinned);
-  when the batch has rows, a run only resumes the task step. So the cap counts declined tasks and
+  key inserts every selected thread in one transaction (recipient_email, outlet_id and the task
+  marker `outreach:<batch_key>:<journalist_id>` pinned in `outreach_threads.marker`, unique);
+  when the batch has rows, a run only resumes the task step, for the rows whose marker starts with
+  `outreach:<batch_key>:` (a merged row under `#merged-<id>` included). The marker is never
+  recomputed: every find and create uses the stored one (VOL-58 review M8). So the cap counts declined tasks and
   a rerun opens none. At most one journalist per outlet per batch, and none at an outlet that
   already had a first message this ISO week: the outlet-week send rule would otherwise defer most
   of a 25-notice batch for weeks. The review gate (days 1..`check_days`, edition 200 without
@@ -180,7 +199,19 @@ personal data that must not enter the site database, its local production snapsh
   nothing; a create whose answer was lost (`Uncertain`) is searched again in the same run, and if
   still missing the thread keeps `tb_task_key` NULL for the next run. A found task with no assignee
   and no draft gets the agent. Task Buddy down stops the loop and fails the job (ledger kind
-  `taskbuddy` with only failures).
+  `taskbuddy` with only failures). A row whose journalist is erased or no longer `active` closes
+  `blocked` instead of getting a task.
+- **Stranded batches are reconciled (VOL-58 review M11, `outreach._reconcile`):** a batch whose run
+  stopped after selection is never resumed by its own key (pitches run once a week, reviews only on
+  days 1-10), and its taskless open rows would block their journalists ("open conversation") for
+  ever. So every `plan` run, before its gate, takes the taskless open rows of earlier batches of
+  the same kind: a task found by the stored marker is linked (and gets the agent when it has no
+  assignee and no draft); otherwise the row closes `expired` (ledger `reconciled: linked` /
+  `reconciled: expired`). A Task Buddy failure ends the reconciliation and the run goes on with its
+  own batch. Rows with a task keep the D11 expiry in `outreach sync`.
+- **Drafts are root-level `tasks/<KEY>/draft-<N>.md`, N a positive decimal without leading zeros**
+  (VOL-58 review M6). `taskbuddy.draft_slot` is the one matcher (send, plan, the fake agent): a
+  nested copy (`archive/draft-2.md`) or `draft-02.md` is not a draft.
 - **`outreach send` never sends a draft twice** (VOL-58 U6, `outreach_mail.send`). Order of a run:
   (1) `sending` rows of earlier runs are looked up in Gmail by their Message-ID: found → `sent`
   and the task trail is finished; not found → `uncertain`, `approved` off, task waiting on
@@ -221,7 +252,10 @@ personal data that must not enter the site database, its local production snapsh
   after its Task Buddy effects, and every effect is idempotent (comments are checked first), so a
   stopped run's mail is handled again in full by the next run. Opt-outs and bounces close the
   thread before Task Buddy is called, so `send` refuses it even if the task update fails.
-- **Inbound matching:** by Gmail thread id → `outreach_threads.gmail_thread_id`. A delivery
+- **Inbound matching:** by Gmail thread id → `outreach_threads.gmail_thread_id` (the current reply
+  target) or the `gmail_thread_id` of any message row of the conversation (VOL-58 review M2), so a
+  reply in an earlier Gmail thread still matches after a journalist-started thread moved the
+  target. Every recorded message stores its Gmail thread (send, recovery, sync inbound and manual). A delivery
   report (from mailer-daemon/postmaster, or `multipart/report` with `delivery-status`; checked
   before the auto-reply test, since real bounces carry Auto-Submitted too) is matched by the
   original Message-ID in its text or In-Reply-To/References (out rows only), else by thread; a

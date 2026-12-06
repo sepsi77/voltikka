@@ -76,6 +76,8 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
     conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (drop_id,))
     # Outreach conversations move too (VOL-58). Both people in one batch: both rows stay, the
     # dropped one under batch key "<batch_key>#merged-<drop_id>" (UNIQUE batch_key, journalist_id).
+    # The stored marker does not change, so `outreach plan` still resumes a moved row with its batch
+    # (it selects rows by marker) and finds a task whose create answer was lost.
     conn.execute("UPDATE outreach_threads SET batch_key = batch_key || ? WHERE journalist_id = ? AND batch_key IN "
                  "(SELECT batch_key FROM outreach_threads WHERE journalist_id = ?)",
                  (f"#merged-{drop_id}", drop_id, keep_id))
@@ -112,9 +114,12 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None
 
     Outreach (VOL-58): tb and gmail are the TaskBuddy and Gmail clients, None when outreach is not
     configured. Before the database changes, every conversation task loses `approved` (no pending
-    send goes out), is deleted, and every Gmail thread goes to the trash; an item already gone
-    counts as done. Any other failure raises with the database unchanged, so a rerun finishes.
-    Then the outreach rows are anonymised (kind, dates and outcome stay for the tally).
+    send goes out) and is deleted, including a task whose create answer was lost (a thread without
+    `tb_task_key` is looked up by its marker), and every Gmail thread of the conversations goes to
+    the trash: the threads on the thread and message rows, plus the thread of a send in doubt
+    (`sending`/`uncertain`, looked up by its Message-ID). An item already gone counts as done. Any
+    other failure raises with the database unchanged, so a rerun finishes. Then the outreach rows
+    are anonymised (kind, dates and outcome stay for the tally).
     """
     row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
     if row is None:
@@ -157,12 +162,13 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None
     if thread_ids:
         # Anonymous outreach rows: no person, address, task or Gmail id; kind, batch, outlet,
         # dates and outcome stay for the tally. A send in doubt stays counted as uncertain.
-        conn.execute(f"UPDATE outreach_messages SET rfc_message_id = NULL, gmail_message_id = NULL, angle = NULL, "
+        conn.execute(f"UPDATE outreach_messages SET rfc_message_id = NULL, gmail_message_id = NULL, "
+                     f"gmail_thread_id = NULL, angle = NULL, "
                      f"state = CASE state WHEN 'sending' THEN 'uncertain' ELSE state END "
                      f"WHERE thread_id IN ({marks})", thread_ids)
         conn.execute(f"UPDATE outreach_threads SET journalist_id = NULL, recipient_email = NULL, tb_task_key = NULL, "
-                     f"gmail_thread_id = NULL, close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' "
-                     f"ELSE close_reason END, closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})",
+                     f"gmail_thread_id = NULL, marker = NULL, "
+                     f"close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' ELSE close_reason END, closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})",
                      [now(), *thread_ids])
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))
     if suppress:
@@ -182,14 +188,28 @@ def _outreach_external(conn, journalist_id: int, tb, gmail) -> dict:
     configured, or when a service fails other than with "not found"."""
     from .apis import NotFound
 
-    threads = conn.execute("SELECT tb_task_key, gmail_thread_id FROM outreach_threads WHERE journalist_id = ?",
-                           (journalist_id,)).fetchall()
+    threads = conn.execute("SELECT id, tb_task_key, gmail_thread_id, marker FROM outreach_threads "
+                           "WHERE journalist_id = ?", (journalist_id,)).fetchall()
+    ids = [t["id"] for t in threads]
+    marks = ",".join("?" * len(ids))
+    messages = conn.execute(f"SELECT gmail_thread_id, rfc_message_id, state FROM outreach_messages "
+                            f"WHERE thread_id IN ({marks})", ids).fetchall() if ids else []
     tasks = list(dict.fromkeys(t["tb_task_key"] for t in threads if t["tb_task_key"]))
-    gmail_threads = list(dict.fromkeys(t["gmail_thread_id"] for t in threads if t["gmail_thread_id"]))
-    if (tasks and tb is None) or (gmail_threads and gmail is None):
+    # A thread without a task may have one whose create answer was lost: its marker finds it.
+    lost = [t["marker"] for t in threads if not t["tb_task_key"] and t["marker"]]
+    gmail_threads = list(dict.fromkeys([t["gmail_thread_id"] for t in threads if t["gmail_thread_id"]]
+                                       + [m["gmail_thread_id"] for m in messages if m["gmail_thread_id"]]))
+    # A send whose answer was lost may be in Gmail: its Message-ID finds its thread.
+    in_doubt = [m["rfc_message_id"] for m in messages
+                if m["state"] in ("sending", "uncertain") and m["rfc_message_id"] and not m["gmail_thread_id"]]
+    if ((tasks or lost) and tb is None) or ((gmail_threads or in_doubt) and gmail is None):
         raise RuntimeError(f"journalist {journalist_id} has outreach conversations in Task Buddy or Gmail, but "
                            "outreach is not configured (OUTREACH_* and TASKBUDDY_* variables); nothing was changed. "
                            "Run the delete where outreach is configured (the production worker).")
+    for marker in lost:
+        found = tb.find_by_marker(marker)
+        if found and found["task"]["key"] not in tasks:
+            tasks.append(found["task"]["key"])
     deleted = trashed = 0
     # `approved` off first: a send that runs while this delete is half done finds nothing to send.
     for key in tasks:
@@ -203,6 +223,10 @@ def _outreach_external(conn, journalist_id: int, tb, gmail) -> dict:
             deleted += 1
         except NotFound:
             pass
+    for rfc in in_doubt:
+        found = gmail.find_by_rfc_message_id(rfc)
+        if found and found.thread_id not in gmail_threads:
+            gmail_threads.append(found.thread_id)
     for thread_id in gmail_threads:
         try:
             gmail.trash_thread(thread_id)

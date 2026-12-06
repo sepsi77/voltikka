@@ -476,8 +476,9 @@ class FakeTaskBuddy(_Server):
 
     def write_draft(self, key: str, subject: str, angle: str, body: str, actor: str = "press-outreach") -> int:
         """The agent writes the next draft-N.md in the contract format; N."""
-        slot = 1 + max([int(m.group(1)) for p in self.docs if p.startswith(f"tasks/{key}/")
-                        and (m := re.search(r"/draft-(\d+)\.md$", p))] or [0])
+        from press_db.taskbuddy import draft_slot   # the worker's matcher: root-level draft-N.md only
+
+        slot = 1 + max([n for p in self.docs if (n := draft_slot(p, key))] or [0])
         self.act("docs.write", {"task": key, "path": f"draft-{slot}.md",
                                 "body_md": f"Subject: {subject}\nAngle: {angle}\n\n{body}"}, actor)
         return slot

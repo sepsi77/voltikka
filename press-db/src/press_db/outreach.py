@@ -3,8 +3,14 @@
 `plan` opens one Task Buddy task per conversation for a batch: the review notice of last month's
 market review (`review:YYYY-MM`) or the weekly pitches (`pitch:YYYY-Www`). A batch is selected
 once (agent decision D5): the first run inserts every selected `outreach_threads` row in one
-transaction; later runs only resume the task step of rows without a task. Task creation is never
-repeated blindly: an uncertain create is looked up by the body's marker line first.
+transaction, each with its task marker (`outreach_threads.marker`, stored once, never recomputed);
+later runs only resume the task step of rows without a task. Task creation is never repeated
+blindly: an uncertain create is looked up by the row's marker first.
+
+Every run first reconciles the taskless open rows of earlier batches of the same kind (a run that
+stopped after selection, e.g. Task Buddy down, is otherwise never resumed: pitches run once a
+week, reviews only on days 1-10): a task found by the marker is linked, else the row closes
+`expired`, so it no longer blocks the journalist as an open conversation.
 
 `first_message_block` is the one place of the first-message rules; `outreach send` calls it again
 before a first message goes out. Defer rules (outlet week, daily cap) belong to the sender.
@@ -12,7 +18,6 @@ before a first message goes out. Defer rules (outlet week, daily cap) belong to 
 
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,12 +25,11 @@ import httpx
 
 from .apis import ApiError, Uncertain
 from .db import jload, now
-from .taskbuddy import marker_line
+from .taskbuddy import draft_slot, marker_line
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
 REQUIRED_ENV = ("OUTREACH_GMAIL_CLIENT_ID", "OUTREACH_GMAIL_CLIENT_SECRET", "OUTREACH_GMAIL_REFRESH_TOKEN",
                 "OUTREACH_SENDER", "TASKBUDDY_URL", "TASKBUDDY_TOKEN", "OUTREACH_OWNER")
-_DRAFT = re.compile(r"/draft-\d+\.md$")
 # A first message counts once Gmail may have it: sent, or a send whose result is unknown.
 _FIRST_SENT = ("FROM outreach_messages m JOIN outreach_threads t ON t.id = m.thread_id "
                "WHERE m.direction = 'out' AND m.kind = 'first' AND m.state IN ('sent', 'uncertain')")
@@ -89,7 +93,7 @@ def first_message_block(conn, settings, journalist_id: int | None, email: str | 
     j = conn.execute("SELECT status FROM journalists WHERE id = ?", (journalist_id,)).fetchone() \
         if journalist_id else None
     if not j:
-        return "journalist missing"   # deleted, or an orphan id left by pipeline clean-up
+        return "journalist missing"   # deleted (GDPR erasure); pipeline clean-up keeps rows with outreach
     if j["status"] != "active":
         return f"journalist {j['status']}"
     email = (email or "").strip().lower()
@@ -133,6 +137,7 @@ def plan(conn, settings, ledger, tb, kind: str, today: date, check_edition=None)
     """Select the batch once, then find or create the task of every thread that has none. The
     batch key."""
     key = batch_key(kind, today)
+    _reconcile(conn, settings, ledger, tb, kind, key)
     if not conn.execute("SELECT 1 FROM outreach_threads WHERE batch_key = ?", (key,)).fetchone():
         reason = _gate(settings, kind, key, today, check_edition or edition_published)
         if reason:
@@ -144,8 +149,8 @@ def plan(conn, settings, ledger, tb, kind: str, today: date, check_edition=None)
         try:
             for journalist_id, email, outlet_id in chosen:
                 conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, "
-                             "outlet_id, opened_at) VALUES (?, ?, ?, ?, ?, ?)",
-                             (journalist_id, key, kind, email, outlet_id, now()))
+                             "outlet_id, opened_at, marker) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (journalist_id, key, kind, email, outlet_id, now(), task_marker(key, journalist_id)))
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -212,16 +217,60 @@ def _select(conn, settings, ledger, kind: str, today: date) -> list[tuple[int, s
     return chosen
 
 
+def task_marker(key: str, journalist_id: int) -> str:
+    """The marker of a conversation reserved in batch `key` for this journalist. Only `plan` calls
+    it, at reservation; everything later reads `outreach_threads.marker`."""
+    return f"outreach:{key}:{journalist_id}"
+
+
+def _batch_rows(conn, key: str) -> list:
+    """Taskless open rows of batch `key`, found by their marker, so a row a merge moved under
+    "<key>#merged-<id>" (people.merge) is resumed with its batch."""
+    prefix = f"outreach:{key}:"
+    return conn.execute("SELECT * FROM outreach_threads WHERE substr(marker, 1, ?) = ? AND tb_task_key IS NULL "
+                        "AND closed_at IS NULL AND journalist_id IS NOT NULL ORDER BY id",
+                        (len(prefix), prefix)).fetchall()
+
+
+def _reconcile(conn, settings, ledger, tb, kind: str, key: str) -> None:
+    """Taskless open rows of earlier batches of this kind (VOL-58 review M11): link the task the
+    marker finds (assigning the agent as `_ensure_task` does), else close the row `expired`. A
+    Task Buddy failure ends the reconciliation; the run goes on with its own batch."""
+    prefix = f"outreach:{key}:"
+    agent = settings.get("outreach.agent", "press-outreach")
+    for t in conn.execute("SELECT * FROM outreach_threads WHERE kind = ? AND tb_task_key IS NULL AND closed_at IS NULL "
+                          "AND journalist_id IS NOT NULL AND (marker IS NULL OR substr(marker, 1, ?) != ?) "
+                          "ORDER BY id", (kind, len(prefix), prefix)).fetchall():
+        try:
+            found = tb.find_by_marker(t["marker"]) if t["marker"] else None
+            if found:
+                _assign_if_new(tb, agent, found)
+        except ApiError as exc:
+            ledger.outcome("taskbuddy", False)
+            ledger.error(f"outreach plan reconciliation stopped: {exc}")
+            print(f"outreach plan: Task Buddy failed during reconciliation ({exc})")
+            return
+        if found:
+            conn.execute("UPDATE outreach_threads SET tb_task_key = ? WHERE id = ?", (found["task"]["key"], t["id"]))
+            ledger.count("reconciled: linked")
+        else:
+            conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'expired' WHERE id = ?",
+                         (now(), t["id"]))
+            ledger.count("reconciled: expired")
+
+
 def _open_tasks(conn, settings, ledger, tb, key: str, today: date) -> None:
     agent = settings.get("outreach.agent", "press-outreach")
-    for t in conn.execute("SELECT * FROM outreach_threads WHERE batch_key = ? AND tb_task_key IS NULL "
-                          "AND closed_at IS NULL AND journalist_id IS NOT NULL ORDER BY id", (key,)).fetchall():
-        if not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (t["journalist_id"],)).fetchone():
+    for t in _batch_rows(conn, key):
+        j = conn.execute("SELECT status FROM journalists WHERE id = ?", (t["journalist_id"],)).fetchone()
+        if not j or j["status"] != "active":
+            # Erased, or no longer active since the selection (e.g. pipeline clean-up set
+            # invalid_name/orphan): the sender would block the first message anyway.
             conn.execute("UPDATE outreach_threads SET closed_at = ?, close_reason = 'blocked' WHERE id = ?",
                          (now(), t["id"]))
-            ledger.count("closed: journalist missing")
+            ledger.count("closed: journalist missing" if not j else f"closed: journalist {j['status']}")
             continue
-        marker = f"outreach:{key}:{t['journalist_id']}"
+        marker = t["marker"]
         try:
             task_key, how = _ensure_task(tb, agent, marker, *dossier(conn, settings, t, marker, today))
         except ApiError as exc:
@@ -247,10 +296,16 @@ def _ensure_task(tb, agent: str, marker: str, title: str, body: str) -> tuple[st
             found = tb.find_by_marker(marker)
             if not found:
                 return None, "tasks_uncertain"
+    _assign_if_new(tb, agent, found)
+    return found["task"]["key"], "tasks_found"
+
+
+def _assign_if_new(tb, agent: str, found: dict) -> None:
+    """A found task with no assignee and no draft yet goes to the agent (a create whose answer was
+    lost before the assignment)."""
     task = found["task"]
-    if not task.get("assignee") and not any(_DRAFT.search(d["path"]) for d in found.get("documents") or []):
+    if not task.get("assignee") and not any(draft_slot(d["path"], task["key"]) for d in found.get("documents") or []):
         tb.update_task(task["key"], assignee=agent)
-    return task["key"], "tasks_found"
 
 
 # -- dossier ----------------------------------------------------------------------------------

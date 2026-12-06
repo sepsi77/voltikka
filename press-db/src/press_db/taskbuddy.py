@@ -18,7 +18,16 @@ from .apis import ApiError, Conflict, NotFound, Uncertain, request_with_retry  #
 
 REQUIRED_ENV = ("TASKBUDDY_URL", "TASKBUDDY_TOKEN")
 MARKER_PREFIX = "Marker: "
-_DRAFT = re.compile(r"/draft-(\d+)\.md$")
+# A draft is a root-level task document tasks/<KEY>/draft-<N>.md, N a positive decimal without
+# leading zeros. Nested copies (tasks/<KEY>/archive/draft-2.md) and draft-02.md are not drafts.
+_DRAFT = re.compile(r"tasks/([^/]+)/draft-([1-9][0-9]*)\.md")
+
+
+def draft_slot(path: str, task_key: str) -> int | None:
+    """N when path is the draft document tasks/<task_key>/draft-N.md, else None. The one draft
+    matcher: every reader that lists drafts uses it."""
+    m = _DRAFT.fullmatch(path or "")
+    return int(m.group(2)) if m and m.group(1).upper() == task_key.upper() else None
 
 
 def marker_line(marker: str) -> str:
@@ -116,7 +125,7 @@ class TaskBuddy:
 
     def draft_slots(self, task_key: str) -> list[int]:
         """The N of every draft-N.md of the task, ascending; the last one is the current draft."""
-        return sorted(int(m.group(1)) for d in self.list_task_docs(task_key) if (m := _DRAFT.search(d["path"])))
+        return sorted(n for d in self.list_task_docs(task_key) if (n := draft_slot(d["path"], task_key)))
 
     # -- plumbing -------------------------------------------------------------------------
     def call(self, op: str, body: dict, idempotent: bool = True) -> dict:

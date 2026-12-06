@@ -155,7 +155,10 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
   Readers' letters and guest columns (`non_journalist_sections`) create no journalist.
 - **Journalists.** Same name at the same outlet is one person. Same name at another outlet of the
   same owner group (syndication) is the same person. Same name at an unrelated outlet becomes a
-  separate `possible_move` row with a review entry; nothing merges automatically.
+  separate `possible_move` row with a review entry; nothing merges automatically. `reclassify`
+  removes journalists left without articles or with a name that no longer passes the name rules,
+  except one with an outreach conversation: that row stays with status `orphan` or `invalid_name`
+  and gets no message, so its id is never given to a new journalist.
 - **Duplicates.** URLs are normalised (https, no www/m/amp, no query string or fragment, no AMP
   suffix) and the page's canonical URL is followed. Syndicated copies (titles ≥ 90 % similar,
   dates ≤ 1 day apart, same byline) keep their own URL and outlet and point to one canonical
@@ -235,8 +238,10 @@ addresses go to the suppression list and a SHA-256 hash of their name blocks re-
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
 Outreach conversations (VOL-58): first every conversation task loses `approved` (no pending send
-goes out), then the tasks are deleted in Task Buddy and the Gmail threads moved to the trash (Gmail
-empties the trash after 30 days). Only then are the outreach rows anonymised: no person, address,
+goes out), then the tasks are deleted in Task Buddy and every Gmail thread of the conversations
+(also a thread the journalist started later) moved to the trash (Gmail empties the trash after 30
+days). A task whose create answer was lost is found by its marker, and a send whose answer was lost
+by its Message-ID, so neither is left behind. Only then are the outreach rows anonymised: no person, address,
 task, Gmail or Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally,
 an open conversation closes `deleted`, and a send in doubt (`sending`) becomes `uncertain`. If
 Task Buddy or Gmail fails, the command fails with press.db unchanged; run it again. A person who
@@ -262,7 +267,9 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   eligible journalists by `topic_score_90d`. Batch `review:YYYY-MM`.
 - `--pitches` selects up to 8 journalists with a relevant article in the last 7 days, newest
   article first. Batch `pitch:YYYY-Www`.
-- A batch is selected once: later runs only finish its tasks (a declined task still counts). At
+- A batch is selected once: later runs only finish its tasks (a declined task still counts).
+  Every run first settles the earlier batches of its kind that a failed run left without tasks:
+  a task that was created after all is linked, any other row closes `expired`. At
   most one journalist per outlet, and none at an outlet that already had a first message this
   ISO week. The first-message rules (verified address, not suppressed or bounced, active, no open
   conversation, 30 days since the last first message for an engaged journalist and 90 days
@@ -281,7 +288,7 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   check Gmail). A task labelled `declined` closes its conversation when no first message went
   out; after one, only the task goes done and the timing rules below close the conversation.
 - `sync` reads the outreach mailbox (received mail, archived included, and sent mail since the
-  last ok run, minus a 2-day overlap). Replies are matched by Gmail thread, delivery failures by the original Message-ID.
+  last ok run, minus a 2-day overlap). Replies are matched by any Gmail thread of the conversation, delivery failures by the original Message-ID.
   An opt-out word ("ei kiitos", "poista", "älä lähetä", "unsubscribe") in the reply's own text
   (quotes excluded) suppresses the address and closes the conversation; a delivery failure marks
   the address invalid and closes it; an out-of-office is recorded and changes nothing. Any other
@@ -310,7 +317,10 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
 - Task Buddy down: the run stops, the job ends `failed` (one Sentry Issue in production) and the
   next run continues where it stopped.
 - `merge-journalists` moves the dropped person's conversations to the kept one; a batch both were
-  in keeps both rows, the moved one as `<batch_key>#merged-<id>`.
+  in keeps both rows, the moved one as `<batch_key>#merged-<id>`. Each conversation keeps the task
+  marker stored when it was opened, so its task is still found.
+- A draft is a task document `draft-N.md` at the task's root (N = 1, 2, …, no leading zeros); copies
+  in subfolders and names like `draft-02.md` are ignored.
 
 ### Outreach setup (U1, Seppo with the lead)
 

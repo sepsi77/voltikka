@@ -420,3 +420,35 @@ def test_not_configured_sync_is_skipped_with_exit_0(settings, capsys):
     assert cli.main(["--settings", str(settings.path), "outreach", "sync"]) == 0
     assert capsys.readouterr().out.startswith("outreach sync: skipped (not configured: OUTREACH_GMAIL_CLIENT_ID,")
     assert not settings.database.exists()
+
+
+# -- every Gmail thread of a conversation (review M2) ---------------------------------------------
+def test_mail_in_the_earlier_gmail_thread_still_matches_and_erasure_trashes_both(conn, outreach_settings, fake_gmail,
+                                                                                fake_taskbuddy):
+    from press_db import people
+
+    tid, key, jid, email, gthread = _sent(conn, outreach_settings, fake_gmail, fake_taskbuddy)
+    new = fake_gmail.new_message(email, "Kysymys", "Hei, mikä on halvin pörssisähkö nyt?", at=NOW + 2 * DAY)
+    new_thread = fake_gmail.messages[new]["threadId"]
+    _sync(conn, outreach_settings, NOW + 2 * DAY + timedelta(hours=1))
+    assert _thread(conn, tid)["gmail_thread_id"] == new_thread
+    rows = conn.execute("SELECT direction, kind, gmail_thread_id FROM outreach_messages WHERE thread_id = ? "
+                        "ORDER BY id", (tid,)).fetchall()
+    assert [tuple(r) for r in rows] == [("out", "first", gthread), ("in", "manual", new_thread)]
+
+    # A colleague answers in the original thread, from another address: still this conversation.
+    fake_gmail.reply(gthread, "uutisdeski@example.fi", "Välitin tämän toimitukselle.", at=NOW + 3 * DAY)
+    ledger = _sync(conn, outreach_settings, NOW + 3 * DAY + timedelta(hours=1))
+    assert ledger.counts["inbound: reply"] == 1
+    assert _inbound(conn, tid) == [("manual", "received"), ("reply", "received")]
+    assert _thread(conn, tid)["gmail_thread_id"] == new_thread         # answers still go to the newest thread
+
+    # Seppo answers in the original thread by hand: recorded as well.
+    fake_gmail.send_by_hand(gthread, "uutisdeski@example.fi", "Kiitos!", at=NOW + 3 * DAY + timedelta(hours=2))
+    assert _sync(conn, outreach_settings, NOW + 3 * DAY + timedelta(hours=3)).counts["sent: manual"] == 1
+
+    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    assert result["gmail_threads_trashed"] == 2
+    assert all("TRASH" in m["labelIds"] for m in fake_gmail.messages.values())
+    assert conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE thread_id = ? AND gmail_thread_id IS NOT NULL",
+                        (tid,)).fetchone()[0] == 0

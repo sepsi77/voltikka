@@ -277,7 +277,13 @@ def classify(content_types: dict, title: str | None, url: str) -> str:
 def reclassify(conn, settings) -> dict:
     """Re-map outlets and apply settings.content_types to stored articles (after config edits).
     Non-article pages lose their author links;
-    a journalist left with no article at all is removed (their rows came only from such pages)."""
+    a journalist left with no article at all is removed (their rows came only from such pages).
+
+    A journalist with an outreach conversation is never hard-deleted here (VOL-58 review M1):
+    SQLite can give a deleted highest id to the next new journalist, who would then inherit the
+    conversation. The row stays with status `invalid_name` (name rules tightened; author links
+    removed) or `orphan` (no article left), which `outreach.first_message_block` blocks. GDPR
+    erasure stays `people.delete`."""
     types = settings.get("content_types") or {}
     outlets = Outlets(conn)
     changed = _clean_names(conn)
@@ -294,11 +300,23 @@ def reclassify(conn, settings) -> dict:
             changed += 1
         if kind != "article":
             conn.execute("DELETE FROM article_authors WHERE article_id = ?", (r["id"],))
-    for j in conn.execute("SELECT id, full_name FROM journalists").fetchall():
+    outreach = "SELECT journalist_id FROM outreach_threads WHERE journalist_id IS NOT NULL"
+    kept = {r[0] for r in conn.execute(outreach)}
+    for j in conn.execute("SELECT id, full_name, status FROM journalists").fetchall():
         if not is_person_name(j["full_name"]):   # name rules tightened since the row was created
-            conn.execute("DELETE FROM journalists WHERE id = ?", (j["id"],))
+            if j["id"] not in kept:
+                conn.execute("DELETE FROM journalists WHERE id = ?", (j["id"],))
+            elif j["status"] != "invalid_name":
+                conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (j["id"],))
+                conn.execute("UPDATE journalists SET status = 'invalid_name' WHERE id = ?", (j["id"],))
+            else:
+                continue
             changed += 1
-    orphans = conn.execute("DELETE FROM journalists WHERE id NOT IN (SELECT journalist_id FROM article_authors)").rowcount
+    orphans = conn.execute("DELETE FROM journalists WHERE id NOT IN (SELECT journalist_id FROM article_authors) "
+                           f"AND id NOT IN ({outreach})").rowcount
+    changed += conn.execute("UPDATE journalists SET status = 'orphan' WHERE status NOT IN ('invalid_name', 'orphan') "
+                            "AND id NOT IN (SELECT journalist_id FROM article_authors) "
+                            f"AND id IN ({outreach})").rowcount
     conn.execute("COMMIT")
     return {"reclassified": changed, "journalists_removed": orphans}
 

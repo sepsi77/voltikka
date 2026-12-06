@@ -112,3 +112,91 @@ def test_merge_moves_conversations_and_keeps_both_rows_of_a_shared_batch(conn):
     rows = {r["id"]: (r["journalist_id"], r["batch_key"]) for r in conn.execute("SELECT * FROM outreach_threads")}
     assert rows == {kept: (keep, "review:2026-11"), clash: (keep, f"review:2026-11#merged-{drop}"),
                     moved: (keep, "pitch:2026-W49")}
+
+
+# -- pipeline clean-up keeps journalists with a conversation (review M1) ---------------------------
+@pytest.mark.parametrize("name, status", [("Maija Meikäläinen", "orphan"), ("SÄHKÖN HINTA", "invalid_name")])
+def test_reclassify_never_frees_the_id_of_a_journalist_with_a_conversation(conn, settings, name, status):
+    from press_db import outreach, pipeline, scoring
+    from press_db.ledger import Ledger
+
+    plain, _ = _journalist(conn, "Ville Virtanen")          # no article, no outreach: still removed
+    jid, outlet = _journalist(conn, name)                    # the highest id; no article left
+    if status == "invalid_name":
+        aid = conn.execute("INSERT INTO articles (topic, canonical_url, outlet_id, title, published_at, discovered_at, "
+                           "discovered_via, status, is_relevant) VALUES ('electricity_prices', 'https://example.fi/a', "
+                           "?, 'Juttu', ?, ?, 'rss', 'enriched', 1)", (outlet, now(), now())).lastrowid
+        conn.execute("INSERT INTO article_authors (article_id, journalist_id) VALUES (?, ?)", (aid, jid))
+    tid = _thread(conn, jid, outlet)
+
+    result = pipeline.reclassify(conn, settings)
+    assert result["journalists_removed"] == 1
+    assert not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (plain,)).fetchone()
+    assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == status
+    assert not conn.execute("SELECT 1 FROM article_authors WHERE journalist_id = ?", (jid,)).fetchone()
+    pipeline.reclassify(conn, settings)                      # idempotent
+    scoring.run(conn, settings, Ledger(conn, "freshness", None))
+    assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == status
+
+    new, _ = _journalist(conn, "Uusi Toimittaja")
+    assert new != jid
+    assert conn.execute("SELECT journalist_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] == jid
+    assert not conn.execute("SELECT 1 FROM outreach_threads WHERE journalist_id = ?", (new,)).fetchone()
+    assert outreach.first_message_block(conn, settings, jid, f"j{jid}@example.fi", "pitch",
+                                        outreach.helsinki_today()) == f"journalist {status}"
+
+
+def test_an_orphan_with_new_stories_is_a_journalist_again(conn, settings):
+    from press_db import pipeline, scoring
+    from press_db.ledger import Ledger
+
+    jid, outlet = _journalist(conn)
+    _thread(conn, jid, outlet)
+    pipeline.reclassify(conn, settings)
+    aid = conn.execute("INSERT INTO articles (topic, canonical_url, outlet_id, title, published_at, discovered_at, "
+                       "discovered_via, status, is_relevant) VALUES ('electricity_prices', 'https://example.fi/b', ?, "
+                       "'Uusi juttu', ?, ?, 'rss', 'enriched', 1)", (outlet, now(), now())).lastrowid
+    conn.execute("INSERT INTO article_authors (article_id, journalist_id) VALUES (?, ?)", (aid, jid))
+    scoring.run(conn, settings, Ledger(conn, "freshness", None))
+    assert conn.execute("SELECT status FROM journalists WHERE id = ?", (jid,)).fetchone()[0] == "active"
+
+
+# -- erasure finds every Gmail thread, lost creates and sends in doubt (review M2) ---------------
+def test_erasure_deletes_a_task_whose_create_answer_was_lost(conn, outreach_settings, fake_taskbuddy, fake_gmail):
+    from press_db.taskbuddy import marker_line
+
+    jid, outlet = _journalist(conn)
+    tid = conn.execute("INSERT INTO outreach_threads (journalist_id, batch_key, kind, recipient_email, outlet_id, "
+                       "opened_at, marker) VALUES (?, 'pitch:2026-W49', 'pitch', ?, ?, ?, ?)",
+                       (jid, f"j{jid}@example.fi", outlet, now(), f"outreach:pitch:2026-W49:{jid}")).lastrowid
+    lost = fake_taskbuddy.act("tasks.create", {"space": "voltikka", "title": "x", "labels": ["outreach"],
+                                               "body_md": marker_line(f"outreach:pitch:2026-W49:{jid}")},
+                              "worker")["task"]["key"]
+    with pytest.raises(RuntimeError, match="outreach is not configured"):
+        people.delete(conn, jid, "pyyntö")                   # the lookup needs Task Buddy
+    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    assert result["outreach_tasks_deleted"] == 1 and lost not in fake_taskbuddy.tasks
+    assert conn.execute("SELECT marker, journalist_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[:] == \
+        (None, None)
+
+
+@pytest.mark.parametrize("state", ["sending", "uncertain"])
+def test_erasure_trashes_the_gmail_thread_of_a_send_whose_answer_was_lost(conn, outreach_settings, fake_taskbuddy,
+                                                                         fake_gmail, state):
+    from email.message import EmailMessage
+
+    jid, outlet = _journalist(conn)
+    tid = _thread(conn, jid, outlet, state=state)
+    rfc = conn.execute("SELECT rfc_message_id FROM outreach_messages WHERE thread_id = ?", (tid,)).fetchone()[0]
+    conn.execute("UPDATE outreach_messages SET gmail_message_id = NULL WHERE thread_id = ?", (tid,))
+    msg = EmailMessage()                                     # Gmail took the send; press.db never heard back
+    msg["From"], msg["To"], msg["Subject"], msg["Message-ID"] = "outreach@voltikka.fi", f"j{jid}@example.fi", "Hei", rfc
+    msg.set_content("Viesti")
+    sent = fake_gmail.deliver(msg, labels=("SENT",))
+    other = _gmail_thread(fake_gmail)                        # someone else's mail stays
+    with pytest.raises(RuntimeError, match="outreach is not configured"):
+        people.delete(conn, jid, "pyyntö")                   # the lookup needs Gmail
+    result = people.delete(conn, jid, "pyyntö", tb=TaskBuddy(outreach_settings), gmail=Gmail(outreach_settings))
+    assert result["gmail_threads_trashed"] == 1
+    assert "TRASH" in fake_gmail.messages[sent]["labelIds"]
+    assert "TRASH" not in fake_gmail.messages[other]["labelIds"]

@@ -103,7 +103,7 @@ def test_the_draft_seppo_edited_is_sent_once_with_our_headers_and_ids_recorded(c
     assert (row["kind"], row["draft_slot"], row["angle"], row["state"]) == ("first", 1, "lasku", "sent")
     assert row["rfc_message_id"] == msg["Message-ID"] and row["gmail_message_id"] == gmail_id
     assert conn.execute("SELECT gmail_thread_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] == \
-        fake_gmail.messages[gmail_id]["threadId"]
+        fake_gmail.messages[gmail_id]["threadId"] == row["gmail_thread_id"]
     task = fake_taskbuddy.task(key)
     assert task["labels"] == ["outreach"] and task["status"] == "waiting"
     assert task["waiting_on"] == "journalist reply"
@@ -293,7 +293,7 @@ def test_a_send_whose_answer_was_lost_is_found_by_message_id_and_never_sent_twic
     [gmail_id] = fake_gmail.messages
     assert row["state"] == "sent" and row["gmail_message_id"] == gmail_id
     assert conn.execute("SELECT gmail_thread_id FROM outreach_threads WHERE id = ?", (tid,)).fetchone()[0] == \
-        fake_gmail.messages[gmail_id]["threadId"]
+        fake_gmail.messages[gmail_id]["threadId"] == row["gmail_thread_id"]
     assert fake_gmail.count("send") == 1 and len(fake_gmail.sent()) == 1
     task = fake_taskbuddy.task(key)
     assert "approved" not in task["labels"] and task["waiting_on"] == "journalist reply"

@@ -5,10 +5,12 @@ D10) and sent mail newer than the last ok run's start minus `sync_overlap_days` 
 days), skipping Gmail ids press.db already has, oldest first; (2) apply the agent's `opt-out`
 label; (3) the timing rules (follow-up request, closing, expiry of never-approved first drafts).
 
-Inbound mail is matched by Gmail thread id; a delivery report by the original Message-ID in its
-text; an unmatched message from a known journalist's address goes to that journalist's newest
-thread (agent decision D8). Classification order: bounce, auto-reply, opt-out (words in the
-reply's own text, quotes excluded), reply. Mail from unknown senders stays in Gmail unrecorded.
+Inbound mail is matched by Gmail thread id (the thread's current one or the thread of any of its
+recorded messages, so mail in an earlier Gmail thread of the conversation still matches); a
+delivery report by the original Message-ID in its text; an unmatched message from a known
+journalist's address goes to that journalist's newest thread (agent decision D8).
+Classification order: bounce, auto-reply, opt-out (words in the reply's own text, quotes
+excluded), reply. Mail from unknown senders stays in Gmail unrecorded.
 
 A message row is written last, after its Task Buddy effects: a run that stops on the way leaves
 the message unknown, and the next run (whose window has not moved, since the run did not end ok)
@@ -341,14 +343,19 @@ class _Sync(_Run):
 
     def _record(self, thread_id: int, direction: str, kind: str, msg, state: str) -> None:
         self.conn.execute("INSERT INTO outreach_messages (thread_id, direction, kind, rfc_message_id, gmail_message_id, "
-                          "state, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (thread_id, direction, kind, msg.rfc_message_id, msg.id, state, msg.date))
+                          "gmail_thread_id, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                          (thread_id, direction, kind, msg.rfc_message_id, msg.id, msg.thread_id, state, msg.date))
 
     def _gmail_thread(self, gmail_thread_id: str):
+        """The conversation of a Gmail thread: its current reply target (outreach_threads) or the
+        thread of any message recorded in it. A journalist-started thread (D8) moves the reply
+        target, and mail that still arrives in the earlier thread must match too."""
         if not gmail_thread_id:
             return None
-        return self.conn.execute("SELECT * FROM outreach_threads WHERE gmail_thread_id = ? ORDER BY id DESC LIMIT 1",
-                                 (gmail_thread_id,)).fetchone()
+        return self.conn.execute(
+            "SELECT * FROM outreach_threads WHERE gmail_thread_id = ? OR id IN "
+            "(SELECT thread_id FROM outreach_messages WHERE gmail_thread_id = ?) ORDER BY id DESC LIMIT 1",
+            (gmail_thread_id, gmail_thread_id)).fetchone()
 
     def _bounced_thread(self, msg):
         """The thread of our message whose Message-ID the delivery report quotes."""
