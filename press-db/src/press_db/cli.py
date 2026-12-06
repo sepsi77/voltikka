@@ -141,7 +141,7 @@ def main(argv=None) -> int:
     settings = load_settings(args.settings)
     if args.cmd == "mark-email" and not args.apply:
         # Preview: read only, no sync. An existing database is opened read-only.
-        uri = f"file:{settings.database}?mode=ro"
+        uri = f"{settings.database.resolve().as_uri()}?mode=ro"   # encoded: a # or ? in the path stays a path
         ro = sqlite3.connect(uri, uri=True)
         rows = ro.execute("SELECT journalist_id, status FROM contacts WHERE type = 'email' AND value = ?",
                           (args.email.strip().lower(),)).fetchall()

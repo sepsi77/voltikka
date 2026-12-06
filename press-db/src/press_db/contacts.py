@@ -269,6 +269,11 @@ def _add(conn, journalist_id: int, kind: str, value: str, status: str, source_ur
         "origin = CASE WHEN excluded.origin = 'found_on_page' THEN 'found_on_page' ELSE contacts.origin END",
         (journalist_id, kind, value, status, status, source_url, now()),
     )
+    if kind == "email":
+        # An address that already has a check (e.g. mark-email before the contact existed) gets this
+        # journalist as an owner, so a GDPR delete still finds the check after the contact is gone.
+        conn.execute("INSERT OR IGNORE INTO email_check_owners (email, journalist_id) "
+                     "SELECT email, ? FROM email_checks WHERE email = ?", (journalist_id, value.lower()))
 
 
 def _promote_generated(conn, journalist_id: int, email: str) -> None:

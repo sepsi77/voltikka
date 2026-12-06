@@ -1154,3 +1154,27 @@ def test_accept_all_must_be_a_clear_no(conn):
     assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "no"}}) == "valid"
     assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "unknown"}}) == "unknown"
     assert bouncer_result({"status": "deliverable"}) == "unknown"
+
+
+def test_a_contact_added_after_its_check_becomes_an_owner(conn, settings):
+    from press_db import contacts
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts.record_check(conn, "lv@hs.fi", "valid", "delivered", None, "manual")   # before the contact exists
+    contacts._add(conn, 7, "email", "lv@hs.fi", "found_on_page", "https://hs.fi/yhteystiedot")
+    conn.execute("DELETE FROM contacts")   # later cleanup
+    people.delete(conn, 7, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM suppression_list WHERE email = 'lv@hs.fi'").fetchone()[0] == 1
+
+
+def test_mark_email_preview_handles_special_characters_in_the_path(tmp_path, settings, monkeypatch):
+    from press_db import cli
+    from press_db.db import connect
+
+    odd = tmp_path / "press#review.db"
+    connect(odd).close()
+    monkeypatch.setenv("PRESS_DB_DATABASE", str(odd))
+    assert cli.main(["--settings", str(settings.path), "mark-email", "x@hs.fi", "--bounced"]) == 0
+    assert not (tmp_path / "press").exists()
