@@ -3,7 +3,7 @@
     <x-site.longread-hero variant="legal" :tone="\App\Support\Season::heroTone('legal-hero')" plate="night-sky-plate" figure="legal-fox-asleep" figure-width="480" figure-height="184">
         <h1 class="vk-hero-h1">Tietosuoja ja evästeet</h1>
         <p class="vk-hero-lead !mt-0">
-            Tällä sivulla kerromme, miten Voltikka käsittelee kävijöiden ja toimittajien tietoja ja käyttää evästeitä.
+            Tällä sivulla kerromme, miten Voltikka käsittelee kävijöiden ja toimittajien tietoja sekä käyttää evästeitä.
         </p>
     </x-site.longread-hero>
 
@@ -272,8 +272,10 @@
                                 <li>OpenRouter välittää jutun ja toimituksen yhteystietosivun tekstin kielimallille, joka poimii
                                     kirjoittajan, aiheet ja tiivistelmän. Emme tallenna koko tekstiä.</li>
                                 <li>Task Buddy on Breezilyn oma tehtävienhallintatyökalu. Jokainen viestiketju on siinä tehtävä,
-                                    jossa ovat nimesi, osoitteesi, mediasi ja juttujesi tiedot, viestiluonnokset sekä vastaustesi
-                                    oma teksti ilman lainattua viestiä, enintään 4 000 merkkiä vastausta kohden.</li>
+                                    jossa ovat nimesi, sähköpostiosoitteesi, mediasi, juttujesi tiedot ja aiempien viestiemme
+                                    päivät ja aiheet, viestiluonnokset sekä vastaustesi oma teksti ilman lainattua viestiä,
+                                    enintään 4 000 merkkiä vastausta kohden. Task Buddy tallentaa myös kielimallin
+                                    työistunnot, ja niihin jää kopio tehtävän tiedoista.</li>
                                 <li>Anthropic: kielimalli lukee Task Buddyn tehtävän ja kirjoittaa sen pohjalta viestiluonnoksen
                                     tai vastausluonnoksen. Ihminen tarkistaa jokaisen luonnoksen.</li>
                             </ul>
@@ -300,8 +302,10 @@
                             <p class="vk-lr-text">
                                 Voit myös pyytää tietojesi poistamista kohdassa
                                 <a href="#yhteys" class="vk-text-link vk-focus">yhteydenotot</a> mainitusta osoitteesta.
-                                Poistamme silloin nimesi, yhteystietosi sekä viestiketjusi sähköpostista ja Task Buddysta.
-                                Sähköpostiketjut siirtyvät ensin roskakoriin, josta ne poistuvat lopullisesti 30 päivän kuluessa.
+                                Poistamme silloin nimesi, yhteystietosi sekä viestiketjusi sähköpostista ja Task Buddyn
+                                tehtävistä. Sähköpostiketjut siirtyvät ensin roskakoriin, josta Gmail poistaa ne 30 päivän
+                                kuluttua. Kielimallin työistuntojen tallenteisiin Task Buddyssa jää kopio tehtävän tiedoista ja
+                                vastauksistasi.
                                 Juttujesi tiedot jäävät tietokantaan ilman nimeäsi, ja viestien määrät jäävät tilastoon ilman
                                 tunnistetietoja. Jotta nimesi ei palaisi uusista jutuista, sähköpostiosoitteesi jää estolistalle ja
                                 nimestäsi tallennetaan tiiviste, josta nimeä ei voi lukea. Poisto ei ulotu varmuuskopioihin. Ne
