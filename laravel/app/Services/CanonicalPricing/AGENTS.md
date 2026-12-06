@@ -252,8 +252,9 @@ claimed. Evidence and limits: `tasks/source-validated-energy-rules/final-verific
   and `source-language-completion.md` in that task folder. Oomi, Voima, Iin, Tyyni and Hehku
   remain Unknown for material source limits; this is not support for every seller sentence.
   Financial/public integration includes `energy_price_guaranteed`. Defaults stay V4/v19/v17/parser-v1.
-  Producer activation is a five-key current-profile switch plus reinterpretation (a production
-  config change); Historical stays pinned. See that task's `current-integration-plan.md` and
+  Producer activation is a five-key current-profile switch (a production config change), then a
+  production reinterpretation (a production data write); each needs the user's explicit approval of
+  its own. Historical stays pinned. See that task's `current-integration-plan.md` and
   `release-plan.md` for tests, fresh production review prerequisites and compatible rollback limits.
 
 ## Why this exists
