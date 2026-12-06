@@ -2,12 +2,19 @@
 -- result: valid (mailbox accepts mail, domain is not accept-all) | invalid (rejected or bounced)
 --         | unknown (risky, accept-all, timeout). provider: bouncer | manual (mark-email).
 -- An invalid address is removed from contacts and not added back until the result is older than
--- contacts.email_verification.recheck_days. Deleted with the person (GDPR delete).
+-- contacts.email_verification.recheck_days. journalist_id survives the removal of the contact, so a
+-- GDPR delete finds every check of the person.
 CREATE TABLE email_checks (
     email TEXT PRIMARY KEY,
+    journalist_id INTEGER,
     result TEXT NOT NULL,
     raw_status TEXT,
     reason TEXT,
     provider TEXT NOT NULL,
     checked_at TEXT NOT NULL
 );
+
+-- How the contact was obtained (pattern_generated | found_on_page | linked_from_outlet), kept apart
+-- from status, which verification can raise to verified. Stale-address cleanup goes by origin.
+ALTER TABLE contacts ADD COLUMN origin TEXT;
+UPDATE contacts SET origin = status;

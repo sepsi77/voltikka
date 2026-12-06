@@ -127,6 +127,7 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
         pattern_email(p, name) for (p,) in conn.execute(
             "SELECT DISTINCT email_pattern FROM outlets WHERE email_pattern IS NOT NULL")} - {None}
     conn.executemany("DELETE FROM email_checks WHERE email = ?", [(e,) for e in checked])
+    conn.execute("DELETE FROM email_checks WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))

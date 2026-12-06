@@ -32,8 +32,12 @@ personal data that must not enter the site database, its local production snapsh
   fetcher skips it without credentials.
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
   invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
-  unchanged. Suppressed addresses are never sent to Bouncer. A GDPR delete also removes the
-  person's `email_checks` rows, including the addresses the outlet patterns make from the name.
+  unchanged. Suppressed addresses are never sent to Bouncer. A recent valid result (a check or
+  `mark-email --delivered`) verifies a contact added later without a new check. `contacts.origin`
+  keeps how an address was obtained apart from `status`: stale-address cleanup goes by origin, so
+  a verified generated address still leaves when the pattern or a page gives a different one.
+  `email_checks.journalist_id` survives the contact's removal; a GDPR delete removes the person's
+  check rows by that link and by the addresses the outlet patterns make from the name.
   Tests blank every paid key in the `settings` fixture: a test must never spend credits (it did
   once: 4 Bouncer credits, 2026-12-06).
 

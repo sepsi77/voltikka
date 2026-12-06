@@ -1083,4 +1083,35 @@ def test_mark_email_and_gdpr_delete(conn, settings):
     contacts.record_check(conn, "liisa.virtanen@hs.fi", "invalid", "undeliverable", None, "bouncer")
     people.delete(conn, 7, "erasure request")
     left = {r[0] for r in conn.execute("SELECT email FROM email_checks")}
-    assert "fine@hs.fi" not in left and "liisa.virtanen@hs.fi" not in left   # contact and pattern address
+    assert left == set()   # the bounced page address too: its check keeps the journalist link
+
+
+def test_a_verified_generated_address_is_still_cleaned_up_when_the_pattern_changes(conn, settings):
+    from press_db import contacts
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts._add(conn, 7, "email", "liisa.virtanen@old.fi", "pattern_generated", "pattern")
+    contacts.record_check(conn, "liisa.virtanen@old.fi", "valid", "deliverable", "accepted_email", "bouncer")
+    assert conn.execute("SELECT status, origin FROM contacts").fetchone()[:] == ("verified", "pattern_generated")
+    # The weekly pattern step for a new outlet: the old generated address goes, verified or not.
+    conn.execute("DELETE FROM contacts WHERE journalist_id = 7 AND type = 'email' "
+                 "AND origin = 'pattern_generated' AND value != ?", ("liisa.virtanen@new.fi",))
+    contacts._add(conn, 7, "email", "liisa.virtanen@new.fi", "pattern_generated", "pattern")
+    contacts._promote_generated(conn, 7, "lv@new.fi")   # a page address replaces generated ones too
+    assert [r[0] for r in conn.execute("SELECT value FROM contacts")] == []
+
+
+def test_a_recent_delivered_result_verifies_the_address_when_it_comes_back(conn, settings):
+    from press_db import contacts
+    from press_db.ledger import Ledger
+
+    conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                 "VALUES (7, 'Liisa Virtanen', 'liisa virtanen', 1, 'active', '2026-01-01', '2026-01-01')")
+    contacts._add(conn, 7, "email", "liisa.virtanen@hs.fi", "pattern_generated", "pattern")
+    contacts.record_check(conn, "liisa.virtanen@hs.fi", "invalid", "bounced", None, "manual")
+    contacts.record_check(conn, "liisa.virtanen@hs.fi", "valid", "delivered", None, "manual")
+    contacts._add(conn, 7, "email", "liisa.virtanen@hs.fi", "pattern_generated", "pattern")   # next week
+    contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))   # verification off in tests
+    assert conn.execute("SELECT status FROM contacts").fetchone()[0] == "verified"
+    assert conn.execute("SELECT journalist_id FROM email_checks").fetchone()[0] == 7

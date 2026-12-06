@@ -50,7 +50,7 @@ def run(conn, settings, ledger) -> None:
         for j in people:
             email = pattern_email(pattern, j["full_name"]) if pattern else None
             conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' "
-                         "AND status = 'pattern_generated' AND value != ?", (j["id"], email or ""))
+                         "AND origin = 'pattern_generated' AND value != ?", (j["id"], email or ""))
             if email and not known_invalid(conn, settings, email):
                 _add(conn, j["id"], "email", email, "pattern_generated",
                      outlet["email_pattern_source"] or f"outlet email pattern: {pattern}")
@@ -163,6 +163,11 @@ def known_invalid(conn, settings, email: str) -> bool:
 def verify_emails(conn, settings, ledger) -> None:
     """Check every email contact whose last check is missing or older than recheck_days.
     Suppressed addresses are never sent to the verifier."""
+    # A recent valid result (a check, or mark-email --delivered) applies to a contact added after it,
+    # at no cost: the address is not checked again inside the window.
+    conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' "
+                 "AND status IN ('pattern_generated', 'found_on_page') AND value IN "
+                 "(SELECT email FROM email_checks WHERE result = 'valid' AND checked_at >= ?)", (_cutoff(settings),))
     if (settings.get("contacts.email_verification") or {}).get("provider") != "bouncer":
         return
     try:
@@ -208,8 +213,14 @@ def record_check(conn, email: str, result: str, raw_status: str | None, reason: 
     """Store a verification result and apply it: valid → verified, invalid → the address is removed.
     unknown changes nothing."""
     email = email.strip().lower()
-    conn.execute("INSERT OR REPLACE INTO email_checks (email, result, raw_status, reason, provider, checked_at) "
-                 "VALUES (?, ?, ?, ?, ?, ?)", (email, result, raw_status, reason, provider, now()))
+    owner = conn.execute("SELECT journalist_id FROM contacts WHERE type = 'email' AND value = ? LIMIT 1",
+                         (email,)).fetchone()
+    conn.execute("INSERT INTO email_checks (email, journalist_id, result, raw_status, reason, provider, checked_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET "
+                 "journalist_id = COALESCE(excluded.journalist_id, email_checks.journalist_id), result = excluded.result, "
+                 "raw_status = excluded.raw_status, reason = excluded.reason, provider = excluded.provider, "
+                 "checked_at = excluded.checked_at",
+                 (email, owner[0] if owner else None, result, raw_status, reason, provider, now()))
     if result == "valid":
         conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' AND value = ? "
                      "AND status IN ('pattern_generated', 'found_on_page')", (email,))
@@ -235,17 +246,21 @@ def pattern_email(pattern: str, full_name: str) -> str | None:
 
 
 def _add(conn, journalist_id: int, kind: str, value: str, status: str, source_url: str) -> None:
+    """status is also the origin of a new row. A page find upgrades a generated row's origin and
+    source; a verified status is kept."""
     conn.execute(
-        "INSERT INTO contacts (journalist_id, type, value, status, source_url, collected_at) VALUES (?, ?, ?, ?, ?, ?) "
+        "INSERT INTO contacts (journalist_id, type, value, status, origin, source_url, collected_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (journalist_id, type, value) DO UPDATE SET collected_at = excluded.collected_at, "
         "status = CASE WHEN contacts.status = 'pattern_generated' THEN excluded.status ELSE contacts.status END, "
-        "source_url = CASE WHEN contacts.status = 'pattern_generated' OR (contacts.status = 'verified' "
-        "AND excluded.status = 'found_on_page') THEN excluded.source_url ELSE contacts.source_url END",
-        (journalist_id, kind, value, status, source_url, now()),
+        "source_url = CASE WHEN contacts.origin = 'pattern_generated' AND excluded.origin != 'pattern_generated' "
+        "OR contacts.status = 'pattern_generated' THEN excluded.source_url ELSE contacts.source_url END, "
+        "origin = CASE WHEN excluded.origin = 'found_on_page' THEN 'found_on_page' ELSE contacts.origin END",
+        (journalist_id, kind, value, status, status, source_url, now()),
     )
 
 
 def _promote_generated(conn, journalist_id: int, email: str) -> None:
     """A published address that differs from the generated one means the pattern guess was wrong."""
-    conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' AND status = 'pattern_generated' "
+    conn.execute("DELETE FROM contacts WHERE journalist_id = ? AND type = 'email' AND origin = 'pattern_generated' "
                  "AND value != ?", (journalist_id, email))
