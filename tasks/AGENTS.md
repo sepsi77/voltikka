@@ -1,6 +1,6 @@
 # Task tracking system for AI coding agents (legacy)
 
-**Legacy since 2026-12-01.** New work is tracked in Task Buddy (Space `voltikka`, keys `VOL-…`); see `## Task tracking` in the root `AGENTS.md`. Do not create new folders here. Existing folders remain historical records that context files cite. The format below describes how to read them. The `spec-review` skill still uses `tasks/<slug>/spec.md` and `tasks/<slug>/reviews/` until it is migrated.
+**Legacy since 2026-12-01.** New work is tracked in Task Buddy (Space `voltikka`, keys `VOL-…`); see `## Task tracking` in the root `AGENTS.md`. Do not create new folders here. Existing folders remain historical records that context files cite. The format below describes how to read them.
 
 A simple task tracking system for maintaining state on long-running agentic development tasks.
 
@@ -16,5 +16,5 @@ Rules:
 - ALWAYS update the relevant files after each task
 
 Reviews:
-- A review round writes its reports, `summary.md` and `actions.md` to `tasks/<slug>/reviews/<ts>/` (`<ts>` = `YYYY-MM-DDTHH-MM`, Helsinki time). See `## Code review workflow` in the root `AGENTS.md` and `.agents/skills/spec-review/SKILL.md`.
+- Old review rounds hold their reports, `summary.md` and `actions.md` in `tasks/<slug>/reviews/<ts>/` (`<ts>` = `YYYY-MM-DDTHH-MM`, Helsinki time). New rounds are Task Buddy task documents (`tasks/<KEY>/reviews/<ts>/`); see `## Code review workflow` in the root `AGENTS.md`.
 - Write `spec.md` so it can be reviewed: list the requirements and "Done when" checks as separate items. The spec review numbers them `S1..Sn`.

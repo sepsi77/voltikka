@@ -44,8 +44,6 @@ is the most expensive bug here.
   `laravel/` are reviewed.
 - **`CLAUDE.md` and `AGENTS.md` pairs.** `CLAUDE.md` is a symlink to, or an exact copy of, the sibling
   `AGENTS.md`. Identical edits in both are required.
-- **Agent definition copies.** `.claude/agents/<name>.md` are required copies of
-  `.pi/agents/<name>.md`; they differ only by a `model:` line.
 - **Opinionated public copy.** Public text takes clear expert stances on purpose (root `AGENTS.md`,
   "Writing rules for public copy"). Do not ask for hedges or disclaimers. Flag a claim only when it
   is false against the code or data.
