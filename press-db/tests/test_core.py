@@ -1075,15 +1075,21 @@ def test_mark_email_and_gdpr_delete(conn, settings):
     from press_db import cli
 
     _journalist_with_emails(conn, "bounce@hs.fi", "fine@hs.fi")
-    assert cli.main(["--settings", str(settings.path), "mark-email", "bounce@hs.fi", "--bounced", "--note", "550"]) == 0
-    assert cli.main(["--settings", str(settings.path), "mark-email", "fine@hs.fi", "--delivered"]) == 0
+    assert cli.main(["--settings", str(settings.path), "mark-email", "bounce@hs.fi", "--bounced", "--note", "550", "--apply"]) == 0
+    assert cli.main(["--settings", str(settings.path), "mark-email", "fine@hs.fi", "--delivered", "--apply"]) == 0
     assert [tuple(r) for r in conn.execute("SELECT value, status FROM contacts WHERE type = 'email'")] == [("fine@hs.fi", "verified")]
     assert conn.execute("SELECT provider, raw_status FROM email_checks WHERE email = 'bounce@hs.fi'").fetchone()[:] == ("manual", "bounced")
     from press_db import contacts
-    contacts.record_check(conn, "liisa.virtanen@hs.fi", "invalid", "undeliverable", None, "bouncer")
+    own_pattern = conn.execute("SELECT email_pattern FROM outlets WHERE id = 1").fetchone()[0]
+    own = contacts.pattern_email(own_pattern, "Liisa Virtanen")
+    other = "liisa.virtanen@elsewhere.fi"   # a namesake's address at another outlet: not this person's
+    for address in (own, other):
+        contacts.record_check(conn, address, "invalid", "undeliverable", None, "bouncer")
     people.delete(conn, 7, "erasure request")
     left = {r[0] for r in conn.execute("SELECT email FROM email_checks")}
-    assert left == set()   # the bounced page address too: its check keeps the journalist link
+    assert left == {other}   # owned checks (bounced page address) and the own-outlet pattern go
+    suppressed = {r[0] for r in conn.execute("SELECT email FROM suppression_list")}
+    assert {"bounce@hs.fi", "fine@hs.fi"} <= suppressed
 
 
 def test_a_verified_generated_address_is_still_cleaned_up_when_the_pattern_changes(conn, settings):
@@ -1114,4 +1120,37 @@ def test_a_recent_delivered_result_verifies_the_address_when_it_comes_back(conn,
     contacts._add(conn, 7, "email", "liisa.virtanen@hs.fi", "pattern_generated", "pattern")   # next week
     contacts.verify_emails(conn, settings, Ledger(conn, "contacts", None))   # verification off in tests
     assert conn.execute("SELECT status FROM contacts").fetchone()[0] == "verified"
-    assert conn.execute("SELECT journalist_id FROM email_checks").fetchone()[0] == 7
+    assert conn.execute("SELECT journalist_id FROM email_check_owners").fetchone()[0] == 7
+
+
+def test_mark_email_previews_without_apply(conn, settings, capsys):
+    from press_db import cli
+
+    _journalist_with_emails(conn, "x@hs.fi")
+    assert cli.main(["--settings", str(settings.path), "mark-email", "x@hs.fi", "--bounced"]) == 0
+    assert "would record" in capsys.readouterr().out
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 1
+
+
+def test_shared_address_check_survives_until_its_last_owner_is_deleted(conn, settings):
+    from press_db import contacts
+
+    for jid, name in ((7, "Liisa Virtanen"), (8, "Matti Mäki")):
+        conn.execute("INSERT INTO journalists (id, full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
+                     "VALUES (?, ?, ?, 1, 'active', '2026-01-01', '2026-01-01')", (jid, name, name.lower()))
+        contacts._add(conn, jid, "email", "talous@hs.fi", "found_on_page", "https://hs.fi/yhteystiedot")
+    contacts.record_check(conn, "talous@hs.fi", "invalid", "undeliverable", "rejected_email", "bouncer")
+    people.delete(conn, 7, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 1   # Matti still owns it
+    assert conn.execute("SELECT COUNT(*) FROM suppression_list WHERE email = 'talous@hs.fi'").fetchone()[0] == 1
+    people.delete(conn, 8, "erasure")
+    assert conn.execute("SELECT COUNT(*) FROM email_checks").fetchone()[0] == 0
+
+
+def test_accept_all_must_be_a_clear_no(conn):
+    from press_db.contacts import bouncer_result
+
+    assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "no"}}) == "valid"
+    assert bouncer_result({"status": "deliverable", "domain": {"acceptAll": "unknown"}}) == "unknown"
+    assert bouncer_result({"status": "deliverable"}) == "unknown"

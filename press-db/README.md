@@ -203,11 +203,13 @@ credit ($0.008; unknown results are free) and counts toward the `contacts` budge
 Record what a real pitch showed:
 
 ```bash
-uv run press-db mark-email name@outlet.fi --bounced --note "550 5.1.1, pitch 2026-12-08"
-uv run press-db mark-email name@outlet.fi --delivered
+uv run press-db mark-email name@outlet.fi --bounced --note "550 5.1.1, pitch 2026-12-08" --apply
+uv run press-db mark-email name@outlet.fi --delivered --apply
 ```
 
-`--bounced` removes the address (as `invalid`), `--delivered` marks it `verified`.
+Without `--apply` it only shows what it would record. `--bounced` removes the address (as
+`invalid`); `--delivered` marks it `verified`, also when it comes back later. Only an
+accept-all value of exactly "no" counts as verified.
 - `press-db suppress name@outlet.fi --reason "asked not to be contacted"` adds an address to the
   suppression list. The export always applies it.
 

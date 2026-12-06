@@ -72,6 +72,8 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         conn.execute("BEGIN")
     conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
+    conn.execute("UPDATE OR IGNORE email_check_owners SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
+    conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (drop_id,))
     conn.execute(
         "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
         "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",
@@ -120,14 +122,20 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
             conn.execute("UPDATE article_authors SET byline_raw = ? WHERE article_id = ? AND journalist_id = ?",
                          (_redact(raw, name), article_id, other_id))
     conn.execute("UPDATE quoted_sources SET person_name = NULL, person_title = NULL WHERE person_name = ?", (name,))
-    # Verification results hold the address too: the current contacts, and every address an outlet
-    # pattern makes from this name (a rejected one has already left contacts).
+    # Verification results hold the address too. Checks this person owned (a rejected address has
+    # already left contacts) are suppressed with the rest and removed once no other journalist
+    # owns them. A check without owners goes when it is one of this person's own addresses or the
+    # address their outlet's pattern makes from the name.
     from .contacts import pattern_email
-    checked = {e.lower() for e in emails} | {
-        pattern_email(p, name) for (p,) in conn.execute(
-            "SELECT DISTINCT email_pattern FROM outlets WHERE email_pattern IS NOT NULL")} - {None}
-    conn.executemany("DELETE FROM email_checks WHERE email = ?", [(e,) for e in checked])
-    conn.execute("DELETE FROM email_checks WHERE journalist_id = ?", (journalist_id,))
+    owned = [r[0] for r in conn.execute("SELECT email FROM email_check_owners WHERE journalist_id = ?",
+                                        (journalist_id,))]
+    emails = list(dict.fromkeys([e.lower() for e in emails] + owned))
+    conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (journalist_id,))
+    pattern = conn.execute("SELECT email_pattern FROM outlets WHERE id = ?", (row["primary_outlet_id"],)).fetchone()
+    candidates = set(emails) | ({pattern_email(pattern[0], name)} - {None} if pattern and pattern[0] else set())
+    conn.executemany("DELETE FROM email_checks WHERE email = ? AND NOT EXISTS "
+                     "(SELECT 1 FROM email_check_owners o WHERE o.email = email_checks.email)",
+                     [(e,) for e in candidates])
     conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))

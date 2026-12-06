@@ -195,5 +195,6 @@ class Bouncer:
             data = r.json()
             # Bouncer does not charge for an unknown result.
             self.ledger.record("bouncer", "verify", True, 0.0 if data.get("status") == "unknown" else self.price)
+            self.ledger.flush()   # the charge is stored before the caller stores the check
             return data
         raise ApiError("Bouncer: no answer")

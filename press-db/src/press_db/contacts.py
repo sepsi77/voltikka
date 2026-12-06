@@ -82,10 +82,12 @@ def run(conn, settings, ledger) -> None:
                 if not j:
                     continue
                 email = (p.get("email") or "").strip().lower()
-                if email and email in text.lower() and not known_invalid(conn, settings, email):
-                    _add(conn, j["id"], "email", email, "found_on_page", page_url)
+                if email and email in text.lower():
+                    # The published address replaces the generated guess even when it was rejected.
                     _promote_generated(conn, j["id"], email)
-                    ledger.count("emails_found_on_page")
+                    if not known_invalid(conn, settings, email):
+                        _add(conn, j["id"], "email", email, "found_on_page", page_url)
+                        ledger.count("emails_found_on_page")
                 phone = (p.get("phone") or "").strip()
                 if phone and fold(phone) and fold(phone) in folded_page:
                     _add(conn, j["id"], "phone", phone, "found_on_page", page_url)
@@ -201,31 +203,40 @@ def verify_emails(conn, settings, ledger) -> None:
 
 def bouncer_result(data: dict) -> str:
     status = data.get("status")
-    accept_all = (data.get("domain") or {}).get("acceptAll") == "yes"
-    if status == "deliverable" and not accept_all:
+    # Verified only when Bouncer says the domain rejects unknown addresses; "yes", "unknown" or a
+    # missing value proves nothing about this mailbox.
+    if status == "deliverable" and (data.get("domain") or {}).get("acceptAll") == "no":
         return "valid"
     if status == "undeliverable":
         return "invalid"
     return "unknown"   # risky, unknown, or a domain that accepts every address
 
 
-def record_check(conn, email: str, result: str, raw_status: str | None, reason: str | None, provider: str) -> None:
-    """Store a verification result and apply it: valid → verified, invalid → the address is removed.
-    unknown changes nothing."""
+def record_check(conn, email: str, result: str, raw_status: str | None, reason: str | None, provider: str) -> int:
+    """Store a verification result and apply it: valid → verified, invalid → the address is removed,
+    unknown changes nothing. Returns the number of contact rows changed."""
     email = email.strip().lower()
-    owner = conn.execute("SELECT journalist_id FROM contacts WHERE type = 'email' AND value = ? LIMIT 1",
-                         (email,)).fetchone()
-    conn.execute("INSERT INTO email_checks (email, journalist_id, result, raw_status, reason, provider, checked_at) "
-                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET "
-                 "journalist_id = COALESCE(excluded.journalist_id, email_checks.journalist_id), result = excluded.result, "
-                 "raw_status = excluded.raw_status, reason = excluded.reason, provider = excluded.provider, "
-                 "checked_at = excluded.checked_at",
-                 (email, owner[0] if owner else None, result, raw_status, reason, provider, now()))
-    if result == "valid":
-        conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' AND value = ? "
-                     "AND status IN ('pattern_generated', 'found_on_page')", (email,))
-    elif result == "invalid":
-        conn.execute("DELETE FROM contacts WHERE type = 'email' AND value = ?", (email,))
+    conn.execute("SAVEPOINT record_check")   # the check and its contact change commit together
+    try:
+        conn.execute("INSERT INTO email_checks (email, result, raw_status, reason, provider, checked_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET result = excluded.result, "
+                     "raw_status = excluded.raw_status, reason = excluded.reason, provider = excluded.provider, "
+                     "checked_at = excluded.checked_at", (email, result, raw_status, reason, provider, now()))
+        conn.execute("INSERT OR IGNORE INTO email_check_owners (email, journalist_id) "
+                     "SELECT DISTINCT ?, journalist_id FROM contacts WHERE type = 'email' AND value = ?", (email, email))
+        if result == "valid":
+            changed = conn.execute("UPDATE contacts SET status = 'verified' WHERE type = 'email' AND value = ? "
+                                   "AND status IN ('pattern_generated', 'found_on_page')", (email,)).rowcount
+        elif result == "invalid":
+            changed = conn.execute("DELETE FROM contacts WHERE type = 'email' AND value = ?", (email,)).rowcount
+        else:
+            changed = 0
+    except BaseException:
+        conn.execute("ROLLBACK TO record_check")
+        conn.execute("RELEASE record_check")
+        raise
+    conn.execute("RELEASE record_check")
+    return changed
 
 
 def handle_matches_name(handle: str, full_name: str) -> bool:

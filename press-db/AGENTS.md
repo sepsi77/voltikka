@@ -36,8 +36,12 @@ personal data that must not enter the site database, its local production snapsh
   `mark-email --delivered`) verifies a contact added later without a new check. `contacts.origin`
   keeps how an address was obtained apart from `status`: stale-address cleanup goes by origin, so
   a verified generated address still leaves when the pattern or a page gives a different one.
-  `email_checks.journalist_id` survives the contact's removal; a GDPR delete removes the person's
-  check rows by that link and by the addresses the outlet patterns make from the name.
+  `email_check_owners` keeps every journalist an address belonged to (a desk address can be
+  shared) after the contact is removed, and merges move it to the kept journalist. A GDPR delete
+  suppresses the person's owned addresses and removes a check only when no other journalist owns
+  it; an unowned check goes when it is the person's own address or their outlet's pattern
+  address. `record_check` writes the check and the contact change in one savepoint, and each
+  Bouncer charge is flushed to `api_calls` before the check is stored.
   Tests blank every paid key in the `settings` fixture: a test must never spend credits (it did
   once: 4 Bouncer credits, 2026-12-06).
 
