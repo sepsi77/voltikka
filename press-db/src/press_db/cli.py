@@ -6,13 +6,14 @@ import argparse
 import sqlite3
 import sys
 
-from . import contacts, discover, export, people, pipeline, report, scoring
+from . import contacts, discover, export, outreach, people, pipeline, report, scoring
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
 from .ledger import BudgetExceeded, Ledger
 from .net import Net
 from .outlets import Outlets, sync
+from .taskbuddy import TaskBuddy
 
 
 def _job(conn, settings, name: str, fn) -> str:
@@ -82,6 +83,16 @@ def job_freshness(conn, settings) -> str:
     return _job(conn, settings, "freshness", lambda ledger: scoring.run(conn, settings, ledger))
 
 
+OUTREACH_PLAN_JOBS = {"review": "outreach_plan_reviews", "pitch": "outreach_plan_pitches"}
+
+
+def job_outreach_plan(conn, settings, kind: str) -> str:
+    """kind review (last month's market review notice) or pitch (this ISO week's pitches)."""
+    def run(ledger):
+        outreach.plan(conn, settings, ledger, TaskBuddy(settings), kind, outreach.helsinki_today())
+    return _job(conn, settings, OUTREACH_PLAN_JOBS[kind], run)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="press-db", description=__doc__)
     p.add_argument("--settings", help="settings.yaml path (default config/settings.yaml or $PRESS_DB_SETTINGS)")
@@ -136,9 +147,19 @@ def main(argv=None) -> int:
     sc.add_argument("-n", type=int, default=30)
     sc.add_argument("--seed", type=int)
     sub.add_parser("crontab", help="print cron lines for the configured schedule")
+    o = sub.add_parser("outreach", help="journalist outreach (VOL-58): conversation tasks, outreach mailbox")
+    osub = o.add_subparsers(dest="outreach_cmd", required=True)
+    op = osub.add_parser("plan", help="open Task Buddy conversation tasks for a review notice or the week's pitches")
+    which = op.add_mutually_exclusive_group(required=True)
+    which.add_argument("--reviews", action="store_true", help="last month's market review, once it is published")
+    which.add_argument("--pitches", action="store_true", help="journalists with a new relevant article")
     args = p.parse_args(argv)
 
     settings = load_settings(args.settings)
+    if args.cmd == "outreach" and (missing := outreach.missing_config(settings)):
+        # Before the mailbox and Task Buddy setup: a scheduled step is a quiet no-op, not a failure.
+        print(f"outreach {args.outreach_cmd}: skipped (not configured: {', '.join(missing)})")
+        return 0
     if args.cmd == "mark-email" and not args.apply:
         # Preview: read only, no sync. An existing database is opened read-only.
         uri = f"{settings.database.resolve().as_uri()}?mode=ro"   # encoded: a # or ? in the path stays a path
@@ -180,6 +201,8 @@ def main(argv=None) -> int:
                 first_exc = first_exc or exc
         if first_exc:
             raise first_exc
+    elif args.cmd == "outreach" and args.outreach_cmd == "plan":
+        statuses.append(job_outreach_plan(conn, settings, "review" if args.reviews else "pitch"))
     elif args.cmd == "export":
         n = export.journalists_csv(conn, args.out, min_articles=args.min_articles, window_days=args.window_days,
                                    angle=args.angle, outlet_type=args.outlet_type,

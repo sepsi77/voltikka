@@ -230,6 +230,34 @@ anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored byl
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
+## Journalist outreach (VOL-58)
+
+Plan and cross-slice contracts: Task Buddy `tasks/VOL-58/`. One Task Buddy task per conversation
+(Space `voltikka`, label `outreach`) carries a dossier; the agent `press-outreach` drafts the email
+and Seppo approves it. Settings: `outreach:` in `config/settings.yaml`.
+
+```bash
+uv run press-db outreach plan --reviews   # notice of last month's market review
+uv run press-db outreach plan --pitches   # this ISO week's pitches
+```
+
+- `--reviews` runs on Helsinki days 1–10 only, and only once
+  `<site_url>/markkinakatsaus/<last month>` answers 200 itself (no redirect). It selects up to 25
+  eligible journalists by `topic_score_90d`. Batch `review:YYYY-MM`.
+- `--pitches` selects up to 8 journalists with a relevant article in the last 7 days, newest
+  article first. Batch `pitch:YYYY-Www`.
+- A batch is selected once: later runs only finish its tasks (a declined task still counts). At
+  most one journalist per outlet, and none at an outlet that already had a first message this
+  ISO week. The first-message rules (verified address, not suppressed or bounced, active, no open
+  conversation, 30 days since the last first message for an engaged journalist and 90 days
+  otherwise, no review notice after 2 unanswered first messages) are in
+  `outreach.first_message_block`.
+- Without all of `OUTREACH_GMAIL_CLIENT_ID`, `OUTREACH_GMAIL_CLIENT_SECRET`,
+  `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` and
+  `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.
+- Task Buddy down: the run stops, the job ends `failed` (one Sentry Issue in production) and the
+  next run continues where it stopped.
+
 ## Tests
 
 ```bash

@@ -70,6 +70,9 @@ personal data that must not enter the site database, its local production snapsh
   `taskbuddy.py` (Task Buddy RPC client, `find_by_marker`, draft documents), migration
   `007_outreach.sql` (`outreach_threads`, `outreach_messages`, `articles.links_voltikka`).
   `tests/fakes.py` holds HTTP fakes of both services (fixtures in `tests/conftest.py`).
+  `outreach.py`: `missing_config`, the first-message rules (`first_message_block`, `engagement`)
+  and `outreach plan` (`plan`, `dossier`); CLI `outreach plan --reviews|--pitches` (jobs
+  `outreach_plan_reviews`, `outreach_plan_pitches`). Send and sync go to `outreach_mail.py`.
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
 ## Decisions and constraints (do not change casually)
@@ -122,5 +125,25 @@ personal data that must not enter the site database, its local production snapsh
 - **Outreach rows have no foreign key to journalists or outlets** (migration 007): a GDPR delete
   anonymises them and keeps kind, dates and outcome for the tally; a cascade would drop them and a
   plain key would block the delete (and outlet folds).
+- **First-message rules live in one place**, `outreach.first_message_block` (VOL-58): `plan`
+  uses it to select, `outreach send` calls it again before a first message goes out (with its own
+  thread_id, which is not "another open conversation"). It returns a block reason or None and
+  holds only block rules; defer rules (outlet week, daily cap) belong to the sender. A first
+  message counts once its row is `sent` or `uncertain`. Engaged = an inbound `reply`/`manual` on
+  any thread (not `opt_out`, `auto`, `bounce`) or an authored article with `mentions_voltikka` or
+  `links_voltikka` = 1. A thread whose journalist row is gone (deleted or a pipeline orphan) is
+  blocked.
+- **A batch is selected once** (agent decision D5, VOL-58): the first `outreach plan` run of a batch
+  key inserts every selected thread in one transaction (recipient_email and outlet_id pinned);
+  when the batch has rows, a run only resumes the task step. So the cap counts declined tasks and
+  a rerun opens none. At most one journalist per outlet per batch, and none at an outlet that
+  already had a first message this ISO week: the outlet-week send rule would otherwise defer most
+  of a 25-notice batch for weeks. The review gate (days 1..`check_days`, edition 200 without
+  redirects) applies only to selection.
+- **Tasks are found before they are created**: `tasks.create` runs only after a marker search found
+  nothing; a create whose answer was lost (`Uncertain`) is searched again in the same run, and if
+  still missing the thread keeps `tb_task_key` NULL for the next run. A found task with no assignee
+  and no draft gets the agent. Task Buddy down stops the loop and fails the job (ledger kind
+  `taskbuddy` with only failures).
 - **LLM reasoning is disabled** in OpenRouter calls: with reasoning on, the model can spend the
   token budget and return no JSON.
