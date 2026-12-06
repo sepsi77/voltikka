@@ -973,7 +973,11 @@ EXPECTED_SCHEDULES = {
     "spot-check-freshness": ("spot", [["spot:check-freshness"]], [(list(range(24)), 10, None, None)]),
     "spot-fetch-neighbours": ("spot", [["spot:fetch-neighbours"]], [(list(range(24)), 25, None, None)]),
     "spot-fetch-forecast": ("spot", [["spot:fetch-forecast"]], [([0, 6, 12, 18], 0, None, None)]),
-    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["freshness"], ["contacts"]], [([13], 0, 1, None)]),
+    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["freshness"], ["contacts"],
+                                     ["outreach", "plan", "--pitches"]], [([13], 0, 1, None)]),
+    "outreach-mail": ("press-db", [["outreach", "sync"], ["outreach", "send"]], [([9, 13, 17], 0, None, None)]),
+    "outreach-reviews": ("press-db", [["outreach", "plan", "--reviews"]], [([8], 30, None, list(range(1, 11)))]),
+    "outreach-tally": ("press-db", [["outreach", "tally"]], [([8], 0, None, 1)]),
 }
 
 
@@ -1001,7 +1005,8 @@ def test_schedules_match_the_approved_plan_and_old_helsinki_times():
             continue
         actual = [(expand(c.hour), expand(c.minute), expand(c.day_of_week), expand(c.day_of_month)) for c in schedule.spec.calendars]
         expected = [(hours, [minute], [weekday] if weekday is not None else list(range(7)),
-                     [day] if day is not None else list(range(1, 32))) for hours, minute, weekday, day in calendars]
+                     day if isinstance(day, list) else [day] if day is not None else list(range(1, 32)))
+                    for hours, minute, weekday, day in calendars]
         assert actual == expected, name
     morning = wanted["morning-chain"]
     assert morning.action.workflow == "MorningChain" and "morning-chain" in GROUPS["morning"]
@@ -1267,7 +1272,18 @@ async def test_one_sentry_event_per_failed_job(env, tmp_path, monkeypatch, trans
 def test_press_db_steps_run_the_press_db_cli_and_continue_after_a_failure():
     steps = schedules(Settings.from_env())["press-db-weekly"].action.args[0].steps
     assert {step.kind for step in steps} == {"press-db"}
-    assert [step.always for step in steps] == [False, True, True, True]
+    assert [step.always for step in steps] == [False, True, True, True, True]
     request = CommandRequest("press-db", ["discover"])
     argv, cwd = Activities(Settings.from_env())._argv(request)
     assert argv[1:] == ["-m", "press_db.cli", "discover"] and cwd is None
+
+
+def test_outreach_send_runs_only_after_a_successful_sync():
+    wanted = schedules(Settings.from_env())
+    sync, send = wanted["outreach-mail"].action.args[0].steps
+    # sync takes `approved` off a task when a reply arrived: a failed sync must skip the send.
+    assert (sync.args, sync.always) == (["outreach", "sync"], False)
+    assert (send.args, send.always, send.interruptible) == (["outreach", "send"], False, False)
+    assert {"outreach-mail", "outreach-reviews", "outreach-tally", "press-db-weekly"} <= GROUPS["press-db"]
+    for name in ("outreach-mail", "outreach-reviews", "outreach-tally"):
+        assert {step.kind for step in wanted[name].action.args[0].steps} == {"press-db"}, name

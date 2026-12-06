@@ -1241,6 +1241,14 @@ def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
     assert named["mentions_voltikka"] and named["voltikka_alias_match"]
 
 
+@pytest.mark.parametrize("text", ["Voltikan mukaan hinnat nousevat.", "Tiedot ovat Voltikasta.",
+                                  "Kerroimme Voltikalle."])
+def test_an_inflected_voltikka_sets_the_alias_match(settings, text):
+    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+            "competitors_mentioned": [], "mentions_voltikka": False}
+    assert clean(settings, base, shown_text=text, byline_text="", agency_names=AGENCIES)["voltikka_alias_match"]
+
+
 @pytest.mark.parametrize("scope, links, expected", [("body", True, 1), ("body", False, 0), ("head", True, None)])
 def test_apply_stores_links_voltikka_only_for_a_body_read(conn, scope, links, expected):
     from press_db.extract import Extracted

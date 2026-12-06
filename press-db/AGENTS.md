@@ -30,6 +30,23 @@ personal data that must not enter the site database, its local production snapsh
   `BOUNCER_API_KEY` (GCP secrets `voltikka-dataforseo-*`, `voltikka-firecrawl-api-key`,
   `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
   fetcher skips it without credentials.
+- **Outreach schedules (VOL-58, group `press-db`):** `press-db-weekly` ends with `outreach plan
+  --pitches` (`always`); `outreach-mail` 09:00/13:00/17:00 runs `outreach sync`, then `outreach
+  send` **without** `always` (sync takes `approved` off when a reply arrived, so a failed sync
+  must stop the send; send is not interruptible, so a deploy drain lets it finish its claims);
+  `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 08:00 on
+  the 1st. Mail goes out only for a task Seppo labelled `approved`.
+- **Outreach secrets (worker role only, never web):** `OUTREACH_GMAIL_CLIENT_ID`,
+  `OUTREACH_GMAIL_CLIENT_SECRET`, `OUTREACH_GMAIL_REFRESH_TOKEN`, `OUTREACH_SENDER`,
+  `OUTREACH_OWNER`, `TASKBUDDY_URL`, `TASKBUDDY_TOKEN` ← GCP secrets
+  `voltikka-outreach-gmail-client-id`, `-gmail-client-secret`, `-gmail-refresh-token`,
+  `voltikka-outreach-sender`, `voltikka-outreach-owner`, `voltikka-outreach-taskbuddy-url`,
+  `voltikka-taskbuddy-token`. **Agent decision D14:** `.kamal/secrets` reads them one by one with
+  `gcloud secrets versions access … || true`, apart from the main `kamal secrets fetch`, which
+  fails as a whole on a missing secret and would block every deploy until the user's setup (U1).
+  Kamal runs a `kamal secrets …` line in process without a shell, so it cannot be made tolerant.
+  A missing secret is an empty variable, and any empty one makes every `outreach` command skip
+  (D3). Setup steps: README "Outreach setup".
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
   invalid → contact removed and kept out for `recheck_days` (`email_checks`), unknown/accept-all →
   unchanged. Suppressed addresses are never sent to Bouncer. Domains with at least
@@ -123,6 +140,18 @@ personal data that must not enter the site database, its local production snapsh
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
 - **Deletion suppresses by default**: emails to `suppression_list`, name hash to `suppressed_names`,
   so a deleted person is not re-created from new bylines.
+- **Deletion contract for outreach (VOL-58, `people.delete`, `_outreach_external`):** before the
+  database transaction, every task of the person's threads loses `approved` (so a send running at
+  the same time finds nothing), then the tasks are deleted and the Gmail threads trashed;
+  `NotFound` counts as done, any other error raises with press.db unchanged, so a rerun finishes.
+  A person with a `tb_task_key` or `gmail_thread_id` and no clients (outreach not configured;
+  `cli.py` builds them only when configured) is refused with nothing changed. Then, in the same
+  transaction as the rest: threads lose journalist_id, recipient_email, tb_task_key and
+  gmail_thread_id (kind, batch_key, outlet_id, dates and close_reason stay; an open one closes
+  `deleted`), messages lose rfc_message_id, gmail_message_id and angle (direction, kind,
+  draft_slot, state and at stay; `sending` becomes `uncertain`). The tally keeps counting them.
+  `people.merge` moves threads to the kept journalist; a shared batch keeps both rows, the moved
+  one with batch_key `<batch_key>#merged-<drop_id>` (UNIQUE batch_key, journalist_id).
 - **Outreach writes are never repeated blindly** (`apis.request_with_retry`): a Gmail send,
   `tasks.create` or `tasks.comment` is retried only after 429 or a failed connection; a timeout,
   dropped answer or 5xx raises `apis.Uncertain`, and the caller looks the result up (Gmail by
@@ -249,7 +278,8 @@ personal data that must not enter the site database, its local production snapsh
   007). Outreach engagement and the tally count an article only when `voltikka_alias_match = 1 OR
   links_voltikka = 1`: a model-only flag must not make a journalist "engaged". The alias is a
   prefix match on the folded text, so a Finnish inflection that changes the stem ("Voltikan")
-  does not match unless `own_brand` lists that stem.
+  does not match unless `own_brand` lists that stem. **Agent decision D15:** `own_brand` lists
+  `voltika` too, for Voltikan, Voltikasta, Voltikalle.
 - **`links_voltikka`** is set while the HTML is in memory (the HTML is never stored): 1 when an
   http(s) `<a href>` inside the content root (`extract.content_root`, the same `<article>` /
   `<main>` / `<body>` the body text comes from, page chrome removed), resolved against the page

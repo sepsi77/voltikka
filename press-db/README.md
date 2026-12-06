@@ -66,13 +66,17 @@ uv run press-db --settings config/test/settings.yaml run-all
 - **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`). Schedule
   `press-db-weekly` (group `press-db`, `orchestration/src/voltikka_orchestration/schedules.py`)
   runs `discover`, `enrich`, `freshness` and `contacts` every Monday at 13:00 Helsinki (freshness
-  before contacts, so pattern emails follow a changed primary outlet). A failed step sends one
-  Sentry Issue; the later steps still run.
+  before contacts, so pattern emails follow a changed primary outlet), then `outreach plan
+  --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
+  same group): `outreach-mail` (`outreach sync`, then `outreach send`; 09:00, 13:00, 17:00; no send
+  after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
+  `outreach-tally` (08:00 on the 1st). Mail goes out only after Seppo's `approved` label.
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
   page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
   includes it.
 - **Keys:** `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY` (worker role, GCP Secret
-  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo.
+  Manager) and the site's `OPENROUTER_API_KEY`. No Decodo. Outreach: the seven variables of
+  "Outreach setup" below (worker role; empty until the setup).
 - **Run a command there** (report, export, delete, suppress):
 
   ```bash
@@ -230,6 +234,15 @@ anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored byl
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request.
 
+Outreach conversations (VOL-58): first every conversation task loses `approved` (no pending send
+goes out), then the tasks are deleted in Task Buddy and the Gmail threads moved to the trash (Gmail
+empties the trash after 30 days). Only then are the outreach rows anonymised: no person, address,
+task, Gmail or Message-ID and no angle; kind, batch, outlet, dates and outcome stay for the tally,
+an open conversation closes `deleted`, and a send in doubt (`sending`) becomes `uncertain`. If
+Task Buddy or Gmail fails, the command fails with press.db unchanged; run it again. A person who
+has a task or Gmail thread can be deleted only where outreach is configured (the production
+worker): elsewhere the command refuses and changes nothing.
+
 ## Journalist outreach (VOL-58)
 
 Plan and cross-slice contracts: Task Buddy `tasks/VOL-58/`. One Task Buddy task per conversation
@@ -296,6 +309,46 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `OUTREACH_OWNER` every `outreach` command prints `skipped (not configured: …)` and exits 0.
 - Task Buddy down: the run stops, the job ends `failed` (one Sentry Issue in production) and the
   next run continues where it stopped.
+- `merge-journalists` moves the dropped person's conversations to the kept one; a batch both were
+  in keeps both rows, the moved one as `<batch_key>#merged-<id>`.
+
+### Outreach setup (U1, Seppo with the lead)
+
+The production schedules run from the first deploy and skip quietly until all seven variables
+are set. To turn outreach on:
+
+1. **Mailbox:** a Google Workspace user on `voltikka.fi` for outreach (for example
+   `seppo.puusa@voltikka.fi`). DKIM on in the Workspace admin and its DNS TXT record published;
+   a DMARC record `p=none` with reports to the mailbox. Check: a test mail's "Show original" says
+   SPF, DKIM and DMARC PASS.
+2. **Gmail OAuth:** an internal OAuth client (Google Cloud, consent screen "Internal") and a
+   refresh token for that one user with scope `https://www.googleapis.com/auth/gmail.modify`.
+3. **Task Buddy:** a Space-scoped token with write access to Space `voltikka`; the agent
+   `press-outreach` and its skill exist.
+4. **GCP secrets** (project `breezily-infra`, readable by `vps-deploy`), created with Seppo's own
+   login:
+
+   | Variable | GCP secret |
+   |---|---|
+   | `OUTREACH_GMAIL_CLIENT_ID` | `voltikka-outreach-gmail-client-id` |
+   | `OUTREACH_GMAIL_CLIENT_SECRET` | `voltikka-outreach-gmail-client-secret` |
+   | `OUTREACH_GMAIL_REFRESH_TOKEN` | `voltikka-outreach-gmail-refresh-token` |
+   | `OUTREACH_SENDER` | `voltikka-outreach-sender` (the mailbox address) |
+   | `OUTREACH_OWNER` | `voltikka-outreach-owner` (`seppo-puusa`) |
+   | `TASKBUDDY_URL` | `voltikka-outreach-taskbuddy-url` |
+   | `TASKBUDDY_TOKEN` | `voltikka-taskbuddy-token` |
+
+   `.kamal/secrets` reads each one with its own tolerant gcloud call, so a missing secret leaves
+   its variable empty instead of stopping the deploy.
+5. **Deploy the worker role** (a production deploy: the user's approval), then apply the schedules
+   if not done yet: `python -m voltikka_orchestration.schedules --apply --group press-db`.
+
+**Check it is configured:** `kamal app exec --roles worker --reuse
+'/opt/orchestration/.venv/bin/python -m press_db.cli outreach sync'` prints `outreach sync:
+skipped (not configured: <names>)` while any variable is empty. Once all are set it reads the
+mailbox and prints a job line: `outreach_sync: ok …` means the Gmail token works. Before the first
+conversation it changes nothing (mail from unknown senders is left alone). The first `outreach
+plan` run shows that the Task Buddy token works.
 
 ## Tests
 

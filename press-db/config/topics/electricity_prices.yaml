@@ -94,7 +94,9 @@ competitors:
   Helen: [helen]
   Oomi: [oomi]
   Vattenfall: [vattenfall]
-own_brand: [voltikka]
+# Prefix match on the folded text: "voltika" covers the inflections whose stem changes
+# (Voltikan, Voltikasta, Voltikalle; VOL-58 agent decision D15).
+own_brand: [voltikka, voltika]
 
 # Bylines that are agencies or newsroom names, not people. Recorded on the article, never
 # turned into journalists. Outlet names from outlets.yaml are added automatically.

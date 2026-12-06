@@ -74,6 +74,12 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE email_check_owners SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("DELETE FROM email_check_owners WHERE journalist_id = ?", (drop_id,))
+    # Outreach conversations move too (VOL-58). Both people in one batch: both rows stay, the
+    # dropped one under batch key "<batch_key>#merged-<drop_id>" (UNIQUE batch_key, journalist_id).
+    conn.execute("UPDATE outreach_threads SET batch_key = batch_key || ? WHERE journalist_id = ? AND batch_key IN "
+                 "(SELECT batch_key FROM outreach_threads WHERE journalist_id = ?)",
+                 (f"#merged-{drop_id}", drop_id, keep_id))
+    conn.execute("UPDATE outreach_threads SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute(
         "UPDATE journalists SET first_seen = (SELECT MIN(first_seen) FROM journalists WHERE id IN (?, ?)), "
         "last_seen = (SELECT MAX(last_seen) FROM journalists WHERE id IN (?, ?)) WHERE id = ?",
@@ -98,16 +104,23 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         conn.execute("COMMIT")
 
 
-def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict:
+def delete(conn, journalist_id: int, reason: str, suppress: bool = True, tb=None, gmail=None) -> dict:
     """GDPR erasure: remove the person, their contacts and author links; keep anonymised articles.
 
     With suppress (the default) their email addresses go to the suppression list and a hash of
     their name blocks re-creation from future bylines.
+
+    Outreach (VOL-58): tb and gmail are the TaskBuddy and Gmail clients, None when outreach is not
+    configured. Before the database changes, every conversation task loses `approved` (no pending
+    send goes out), is deleted, and every Gmail thread goes to the trash; an item already gone
+    counts as done. Any other failure raises with the database unchanged, so a rerun finishes.
+    Then the outreach rows are anonymised (kind, dates and outcome stay for the tally).
     """
     row = conn.execute("SELECT * FROM journalists WHERE id = ?", (journalist_id,)).fetchone()
     if row is None:
         raise KeyError(f"journalist {journalist_id} not found")
     name = row["full_name"]
+    external = _outreach_external(conn, journalist_id, tb, gmail)
     emails = [r[0] for r in conn.execute(
         "SELECT value FROM contacts WHERE journalist_id = ? AND type = 'email'", (journalist_id,))]
     article_ids = [r[0] for r in conn.execute(
@@ -138,6 +151,19 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
                      [(e,) for e in candidates])
     conn.execute("DELETE FROM contacts WHERE journalist_id = ?", (journalist_id,))
     conn.execute("DELETE FROM article_authors WHERE journalist_id = ?", (journalist_id,))
+    thread_ids = [r[0] for r in conn.execute("SELECT id FROM outreach_threads WHERE journalist_id = ?",
+                                             (journalist_id,))]
+    marks = ",".join("?" * len(thread_ids))
+    if thread_ids:
+        # Anonymous outreach rows: no person, address, task or Gmail id; kind, batch, outlet,
+        # dates and outcome stay for the tally. A send in doubt stays counted as uncertain.
+        conn.execute(f"UPDATE outreach_messages SET rfc_message_id = NULL, gmail_message_id = NULL, angle = NULL, "
+                     f"state = CASE state WHEN 'sending' THEN 'uncertain' ELSE state END "
+                     f"WHERE thread_id IN ({marks})", thread_ids)
+        conn.execute(f"UPDATE outreach_threads SET journalist_id = NULL, recipient_email = NULL, tb_task_key = NULL, "
+                     f"gmail_thread_id = NULL, close_reason = CASE WHEN closed_at IS NULL THEN 'deleted' "
+                     f"ELSE close_reason END, closed_at = COALESCE(closed_at, ?) WHERE id IN ({marks})",
+                     [now(), *thread_ids])
     conn.execute("DELETE FROM journalists WHERE id = ?", (journalist_id,))
     if suppress:
         for email in emails:
@@ -146,7 +172,44 @@ def delete(conn, journalist_id: int, reason: str, suppress: bool = True) -> dict
         conn.execute("INSERT OR IGNORE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
                      (name_hash(name), reason, now()))
     conn.execute("COMMIT")
-    return {"articles_anonymised": len(article_ids), "emails_suppressed": len(emails) if suppress else 0}
+    return {"articles_anonymised": len(article_ids), "emails_suppressed": len(emails) if suppress else 0,
+            "outreach_threads_anonymised": len(thread_ids), **external}
+
+
+def _outreach_external(conn, journalist_id: int, tb, gmail) -> dict:
+    """Cancel, delete and trash the person's outreach items in Task Buddy and Gmail (before the
+    database transaction). Raises with nothing changed in press.db when outreach is needed but not
+    configured, or when a service fails other than with "not found"."""
+    from .apis import NotFound
+
+    threads = conn.execute("SELECT tb_task_key, gmail_thread_id FROM outreach_threads WHERE journalist_id = ?",
+                           (journalist_id,)).fetchall()
+    tasks = list(dict.fromkeys(t["tb_task_key"] for t in threads if t["tb_task_key"]))
+    gmail_threads = list(dict.fromkeys(t["gmail_thread_id"] for t in threads if t["gmail_thread_id"]))
+    if (tasks and tb is None) or (gmail_threads and gmail is None):
+        raise RuntimeError(f"journalist {journalist_id} has outreach conversations in Task Buddy or Gmail, but "
+                           "outreach is not configured (OUTREACH_* and TASKBUDDY_* variables); nothing was changed. "
+                           "Run the delete where outreach is configured (the production worker).")
+    deleted = trashed = 0
+    # `approved` off first: a send that runs while this delete is half done finds nothing to send.
+    for key in tasks:
+        try:
+            tb.update_task(key, remove_labels=["approved"])
+        except NotFound:
+            pass
+    for key in tasks:
+        try:
+            tb.delete_task(key)
+            deleted += 1
+        except NotFound:
+            pass
+    for thread_id in gmail_threads:
+        try:
+            gmail.trash_thread(thread_id)
+            trashed += 1
+        except NotFound:
+            pass
+    return {"outreach_tasks_deleted": deleted, "gmail_threads_trashed": trashed}
 
 
 def _redact(byline: str | None, name: str) -> str | None:

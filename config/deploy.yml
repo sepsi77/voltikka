@@ -67,6 +67,15 @@ servers:
         - DATAFORSEO_PASSWORD
         - FIRECRAWL_API_KEY
         - BOUNCER_API_KEY
+        # Journalist outreach (VOL-58, press-db). Empty until the outreach setup: then every
+        # `outreach` command skips (.kamal/secrets, tolerant fetch). Never on the web role.
+        - OUTREACH_GMAIL_CLIENT_ID
+        - OUTREACH_GMAIL_CLIENT_SECRET
+        - OUTREACH_GMAIL_REFRESH_TOKEN
+        - OUTREACH_SENDER
+        - OUTREACH_OWNER
+        - TASKBUDDY_URL
+        - TASKBUDDY_TOKEN
 
 ssh:
   user: deploy

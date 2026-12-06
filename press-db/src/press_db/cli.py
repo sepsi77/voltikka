@@ -240,7 +240,12 @@ def main(argv=None) -> int:
                                    active_within_days=args.active_within_days, min_score=args.min_score)
         print(f"wrote {n} journalists to {args.out}")
     elif args.cmd == "delete-journalist":
-        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress)
+        # The outreach clients only when outreach is configured; people.delete refuses to drop a
+        # person whose conversations it then could not cancel and remove.
+        configured = not outreach.missing_config(settings)
+        result = people.delete(conn, args.journalist_id, args.reason, suppress=not args.no_suppress,
+                               tb=TaskBuddy(settings) if configured else None,
+                               gmail=Gmail(settings) if configured else None)
         print(f"deleted journalist {args.journalist_id}: {result}")
     elif args.cmd == "suppress":
         if not (args.email or args.name):

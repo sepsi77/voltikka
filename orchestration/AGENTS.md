@@ -55,8 +55,13 @@ scheduler would run its `contracts:complete-import`).
   `report_issue` sends exactly one event. Not covered: a nondeterminism error raised by the SDK
   outside workflow code (it fails the workflow, visible only in the Temporal UI).
 - Command kind `press-db` (`Step.kind`, `activities._argv`): `python -m press_db.cli <args>`, the
-  journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its only job is
-  `press-db-weekly` in group `press-db`, which has no `console.php` counterpart (never ran in the
+  journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its jobs, all in group
+  `press-db`: `press-db-weekly` (Monday 13:00; its last step `outreach plan --pitches`) and the
+  journalist outreach jobs of VOL-58: `outreach-mail` (09:00, 13:00, 17:00: `outreach sync`, then
+  `outreach send` without `always`, because a failed sync must stop the send; send is not
+  interruptible), `outreach-reviews` (08:30 on days 1–10; `at(day=[...])` takes a list of days)
+  and `outreach-tally` (08:00 on the 1st). The outreach commands exit 0 as a no-op until the
+  worker's outreach secrets are set. The group has no `console.php` counterpart (never ran in the
   web scheduler), so `test_console_groups.py` compares artisan steps only and the group is not in
   `TEMPORAL_SCHEDULE_GROUPS`. Apply it with `--apply --group press-db`.
 - `schedules.py`: creates or updates the Temporal Schedules; prints the plan without `--apply`.
