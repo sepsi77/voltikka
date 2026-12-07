@@ -14,19 +14,6 @@ class VarttiKerrallaanPageTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** First and last line of each approved stanza (videos/vartti-kerrallaan/lyrics.txt). */
-    private const APPROVED_STANZA_EDGES = [
-        ['Mä nään sun käyrässä piikin taas,', 'Olkiluoto kolme, älä laukea nyt.'],
-        ['Mä elän vartin kerrallaan,', '(paitsi siirto ja vero) – mä elän vartin kerrallaan.'],
-        ['Meil oli leuto syksy ja vettä tekoaltaissa,', 'Tuuli, puhalla mulle vielä.'],
-        ['Mä elän vartin kerrallaan,', 'mä elän vartin kerrallaan.'],
-        ['Joulupäivänä yks tankkeri hukkas ankkurin,', 'Fingrid, pidä valot päällä.'],
-        ['Mä elän vartin kerrallaan,', 'Mä elän vartin kerrallaan.'],
-        ['Mä annoin sulle mun yöt ja mun saunavuorot,', 'koska keskimäärin, kulta, sä oot halvempi.'],
-        ['Mä elän vartin kerrallaan,', '(paitsi siirto ja vero) – mä elän vartin kerrallaan.'],
-        ['Mitä tammikuu maksaa? Sitä ei kukaan tiedä.', 'Futuurit kuiskaa jotain… mä elän vartin kerrallaan.'],
-    ];
-
     public function test_the_page_has_the_song_heading_and_is_self_canonical(): void
     {
         $xpath = $this->page();
@@ -43,27 +30,22 @@ class VarttiKerrallaanPageTest extends TestCase
     {
         $xpath = $this->page();
 
-        $stanzas = $xpath->query('//*[@data-song-lyrics]//p[contains(@class,"vk-song-stanza-lines")]');
-        $this->assertSame(count(self::APPROVED_STANZA_EDGES), $stanzas->length);
-
-        $visibleLines = [];
-        foreach ($stanzas as $index => $stanza) {
-            $lines = array_values(array_filter(array_map(
-                fn (string $line) => trim(preg_replace('/\s+/u', ' ', $line)),
-                preg_split('/<br\s*\/?>/', $stanza->ownerDocument->saveHTML($stanza)),
-            ), fn (string $line) => $line !== ''));
-            $lines = array_map(fn (string $line) => trim(html_entity_decode(strip_tags($line), ENT_QUOTES | ENT_HTML5)), $lines);
-
-            [$first, $last] = self::APPROVED_STANZA_EDGES[$index];
-            $this->assertSame($first, $lines[0], "Stanza {$index} starts with the approved line");
-            $this->assertSame($last, end($lines), "Stanza {$index} ends with the approved line");
-            $visibleLines = [...$visibleLines, ...$lines];
+        $rendered = [];
+        foreach ($xpath->query('//*[@data-song-lyrics]//p[contains(@class,"vk-song-stanza-lines")]') as $stanza) {
+            $lines = preg_split('/<br\s*\/?>/', $stanza->ownerDocument->saveHTML($stanza));
+            $lines = array_map(fn (string $line) => trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($line), ENT_QUOTES | ENT_HTML5))), $lines);
+            $rendered[] = array_values(array_filter($lines, fn (string $line) => $line !== ''));
         }
 
-        // The visible lines are exactly the lines that the JSON-LD carries.
+        // Every line of the approved lyrics file, in order and with its stanza boundaries.
+        $approved = $this->approvedStanzas();
+        $this->assertCount(9, $approved);
+        $this->assertSame($approved, $rendered);
+
+        // The JSON-LD carries the same stanzas.
         $this->assertSame(
-            array_values(array_filter(explode("\n", VarttiKerrallaanPage::lyricsText()))),
-            $visibleLines,
+            implode("\n\n", array_map(fn (array $lines) => implode("\n", $lines), $approved)),
+            VarttiKerrallaanPage::lyricsText(),
         );
     }
 
@@ -118,11 +100,23 @@ class VarttiKerrallaanPageTest extends TestCase
         $xpath = $this->page();
         $article = '//article[contains(@class,"vk-lr-article")]';
 
-        $this->assertSame(12, $xpath->query('//*[@data-song-notes]/div[contains(@class,"vk-song-note")]/dt')->length);
+        $notes = $xpath->query('//*[@data-song-notes]/div[contains(@class,"vk-song-note")]');
+        $this->assertSame(12, $notes->length);
+        foreach ($notes as $note) {
+            // Each quoted line has exactly one nonempty explanation.
+            $this->assertSame(1, $xpath->query('./dt', $note)->length);
+            $explanations = $xpath->query('./dd', $note);
+            $this->assertSame(1, $explanations->length);
+            $this->assertNotSame('', trim($explanations->item(0)->textContent));
+        }
         $this->assertSame(['Sanat', 'Mistä laulu kertoo', 'Tekijät'], array_slice($this->texts($xpath, $article.'//h2'), 0, 3));
 
-        foreach (['/spot-price', '/sahkosopimus/porssisahko', '/sahkosopimus/kannattaako-porssisahko'] as $href) {
-            $this->assertGreaterThan(0, $xpath->query($article.'//a[@href="'.$href.'"]')->length, $href);
+        // The notes link to the spot price page and the spot-or-fixed article, not only "Lue lisää".
+        foreach (['/spot-price', '/sahkosopimus/kannattaako-porssisahko'] as $href) {
+            $this->assertSame(1, $xpath->query('//*[@data-song-notes]//dd//a[@href="'.$href.'"]')->length, $href);
+        }
+        foreach (['/spot-price', '/sahkosopimus/porssisahko', '/sahkosopimus/kannattaako-porssisahko', '/markkinakatsaus'] as $href) {
+            $this->assertSame(1, $xpath->query($article.'//section[contains(@class,"vk-lr-more")]//a[@href="'.$href.'"]')->length, $href);
         }
 
         $this->assertSame(1, $xpath->query($article.'//*[@data-page-feedback]')->length);
@@ -172,6 +166,28 @@ class VarttiKerrallaanPageTest extends TestCase
     private function meta(\DOMXPath $xpath, string $attribute, string $name): ?string
     {
         return $xpath->query('//meta[@'.$attribute.'="'.$name.'"]')->item(0)?->getAttribute('content');
+    }
+
+    /**
+     * Stanzas of the approved lyrics file (videos/vartti-kerrallaan/lyrics.txt), without the
+     * section headers and empty sections such as [Intro].
+     *
+     * @return list<list<string>>
+     */
+    private function approvedStanzas(): array
+    {
+        $text = file_get_contents(base_path('../videos/vartti-kerrallaan/lyrics.txt'));
+        $this->assertNotFalse($text);
+
+        $stanzas = [];
+        foreach (preg_split('/^\[[^\]]+\]\s*$/m', $text) as $section) {
+            $lines = array_values(array_filter(array_map('trim', explode("\n", $section)), fn (string $line) => $line !== ''));
+            if ($lines !== []) {
+                $stanzas[] = $lines;
+            }
+        }
+
+        return $stanzas;
     }
 
     /** @return array<string, array<string, mixed>> */
