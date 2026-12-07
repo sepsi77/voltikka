@@ -102,7 +102,7 @@ canvases (`wash`, or your own cache) may depend only on their key.
 Render stills into your own folder, then look at them:
 
 ```bash
-cd videos   # in the worktree /Users/seppo/code/voltikka-vartti-music-video
+cd videos
 node render.mjs vartti-kerrallaan/index.html --stills 17.0,18.2,19.6 --out vartti-kerrallaan/out/<section>/s.mp4
 ffmpeg -v error -y -pattern_type glob -i 'vartti-kerrallaan/out/<section>/s-*.png' -vf "scale=640:-1,tile=4x4" -frames:v 1 vartti-kerrallaan/out/<section>/sheet.png
 ```
