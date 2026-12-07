@@ -181,7 +181,7 @@ class MarketReviewPageTest extends TestCase
         $content = $this->get('/markkinakatsaus/2026-09')->assertOk()->getContent();
 
         $document = new \DOMDocument;
-        @$document->loadHTML($content);
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.$content);
         $xpath = new \DOMXPath($document);
 
         // Directly after the Preferred Sources strip, inside the page column.
@@ -191,6 +191,12 @@ class MarketReviewPageTest extends TestCase
         $this->assertSame(0, $xpath->query('//iframe[not(ancestor::template)]')->length, 'No YouTube request before a click.');
         $this->assertSame(1, $xpath->query('//template[@x-if="playing"]/iframe')->length);
         $this->assertStringContainsString('https://www.youtube-nocookie.com/embed/abcDEF12345?autoplay=1', $content);
+        // Without a player label the review keeps its own accessible names.
+        $this->assertStringStartsWith(
+            'Toista video: Sähkömarkkinakatsaus, ',
+            $xpath->query('//a[contains(@class,"mr-video-poster")]')->item(0)->getAttribute('aria-label'),
+        );
+        $this->assertSame('Sähkömarkkinakatsaus videona', $xpath->query('//template[@x-if="playing"]/iframe')->item(0)->getAttribute('title'));
 
         $this->assertStringContainsString('"@type":"VideoObject"', str_replace(' ', '', $content));
         $this->assertStringContainsString('"uploadDate":"2026-11-06"', str_replace(' ', '', $content));

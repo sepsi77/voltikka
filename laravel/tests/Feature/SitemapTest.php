@@ -144,6 +144,17 @@ class SitemapTest extends TestCase
         $this->assertStringContainsString("<loc>{$baseUrl}/vartti-kerrallaan</loc>", $content);
     }
 
+    public function test_a_sitemap_cached_under_the_previous_key_is_not_served(): void
+    {
+        // A sitemap cached before the song page deploy (VOL-61) must not hide the new page.
+        Cache::put('sitemap_xml_v3', '<urlset>old</urlset>', 604800);
+
+        $content = $this->get('/sitemap.xml')->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('<urlset>old</urlset>', $content);
+        $this->assertStringContainsString('<loc>'.config('app.url').'/vartti-kerrallaan</loc>', $content);
+    }
+
     public function test_sitemap_includes_housing_type_pages(): void
     {
         $response = $this->get('/sitemap.xml');

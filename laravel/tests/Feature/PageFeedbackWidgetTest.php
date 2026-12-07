@@ -96,6 +96,7 @@ class PageFeedbackWidgetTest extends TestCase
             'livewire/heat-pump-calculator' => 'heat_pump_calculator',
             'livewire/article-spot-electricity' => 'article',
             'livewire/article-fixed-term-contract' => 'article',
+            'livewire/vartti-kerrallaan-page' => 'article',
             'livewire/about-page' => 'about',
             'livewire/locations-list' => 'locations',
             'components/site/longread-404' => 'not_found',

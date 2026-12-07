@@ -21,7 +21,7 @@ class VarttiKerrallaanPage extends Component
         'short_id' => 'Sgte0-MDJAY',
         'uploaded_on' => '2026-12-07',
         'title' => 'Vartti kerrallaan – laulu pörssisähköstä (musiikkivideo)',
-        'player_label' => 'Vartti kerrallaan -musiikkivideo',
+        'player_label' => 'Vartti kerrallaan',
         'duration' => 'PT3M30S',
         'duration_label' => '3:30',
         'poster' => '/images/songs/vartti-kerrallaan/video.webp',
@@ -133,13 +133,13 @@ class VarttiKerrallaanPage extends Component
                 'duration' => self::SONG_DURATION,
                 'inLanguage' => 'fi',
                 'datePublished' => $video['uploaded_on'],
-                'byArtist' => $voltikka,
                 'recordingOf' => [
                     '@type' => 'MusicComposition',
                     'name' => 'Vartti kerrallaan',
                     'inLanguage' => 'fi',
-                    'lyricist' => $voltikka,
-                    'lyrics' => ['@type' => 'CreativeWork', 'inLanguage' => 'fi', 'text' => self::lyricsText()],
+                    // schema.org's lyricist takes only a Person; the lyrics' author takes an
+                    // Organization. No byArtist: the vocals are AI-generated (Suno).
+                    'lyrics' => ['@type' => 'CreativeWork', 'inLanguage' => 'fi', 'author' => $voltikka, 'text' => self::lyricsText()],
                 ],
                 'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $url],
             ],

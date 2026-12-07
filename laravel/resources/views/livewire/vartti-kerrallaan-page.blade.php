@@ -1,9 +1,5 @@
 <div>
-    @foreach ($jsonLdSchemas as $schema)
-        <script type="application/ld+json">
-            {!! json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
-        </script>
-    @endforeach
+    <x-schema-markup :schemas="$jsonLdSchemas" />
 
     {{-- Editorial header like the articles: no painted plate, so the page passes no heroTone. --}}
     <x-site.longread-hero variant="article" tone="light" figure="article-fox-fireside" figure-width="560" figure-height="420" :drift="false">
@@ -13,7 +9,7 @@
             <x-ink.wave width="460" stroke="5" class="vk-lr-title-wave" />
         </div>
         <p class="vk-lr-hero-lead">
-            Rakkauslaulu pörssisähkölle. Se herättää kolmelta pesemään pyykkiä, pimentää talon hintapiikin aikaan ja joskus jopa maksaa sinulle. Mutta keskimäärin, kulta, se on halvempi.
+            Rakkauslaulu pörssisähkölle, joka herättää kolmelta pesemään pyykkiä, pimentää talon hintapiikin aikaan ja joskus jopa maksaa sinulle. Mutta keskimäärin, kulta, se on halvempi.
         </p>
     </x-site.longread-hero>
 
@@ -46,7 +42,7 @@
             <article class="vk-lr-article">
                 <section class="vk-lr-section">
                     <x-site.section-heading id="sanat" wave="120">Sanat</x-site.section-heading>
-                    <div class="vk-song-lyrics">
+                    <div class="vk-song-lyrics" data-song-lyrics>
                         @foreach ($lyrics as $stanza)
                             <div class="vk-song-stanza">
                                 <p class="vk-song-stanza-label">{{ $stanza['label'] }}</p>
@@ -62,18 +58,18 @@
 
                 <section class="vk-lr-section">
                     <x-site.section-heading id="mista-laulu-kertoo" wave="280">Mistä laulu kertoo</x-site.section-heading>
-                    <dl class="vk-song-notes">
+                    <dl class="vk-song-notes" data-song-notes>
                         <div class="vk-song-note">
                             <dt>”Mä elän vartin kerrallaan”</dt>
                             <dd>Pörssisähkön hinta vaihtuu 15 minuutin välein. Vartin hinnat tulivat sähköpörssiin lokakuussa 2025, ja sitä ennen hinta vaihtui kerran tunnissa.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Huomisen hinnat tuli vähän ennen kahta”</dt>
-                            <dd>Seuraavan vuorokauden pörssihinnat julkaistaan iltapäivällä, tavallisesti vähän ennen kello kahta Suomen aikaa. <a href="/spot-price" class="vk-text-link vk-focus">Pörssisähkön hinta -sivulla</a> näet ne heti.</dd>
+                            <dd>Seuraavan vuorokauden pörssihinnat julkaistaan iltapäivällä vähän ennen kello kahta Suomen aikaa, ja <a href="/spot-price" class="vk-text-link vk-focus">pörssisähkön hinta -sivulla</a> ne näkyvät pian sen jälkeen.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Olkiluoto kolme, älä laukea nyt”</dt>
-                            <dd>Olkiluoto 3 on Suomen suurin voimala, noin 1&nbsp;600 megawattia. Kun se irtoaa verkosta yllättäen kesken pakkasjakson, pörssihinta voi nousta hetkessä.</dd>
+                            <dd>Olkiluoto 3 on Suomen suurin voimala, noin 1&nbsp;600 megawattia. Kun se irtoaa verkosta yllättäen kesken pakkasjakson, seuraavan päivän pörssihinnat nousevat jyrkästi. Kuluvan päivän hinnat on jo päätetty edellisenä päivänä.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Hydrologinen tase kääntyi”</dt>
@@ -81,7 +77,7 @@
                         </div>
                         <div class="vk-song-note">
                             <dt>”Forsmark on huollossa ja Fenno-Skan on poikki”</dt>
-                            <dd>Forsmark on Ruotsin ydinvoimala, ja Fenno-Skan on Suomen ja Ruotsin välinen merikaapeli. Kun naapurin tuotantoa tai siirtoyhteyksiä on poissa, Suomen hinta irtoaa Ruotsin halvemmasta hinnasta.</dd>
+                            <dd>Forsmark on Ruotsin ydinvoimala, ja Fenno-Skan on Suomen ja Ruotsin välinen merikaapeliyhteys. Kun Ruotsin ydinvoimaa tai siirtoyhteyksiä on poissa, Suomeen tulee vähemmän halpaa sähköä Ruotsista ja hinta nousee.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Viides tammikuuta, kello seitsemän illalla, kaks euroo kolkytviis”</dt>
@@ -97,7 +93,7 @@
                         </div>
                         <div class="vk-song-note">
                             <dt>”Kun hinta menee miinukselle, mulle maksetaan (paitsi siirto ja vero)”</dt>
-                            <dd>Pörssihinta voi olla negatiivinen, kun tuulivoimaa on tarjolla enemmän kuin kulutusta. Pörssisähkösopimuksessa se pienentää laskua, mutta siirtomaksu, sähkövero ja sopimuksen marginaali maksetaan silti. Matalin hinta Voltikan historiassa on −50 senttiä kilowattitunnilta: niin paljon se oli 24.11.2023 kymmenen tunnin ajan, kun yksi markkinaosapuoli teki virheellisen tarjouksen.</dd>
+                            <dd>Pörssihinta voi olla negatiivinen, kun tuulivoimaa on tarjolla enemmän kuin kulutusta. Pörssisähkösopimuksessa se pienentää laskua, mutta siirtomaksu, sähkövero ja sopimuksen marginaali maksetaan silti. Matalin hinta Voltikan historiassa on −50 senttiä kilowattitunnilta ilman arvonlisäveroa. Se oli voimassa kymmenen tuntia 24.11.2023 kello 15 alkaen, kun yksi markkinaosapuoli teki virheellisen tarjouksen.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Home Assistant valvoo, kun mä nukahdan”</dt>
