@@ -1666,3 +1666,52 @@
         line-height: 30px;
     }
 }
+
+/* Song page /vartti-kerrallaan (VOL-61): lyrics in stanzas, then one note per referenced line. */
+.vk-song-lyrics {
+    display: grid;
+    gap: 24px 40px;
+    max-width: 760px;
+}
+
+@media (min-width: 768px) {
+    .vk-song-lyrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.vk-song-stanza-label {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-fox-deep);
+}
+
+.vk-song-stanza-lines {
+    margin-top: 6px;
+    font-size: 17px;
+    line-height: 28px;
+    color: var(--color-ink);
+}
+
+.vk-song-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    max-width: 700px;
+}
+
+.vk-song-note dt {
+    font-family: var(--font-display);
+    font-size: var(--text-lead);
+    line-height: var(--leading-lead);
+    font-weight: 700;
+    color: var(--color-ink);
+}
+
+.vk-song-note dd {
+    margin-top: 4px;
+    font-size: 17px;
+    line-height: 28px;
+    color: var(--color-ink-body);
+}

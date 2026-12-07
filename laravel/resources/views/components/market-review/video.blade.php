@@ -9,6 +9,8 @@
 --}}
 @php
     $id = $video['youtube_id'] ?? null;
+    // The song page reuses this block with its own player label (VOL-61).
+    $playerLabel = $video['player_label'] ?? 'Sähkömarkkinakatsaus';
     $show = $video !== null && ($id !== null || $draft);
 @endphp
 @if ($show)
@@ -21,7 +23,7 @@
                     class="mr-video-poster vk-focus"
                     x-show="! playing"
                     x-on:click.prevent="playing = true"
-                    aria-label="Toista video: Sähkömarkkinakatsaus, {{ $video['duration_label'] }}"
+                    aria-label="Toista video: {{ $playerLabel }}, {{ $video['duration_label'] }}"
                 >
             @else
                 <div class="mr-video-poster">
@@ -48,7 +50,7 @@
                     <iframe
                         class="mr-video-player"
                         src="https://www.youtube-nocookie.com/embed/{{ $id }}?autoplay=1&rel=0"
-                        title="Sähkömarkkinakatsaus videona"
+                        title="{{ $playerLabel }} videona"
                         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                         allowfullscreen
                         referrerpolicy="strict-origin-when-cross-origin"

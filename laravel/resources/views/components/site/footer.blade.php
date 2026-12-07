@@ -30,6 +30,7 @@
             ['Kannattaako pörssisähkö?', '/sahkosopimus/kannattaako-porssisahko'],
             ['Kannattaako määräaikainen?', '/sahkosopimus/kannattaako-maaraaikainen'],
             ['Pörssisähkön hinta', '/spot-price'],
+            ['Vartti kerrallaan (laulu)', '/vartti-kerrallaan'],
         ],
         'Paikkakunnat' => [
             ['Helsinki', '/sahkosopimus/paikkakunnat/helsinki'],
