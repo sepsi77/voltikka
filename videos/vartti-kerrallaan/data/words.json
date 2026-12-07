@@ -1,0 +1,5529 @@
+{
+"audio_id": "188267a9-dcbf-4472-97d0-712e48c703fd",
+"status": "complete",
+"words": [
+{
+"word": "Mä",
+"start_s": 16.752,
+"end_s": 16.96,
+"success": true,
+"p_align": 1
+},
+{
+"word": " n",
+"start_s": 17.012,
+"end_s": 17.09,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ää",
+"start_s": 17.09,
+"end_s": 17.157,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n",
+"start_s": 17.157,
+"end_s": 17.249,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sun",
+"start_s": 17.249,
+"end_s": 17.489,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kä",
+"start_s": 17.524,
+"end_s": 17.684,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 17.713,
+"end_s": 17.84,
+"success": true,
+"p_align": 1
+},
+{
+"word": "r",
+"start_s": 17.879,
+"end_s": 17.922,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 17.922,
+"end_s": 18.002,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 18.02,
+"end_s": 18.1,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 18.117,
+"end_s": 18.173,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 18.173,
+"end_s": 18.32,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pi",
+"start_s": 18.382,
+"end_s": 18.461,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ik",
+"start_s": 18.461,
+"end_s": 18.674,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 18.674,
+"end_s": 18.96,
+"success": true,
+"p_align": 1
+},
+{
+"word": " taas",
+"start_s": 18.981,
+"end_s": 19.301,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\npak",
+"start_s": 19.469,
+"end_s": 19.693,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kas",
+"start_s": 19.693,
+"end_s": 19.874,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 19.874,
+"end_s": 20.08,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 20.1,
+"end_s": 20.346,
+"success": true,
+"p_align": 1
+},
+{
+"word": "me",
+"start_s": 20.346,
+"end_s": 20.56,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ky",
+"start_s": 20.567,
+"end_s": 20.727,
+"success": true,
+"p_align": 1
+},
+{
+"word": "m",
+"start_s": 20.739,
+"end_s": 20.756,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ment",
+"start_s": 20.756,
+"end_s": 21.076,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 21.086,
+"end_s": 21.28,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 21.299,
+"end_s": 21.459,
+"success": true,
+"p_align": 1
+},
+{
+"word": " t",
+"start_s": 21.48,
+"end_s": 21.539,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 21.539,
+"end_s": 21.619,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 21.63,
+"end_s": 21.706,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nt",
+"start_s": 21.706,
+"end_s": 21.77,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 21.77,
+"end_s": 21.92,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 21.925,
+"end_s": 22.138,
+"success": true,
+"p_align": 1
+},
+{
+"word": "oko",
+"start_s": 22.138,
+"end_s": 22.544,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ma",
+"start_s": 22.544,
+"end_s": 22.607,
+"success": true,
+"p_align": 1
+},
+{
+"word": "as",
+"start_s": 22.607,
+"end_s": 22.962,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nHu",
+"start_s": 23.42,
+"end_s": 23.533,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 23.533,
+"end_s": 23.619,
+"success": true,
+"p_align": 1
+},
+{
+"word": "m",
+"start_s": 23.619,
+"end_s": 24.039,
+"success": true,
+"p_align": 1
+},
+{
+"word": "isen",
+"start_s": 24.039,
+"end_s": 24.218,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hin",
+"start_s": 24.218,
+"end_s": 24.37,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nat",
+"start_s": 24.37,
+"end_s": 24.64,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tu",
+"start_s": 24.67,
+"end_s": 24.768,
+"success": true,
+"p_align": 1
+},
+{
+"word": "li",
+"start_s": 24.768,
+"end_s": 25.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vä",
+"start_s": 25.067,
+"end_s": 25.24,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 25.24,
+"end_s": 25.32,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 25.32,
+"end_s": 25.524,
+"success": true,
+"p_align": 1
+},
+{
+"word": " en",
+"start_s": 25.552,
+"end_s": 25.835,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nen",
+"start_s": 25.835,
+"end_s": 26.12,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ka",
+"start_s": 26.12,
+"end_s": 26.482,
+"success": true,
+"p_align": 1
+},
+{
+"word": "hta",
+"start_s": 26.482,
+"end_s": 26.722,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nmä",
+"start_s": 26.799,
+"end_s": 26.959,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pä",
+"start_s": 27.092,
+"end_s": 27.252,
+"success": true,
+"p_align": 1
+},
+{
+"word": "iv",
+"start_s": 27.252,
+"end_s": 27.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": "it",
+"start_s": 27.413,
+"end_s": 27.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 27.59,
+"end_s": 27.743,
+"success": true,
+"p_align": 1
+},
+{
+"word": " si",
+"start_s": 27.743,
+"end_s": 27.881,
+"success": true,
+"p_align": 1
+},
+{
+"word": "v",
+"start_s": 27.881,
+"end_s": 28.073,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ua",
+"start_s": 28.073,
+"end_s": 28.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", en",
+"start_s": 28.383,
+"end_s": 28.503,
+"success": true,
+"p_align": 1
+},
+{
+"word": " s",
+"start_s": 28.503,
+"end_s": 28.707,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ille",
+"start_s": 28.707,
+"end_s": 29.022,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mit",
+"start_s": 29.022,
+"end_s": 29.262,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ään",
+"start_s": 29.275,
+"end_s": 29.727,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mah",
+"start_s": 29.727,
+"end_s": 30.057,
+"success": true,
+"p_align": 1
+},
+{
+"word": "da",
+"start_s": 30.057,
+"end_s": 30.346,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nLat",
+"start_s": 30.8,
+"end_s": 31.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ti",
+"start_s": 31.013,
+"end_s": 31.174,
+"success": true,
+"p_align": 1
+},
+{
+"word": "al",
+"start_s": 31.206,
+"end_s": 31.248,
+"success": true,
+"p_align": 1
+},
+{
+"word": "äm",
+"start_s": 31.248,
+"end_s": 31.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mi",
+"start_s": 31.446,
+"end_s": 31.606,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ty",
+"start_s": 31.613,
+"end_s": 31.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 31.694,
+"end_s": 31.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": " po",
+"start_s": 31.817,
+"end_s": 31.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "is",
+"start_s": 31.974,
+"end_s": 32.232,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 32.374,
+"end_s": 32.534,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vill",
+"start_s": 32.597,
+"end_s": 32.721,
+"success": true,
+"p_align": 1
+},
+{
+"word": "as",
+"start_s": 32.721,
+"end_s": 32.978,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 32.978,
+"end_s": 33.122,
+"success": true,
+"p_align": 1
+},
+{
+"word": "at",
+"start_s": 33.122,
+"end_s": 33.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": " j",
+"start_s": 33.459,
+"end_s": 33.516,
+"success": true,
+"p_align": 1
+},
+{
+"word": "alk",
+"start_s": 33.516,
+"end_s": 33.669,
+"success": true,
+"p_align": 1
+},
+{
+"word": "aan",
+"start_s": 33.669,
+"end_s": 34.056,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nsä",
+"start_s": 34.109,
+"end_s": 34.312,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pää",
+"start_s": 34.448,
+"end_s": 34.564,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 34.564,
+"end_s": 34.643,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ät",
+"start_s": 34.643,
+"end_s": 34.821,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", mill",
+"start_s": 34.821,
+"end_s": 34.949,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 34.949,
+"end_s": 35.093,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 35.115,
+"end_s": 35.131,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mä",
+"start_s": 35.131,
+"end_s": 35.278,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sy",
+"start_s": 35.278,
+"end_s": 35.423,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ön",
+"start_s": 35.423,
+"end_s": 35.733,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 35.743,
+"end_s": 35.97,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mill",
+"start_s": 35.97,
+"end_s": 36.238,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 36.238,
+"end_s": 36.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 36.407,
+"end_s": 36.477,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n ",
+"start_s": 36.477,
+"end_s": 36.588,
+"success": true,
+"p_align": 1
+},
+{
+"word": "me",
+"start_s": 36.588,
+"end_s": 36.671,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 36.671,
+"end_s": 36.878,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sa",
+"start_s": 36.878,
+"end_s": 37.188,
+"success": true,
+"p_align": 1
+},
+{
+"word": "una",
+"start_s": 37.188,
+"end_s": 37.293,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 37.293,
+"end_s": 37.585,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nOl",
+"start_s": 37.759,
+"end_s": 38.119,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ki",
+"start_s": 38.119,
+"end_s": 38.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lu",
+"start_s": 38.334,
+"end_s": 38.41,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 38.41,
+"end_s": 38.598,
+"success": true,
+"p_align": 1
+},
+{
+"word": "to",
+"start_s": 38.598,
+"end_s": 38.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 38.853,
+"end_s": 39.027,
+"success": true,
+"p_align": 1
+},
+{
+"word": "me",
+"start_s": 39.027,
+"end_s": 39.315,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ä",
+"start_s": 40.225,
+"end_s": 40.305,
+"success": true,
+"p_align": 1
+},
+{
+"word": "l",
+"start_s": 40.334,
+"end_s": 40.368,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 40.368,
+"end_s": 40.581,
+"success": true,
+"p_align": 1
+},
+{
+"word": " lau",
+"start_s": 40.581,
+"end_s": 40.86,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ke",
+"start_s": 40.86,
+"end_s": 41.035,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a ",
+"start_s": 41.035,
+"end_s": 41.328,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nyt",
+"start_s": 41.328,
+"end_s": 41.703,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMä",
+"start_s": 43.498,
+"end_s": 43.733,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 43.749,
+"end_s": 43.925,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 43.925,
+"end_s": 44.133,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 44.181,
+"end_s": 44.282,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 44.282,
+"end_s": 44.433,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 44.433,
+"end_s": 44.522,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 44.522,
+"end_s": 44.693,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 44.71,
+"end_s": 44.805,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 44.805,
+"end_s": 45.044,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 45.044,
+"end_s": 45.16,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 45.16,
+"end_s": 45.475,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\npy",
+"start_s": 46.686,
+"end_s": 46.776,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 46.776,
+"end_s": 47.009,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kit",
+"start_s": 47.009,
+"end_s": 47.282,
+"success": true,
+"p_align": 1
+},
+{
+"word": " py",
+"start_s": 47.383,
+"end_s": 47.416,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ö",
+"start_s": 47.416,
+"end_s": 47.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ri",
+"start_s": 47.575,
+"end_s": 47.678,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 47.678,
+"end_s": 47.753,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 47.753,
+"end_s": 47.931,
+"success": true,
+"p_align": 1
+},
+{
+"word": "m",
+"start_s": 47.931,
+"end_s": 48.044,
+"success": true,
+"p_align": 1
+},
+{
+"word": "el",
+"start_s": 48.044,
+"end_s": 48.213,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 48.216,
+"end_s": 48.433,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kun",
+"start_s": 48.433,
+"end_s": 48.669,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mu",
+"start_s": 48.669,
+"end_s": 48.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 48.857,
+"end_s": 49.03,
+"success": true,
+"p_align": 1
+},
+{
+"word": " n",
+"start_s": 49.092,
+"end_s": 49.447,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 49.466,
+"end_s": 49.675,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 49.675,
+"end_s": 49.893,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 49.896,
+"end_s": 50.189,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vaan",
+"start_s": 50.189,
+"end_s": 50.509,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nVar",
+"start_s": 51.096,
+"end_s": 51.248,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 51.248,
+"end_s": 51.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 51.348,
+"end_s": 51.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ja",
+"start_s": 51.495,
+"end_s": 51.726,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ku",
+"start_s": 51.726,
+"end_s": 51.777,
+"success": true,
+"p_align": 1
+},
+{
+"word": "um",
+"start_s": 51.777,
+"end_s": 51.892,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ak",
+"start_s": 51.892,
+"end_s": 52.181,
+"success": true,
+"p_align": 1
+},
+{
+"word": "si",
+"start_s": 52.181,
+"end_s": 52.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kun",
+"start_s": 52.413,
+"end_s": 52.605,
+"success": true,
+"p_align": 1
+},
+{
+"word": " h",
+"start_s": 52.605,
+"end_s": 52.684,
+"success": true,
+"p_align": 1
+},
+{
+"word": "int",
+"start_s": 52.684,
+"end_s": 52.833,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a ",
+"start_s": 52.833,
+"end_s": 53.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "pain",
+"start_s": 53.036,
+"end_s": 53.311,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 53.311,
+"end_s": 53.387,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u ",
+"start_s": 53.387,
+"end_s": 53.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": "no",
+"start_s": 53.576,
+"end_s": 53.82,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 53.82,
+"end_s": 53.964,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 53.964,
+"end_s": 54.214,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nHome",
+"start_s": 54.616,
+"end_s": 54.983,
+"success": true,
+"p_align": 1
+},
+{
+"word": " As",
+"start_s": 54.983,
+"end_s": 55.173,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 55.217,
+"end_s": 55.271,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ist",
+"start_s": 55.271,
+"end_s": 55.466,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ant",
+"start_s": 55.466,
+"end_s": 55.733,
+"success": true,
+"p_align": 1
+},
+{
+"word": " val",
+"start_s": 55.748,
+"end_s": 55.895,
+"success": true,
+"p_align": 1
+},
+{
+"word": "vo",
+"start_s": 55.895,
+"end_s": 56.012,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o,",
+"start_s": 56.012,
+"end_s": 56.213,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kun",
+"start_s": 56.23,
+"end_s": 56.431,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mä",
+"start_s": 56.431,
+"end_s": 56.638,
+"success": true,
+"p_align": 1
+},
+{
+"word": " nu",
+"start_s": 56.638,
+"end_s": 56.791,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kah",
+"start_s": 56.791,
+"end_s": 57.258,
+"success": true,
+"p_align": 1
+},
+{
+"word": "dan",
+"start_s": 57.258,
+"end_s": 57.593,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nKun",
+"start_s": 58.163,
+"end_s": 58.367,
+"success": true,
+"p_align": 1
+},
+{
+"word": " h",
+"start_s": 58.367,
+"end_s": 58.589,
+"success": true,
+"p_align": 1
+},
+{
+"word": "inta",
+"start_s": 58.589,
+"end_s": 58.865,
+"success": true,
+"p_align": 1
+},
+{
+"word": " men",
+"start_s": 58.865,
+"end_s": 59.042,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ee",
+"start_s": 59.042,
+"end_s": 59.166,
+"success": true,
+"p_align": 1
+},
+{
+"word": " m",
+"start_s": 59.166,
+"end_s": 59.33,
+"success": true,
+"p_align": 1
+},
+{
+"word": "iin",
+"start_s": 59.33,
+"end_s": 59.479,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 59.479,
+"end_s": 59.725,
+"success": true,
+"p_align": 1
+},
+{
+"word": "se",
+"start_s": 59.725,
+"end_s": 59.929,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lle",
+"start_s": 59.929,
+"end_s": 60.157,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", mu",
+"start_s": 60.157,
+"end_s": 60.534,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ll",
+"start_s": 60.535,
+"end_s": 60.787,
+"success": true,
+"p_align": 1
+},
+{
+"word": "e ",
+"start_s": 60.787,
+"end_s": 61.044,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mak",
+"start_s": 61.044,
+"end_s": 61.185,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 61.185,
+"end_s": 61.709,
+"success": true,
+"p_align": 1
+},
+{
+"word": "eta",
+"start_s": 61.709,
+"end_s": 61.809,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 61.809,
+"end_s": 62.088,
+"success": true,
+"p_align": 1
+},
+{
+"word": "\n\n(pa",
+"start_s": 62.439,
+"end_s": 62.538,
+"success": true,
+"p_align": 1
+},
+{
+"word": "its",
+"start_s": 62.538,
+"end_s": 62.596,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 62.596,
+"end_s": 62.852,
+"success": true,
+"p_align": 1
+},
+{
+"word": " si",
+"start_s": 62.852,
+"end_s": 63.006,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ir",
+"start_s": 63.006,
+"end_s": 63.246,
+"success": true,
+"p_align": 1
+},
+{
+"word": "to",
+"start_s": 63.246,
+"end_s": 63.491,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 63.491,
+"end_s": 63.667,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vero",
+"start_s": 63.786,
+"end_s": 64.233,
+"success": true,
+"p_align": 1
+},
+{
+"word": ") – mä",
+"start_s": 64.801,
+"end_s": 65.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 65.04,
+"end_s": 65.205,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 65.205,
+"end_s": 65.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 65.503,
+"end_s": 65.572,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 65.572,
+"end_s": 65.717,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 65.717,
+"end_s": 65.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ker",
+"start_s": 65.988,
+"end_s": 66.095,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 66.095,
+"end_s": 66.322,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 66.322,
+"end_s": 66.444,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 66.444,
+"end_s": 66.722,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMe",
+"start_s": 69.696,
+"end_s": 69.754,
+"success": true,
+"p_align": 1
+},
+{
+"word": "il",
+"start_s": 69.754,
+"end_s": 69.914,
+"success": true,
+"p_align": 1
+},
+{
+"word": " oli",
+"start_s": 69.932,
+"end_s": 70.242,
+"success": true,
+"p_align": 1
+},
+{
+"word": " le",
+"start_s": 70.242,
+"end_s": 70.378,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 70.378,
+"end_s": 70.526,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o ",
+"start_s": 70.526,
+"end_s": 70.772,
+"success": true,
+"p_align": 1
+},
+{
+"word": "sy",
+"start_s": 70.772,
+"end_s": 70.826,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ks",
+"start_s": 70.826,
+"end_s": 71.007,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 71.007,
+"end_s": 71.247,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 71.432,
+"end_s": 71.592,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vet",
+"start_s": 71.641,
+"end_s": 71.718,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 71.718,
+"end_s": 71.894,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 71.896,
+"end_s": 72.133,
+"success": true,
+"p_align": 1
+},
+{
+"word": " te",
+"start_s": 72.184,
+"end_s": 72.304,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ko",
+"start_s": 72.304,
+"end_s": 72.534,
+"success": true,
+"p_align": 1
+},
+{
+"word": "al",
+"start_s": 72.55,
+"end_s": 72.724,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 72.724,
+"end_s": 72.96,
+"success": true,
+"p_align": 1
+},
+{
+"word": "issa",
+"start_s": 72.96,
+"end_s": 73.177,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nmut",
+"start_s": 73.177,
+"end_s": 73.417,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hy",
+"start_s": 73.432,
+"end_s": 73.5,
+"success": true,
+"p_align": 1
+},
+{
+"word": "d",
+"start_s": 73.5,
+"end_s": 73.617,
+"success": true,
+"p_align": 1
+},
+{
+"word": "r",
+"start_s": 73.617,
+"end_s": 73.762,
+"success": true,
+"p_align": 1
+},
+{
+"word": "olog",
+"start_s": 73.762,
+"end_s": 73.959,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 73.959,
+"end_s": 74.133,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 74.166,
+"end_s": 74.326,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tas",
+"start_s": 74.346,
+"end_s": 74.41,
+"success": true,
+"p_align": 1
+},
+{
+"word": "e ",
+"start_s": 74.41,
+"end_s": 74.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 74.7,
+"end_s": 74.78,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ää",
+"start_s": 74.805,
+"end_s": 74.875,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nt",
+"start_s": 74.875,
+"end_s": 74.971,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 74.971,
+"end_s": 75.173,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 75.214,
+"end_s": 75.261,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ja",
+"start_s": 75.261,
+"end_s": 75.421,
+"success": true,
+"p_align": 1
+},
+{
+"word": " nyt",
+"start_s": 75.424,
+"end_s": 75.616,
+"success": true,
+"p_align": 1
+},
+{
+"word": " o",
+"start_s": 75.616,
+"end_s": 75.741,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 75.741,
+"end_s": 75.882,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 75.882,
+"end_s": 76.053,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pul",
+"start_s": 76.117,
+"end_s": 76.357,
+"success": true,
+"p_align": 1
+},
+{
+"word": "assa",
+"start_s": 76.413,
+"end_s": 76.733,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nFor",
+"start_s": 77.045,
+"end_s": 77.262,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 77.262,
+"end_s": 77.375,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mark",
+"start_s": 77.375,
+"end_s": 77.619,
+"success": true,
+"p_align": 1
+},
+{
+"word": " on",
+"start_s": 77.619,
+"end_s": 77.793,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hu",
+"start_s": 77.793,
+"end_s": 77.92,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ol",
+"start_s": 77.92,
+"end_s": 78.029,
+"success": true,
+"p_align": 1
+},
+{
+"word": "l",
+"start_s": 78.029,
+"end_s": 78.252,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ossa",
+"start_s": 78.252,
+"end_s": 78.486,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 78.486,
+"end_s": 78.663,
+"success": true,
+"p_align": 1
+},
+{
+"word": " F",
+"start_s": 78.663,
+"end_s": 78.734,
+"success": true,
+"p_align": 1
+},
+{
+"word": "enn",
+"start_s": 78.734,
+"end_s": 78.925,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o-",
+"start_s": 78.925,
+"end_s": 79.117,
+"success": true,
+"p_align": 1
+},
+{
+"word": "Skan",
+"start_s": 79.117,
+"end_s": 79.359,
+"success": true,
+"p_align": 1
+},
+{
+"word": " on",
+"start_s": 79.359,
+"end_s": 79.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": " po",
+"start_s": 79.594,
+"end_s": 79.653,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ik",
+"start_s": 79.653,
+"end_s": 79.784,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ki",
+"start_s": 79.784,
+"end_s": 80.035,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nmä",
+"start_s": 80.258,
+"end_s": 80.418,
+"success": true,
+"p_align": 1
+},
+{
+"word": " lu",
+"start_s": 80.439,
+"end_s": 80.659,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 80.659,
+"end_s": 80.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tu",
+"start_s": 80.87,
+"end_s": 81.156,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uli",
+"start_s": 81.156,
+"end_s": 81.311,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 81.311,
+"end_s": 81.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n",
+"start_s": 81.501,
+"end_s": 81.562,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ust",
+"start_s": 81.562,
+"end_s": 82.026,
+"success": true,
+"p_align": 1
+},
+{
+"word": "etta",
+"start_s": 82.026,
+"end_s": 82.346,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ku",
+"start_s": 82.413,
+"end_s": 82.547,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 82.547,
+"end_s": 82.707,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hor",
+"start_s": 82.743,
+"end_s": 82.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": "os",
+"start_s": 82.814,
+"end_s": 83.021,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ko",
+"start_s": 83.021,
+"end_s": 83.143,
+"success": true,
+"p_align": 1
+},
+{
+"word": "op",
+"start_s": 83.143,
+"end_s": 83.251,
+"success": true,
+"p_align": 1
+},
+{
+"word": "p",
+"start_s": 83.251,
+"end_s": 83.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ii",
+"start_s": 83.354,
+"end_s": 83.572,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nMä",
+"start_s": 83.817,
+"end_s": 83.977,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 84.04,
+"end_s": 84.055,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ats",
+"start_s": 84.055,
+"end_s": 84.154,
+"success": true,
+"p_align": 1
+},
+{
+"word": "on",
+"start_s": 84.154,
+"end_s": 84.453,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tu",
+"start_s": 84.48,
+"end_s": 84.689,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uli",
+"start_s": 84.689,
+"end_s": 84.912,
+"success": true,
+"p_align": 1
+},
+{
+"word": "vo",
+"start_s": 84.912,
+"end_s": 85.028,
+"success": true,
+"p_align": 1
+},
+{
+"word": "im",
+"start_s": 85.028,
+"end_s": 85.107,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 85.107,
+"end_s": 85.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tu",
+"start_s": 85.36,
+"end_s": 85.408,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ot",
+"start_s": 85.408,
+"end_s": 85.546,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ant",
+"start_s": 85.546,
+"end_s": 86.233,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 86.285,
+"end_s": 86.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 86.388,
+"end_s": 86.502,
+"success": true,
+"p_align": 1
+},
+{
+"word": " Fing",
+"start_s": 86.671,
+"end_s": 86.881,
+"success": true,
+"p_align": 1
+},
+{
+"word": "r",
+"start_s": 86.881,
+"end_s": 87.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "id",
+"start_s": 87.042,
+"end_s": 87.113,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 87.113,
+"end_s": 87.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": " si",
+"start_s": 87.339,
+"end_s": 87.447,
+"success": true,
+"p_align": 1
+},
+{
+"word": "v",
+"start_s": 87.447,
+"end_s": 87.496,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ul",
+"start_s": 87.496,
+"end_s": 87.801,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 87.801,
+"end_s": 87.983,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nTu",
+"start_s": 88.256,
+"end_s": 88.61,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uli",
+"start_s": 88.61,
+"end_s": 88.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", pu",
+"start_s": 88.922,
+"end_s": 89.036,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 89.036,
+"end_s": 89.313,
+"success": true,
+"p_align": 1
+},
+{
+"word": "alla",
+"start_s": 89.313,
+"end_s": 89.701,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mu",
+"start_s": 89.701,
+"end_s": 89.92,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lle",
+"start_s": 89.92,
+"end_s": 90.161,
+"success": true,
+"p_align": 1
+},
+{
+"word": " viel",
+"start_s": 90.207,
+"end_s": 90.609,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 90.609,
+"end_s": 90.871,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMä",
+"start_s": 91.276,
+"end_s": 91.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 91.523,
+"end_s": 91.686,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 91.686,
+"end_s": 91.971,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 91.971,
+"end_s": 92.043,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ar",
+"start_s": 92.043,
+"end_s": 92.203,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 92.203,
+"end_s": 92.292,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 92.292,
+"end_s": 92.453,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ker",
+"start_s": 92.471,
+"end_s": 92.574,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 92.574,
+"end_s": 92.798,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 92.798,
+"end_s": 92.908,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 92.908,
+"end_s": 93.323,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nsä",
+"start_s": 94.364,
+"end_s": 94.674,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 94.674,
+"end_s": 94.727,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 94.727,
+"end_s": 94.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ö",
+"start_s": 94.86,
+"end_s": 95.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "aut",
+"start_s": 95.038,
+"end_s": 95.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o l",
+"start_s": 95.523,
+"end_s": 95.646,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ata",
+"start_s": 95.646,
+"end_s": 95.765,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 95.765,
+"end_s": 95.808,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uu",
+"start_s": 95.808,
+"end_s": 96.123,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ku",
+"start_s": 96.123,
+"end_s": 96.228,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n",
+"start_s": 96.228,
+"end_s": 96.307,
+"success": true,
+"p_align": 1
+},
+{
+"word": " Su",
+"start_s": 96.307,
+"end_s": 96.455,
+"success": true,
+"p_align": 1
+},
+{
+"word": "om",
+"start_s": 96.455,
+"end_s": 96.773,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i ",
+"start_s": 96.795,
+"end_s": 97.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nuk",
+"start_s": 97.013,
+"end_s": 97.354,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 97.354,
+"end_s": 97.464,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 97.464,
+"end_s": 97.864,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vaan",
+"start_s": 97.864,
+"end_s": 98.257,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nVi",
+"start_s": 98.818,
+"end_s": 98.945,
+"success": true,
+"p_align": 1
+},
+{
+"word": "id",
+"start_s": 98.945,
+"end_s": 99.38,
+"success": true,
+"p_align": 1
+},
+{
+"word": "es t",
+"start_s": 99.38,
+"end_s": 99.499,
+"success": true,
+"p_align": 1
+},
+{
+"word": "am",
+"start_s": 99.499,
+"end_s": 99.645,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mi",
+"start_s": 99.645,
+"end_s": 99.869,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 99.869,
+"end_s": 100.114,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uta",
+"start_s": 100.114,
+"end_s": 100.321,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kell",
+"start_s": 100.321,
+"end_s": 100.42,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o ",
+"start_s": 100.42,
+"end_s": 100.614,
+"success": true,
+"p_align": 1
+},
+{
+"word": "seit",
+"start_s": 100.647,
+"end_s": 100.799,
+"success": true,
+"p_align": 1
+},
+{
+"word": "sem",
+"start_s": 100.799,
+"end_s": 101,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 101,
+"end_s": 101.251,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ill",
+"start_s": 101.251,
+"end_s": 101.491,
+"success": true,
+"p_align": 1
+},
+{
+"word": "alla",
+"start_s": 101.554,
+"end_s": 101.83,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nkak",
+"start_s": 101.83,
+"end_s": 102.07,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s e",
+"start_s": 102.081,
+"end_s": 102.207,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uro",
+"start_s": 102.207,
+"end_s": 102.313,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 102.313,
+"end_s": 102.514,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 102.514,
+"end_s": 102.755,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ky",
+"start_s": 102.755,
+"end_s": 102.867,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 102.867,
+"end_s": 103.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": "vi",
+"start_s": 103.058,
+"end_s": 103.19,
+"success": true,
+"p_align": 1
+},
+{
+"word": "is",
+"start_s": 103.19,
+"end_s": 103.395,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ja",
+"start_s": 103.395,
+"end_s": 103.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mä",
+"start_s": 103.611,
+"end_s": 103.813,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ist",
+"start_s": 103.85,
+"end_s": 103.917,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 103.917,
+"end_s": 104.053,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 104.055,
+"end_s": 104.293,
+"success": true,
+"p_align": 1
+},
+{
+"word": " p",
+"start_s": 104.351,
+"end_s": 104.431,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ime",
+"start_s": 104.478,
+"end_s": 104.686,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 104.686,
+"end_s": 104.929,
+"success": true,
+"p_align": 1
+},
+{
+"word": "llä",
+"start_s": 104.929,
+"end_s": 105.215,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nSe",
+"start_s": 105.552,
+"end_s": 105.813,
+"success": true,
+"p_align": 1
+},
+{
+"word": " on",
+"start_s": 105.822,
+"end_s": 106.053,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 106.062,
+"end_s": 106.11,
+"success": true,
+"p_align": 1
+},
+{
+"word": "il",
+"start_s": 106.11,
+"end_s": 106.156,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ow",
+"start_s": 106.156,
+"end_s": 106.447,
+"success": true,
+"p_align": 1
+},
+{
+"word": "at",
+"start_s": 106.447,
+"end_s": 106.69,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ti",
+"start_s": 106.69,
+"end_s": 106.933,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 106.963,
+"end_s": 107.043,
+"success": true,
+"p_align": 1
+},
+{
+"word": "un",
+"start_s": 107.067,
+"end_s": 107.316,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ti",
+"start_s": 107.316,
+"end_s": 107.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ei",
+"start_s": 107.598,
+"end_s": 107.813,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 107.826,
+"end_s": 107.871,
+"success": true,
+"p_align": 1
+},
+{
+"word": "il",
+"start_s": 107.871,
+"end_s": 107.912,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ow",
+"start_s": 107.912,
+"end_s": 108.203,
+"success": true,
+"p_align": 1
+},
+{
+"word": "at",
+"start_s": 108.203,
+"end_s": 108.446,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ti",
+"start_s": 108.446,
+"end_s": 108.682,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", mu",
+"start_s": 108.682,
+"end_s": 108.831,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ist",
+"start_s": 108.831,
+"end_s": 109.295,
+"success": true,
+"p_align": 1
+},
+{
+"word": "aka",
+"start_s": 109.295,
+"end_s": 109.395,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 109.395,
+"end_s": 109.735,
+"success": true,
+"p_align": 1
+},
+{
+"word": " –\nmä",
+"start_s": 112.416,
+"end_s": 112.614,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 112.653,
+"end_s": 112.714,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 112.714,
+"end_s": 113.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 113.019,
+"end_s": 113.075,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 113.075,
+"end_s": 113.244,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 113.244,
+"end_s": 113.326,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 113.326,
+"end_s": 113.493,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 113.523,
+"end_s": 113.677,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 113.677,
+"end_s": 113.915,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 113.915,
+"end_s": 114.043,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 114.043,
+"end_s": 114.354,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nJou",
+"start_s": 117.005,
+"end_s": 117.206,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lu",
+"start_s": 117.206,
+"end_s": 117.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": "pä",
+"start_s": 117.482,
+"end_s": 117.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": "iv",
+"start_s": 117.573,
+"end_s": 117.729,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 117.729,
+"end_s": 117.894,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 117.942,
+"end_s": 118.053,
+"success": true,
+"p_align": 1
+},
+{
+"word": " y",
+"start_s": 118.103,
+"end_s": 118.164,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ks",
+"start_s": 118.164,
+"end_s": 118.328,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tank",
+"start_s": 118.328,
+"end_s": 118.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ker",
+"start_s": 118.707,
+"end_s": 118.925,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 118.925,
+"end_s": 119.154,
+"success": true,
+"p_align": 1
+},
+{
+"word": " h",
+"start_s": 119.154,
+"end_s": 119.192,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 119.192,
+"end_s": 119.366,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kas",
+"start_s": 119.366,
+"end_s": 119.617,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ank",
+"start_s": 119.617,
+"end_s": 119.763,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 119.763,
+"end_s": 119.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "r",
+"start_s": 119.998,
+"end_s": 120.073,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 120.073,
+"end_s": 120.262,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nse",
+"start_s": 120.262,
+"end_s": 120.488,
+"success": true,
+"p_align": 1
+},
+{
+"word": " raah",
+"start_s": 120.488,
+"end_s": 120.637,
+"success": true,
+"p_align": 1
+},
+{
+"word": "as",
+"start_s": 120.637,
+"end_s": 120.875,
+"success": true,
+"p_align": 1
+},
+{
+"word": " Su",
+"start_s": 120.875,
+"end_s": 121.165,
+"success": true,
+"p_align": 1
+},
+{
+"word": "omen",
+"start_s": 121.165,
+"end_s": 121.305,
+"success": true,
+"p_align": 1
+},
+{
+"word": "la",
+"start_s": 121.305,
+"end_s": 121.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": "hden",
+"start_s": 121.58,
+"end_s": 121.849,
+"success": true,
+"p_align": 1
+},
+{
+"word": " po",
+"start_s": 121.849,
+"end_s": 121.954,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 121.954,
+"end_s": 122.016,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ja",
+"start_s": 122.016,
+"end_s": 122.176,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 122.177,
+"end_s": 122.226,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ja",
+"start_s": 122.226,
+"end_s": 122.326,
+"success": true,
+"p_align": 1
+},
+{
+"word": " Est",
+"start_s": 122.326,
+"end_s": 122.479,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lin",
+"start_s": 122.479,
+"end_s": 122.586,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 122.586,
+"end_s": 122.773,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kak",
+"start_s": 122.776,
+"end_s": 123.021,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 123.021,
+"end_s": 123.164,
+"success": true,
+"p_align": 1
+},
+{
+"word": "on",
+"start_s": 123.164,
+"end_s": 123.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 123.336,
+"end_s": 123.653,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kat",
+"start_s": 123.663,
+"end_s": 123.977,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kes",
+"start_s": 123.977,
+"end_s": 124.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nTall",
+"start_s": 124.417,
+"end_s": 124.655,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 124.655,
+"end_s": 124.796,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n",
+"start_s": 124.796,
+"end_s": 124.978,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ass",
+"start_s": 124.978,
+"end_s": 125.027,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a ",
+"start_s": 125.027,
+"end_s": 125.254,
+"success": true,
+"p_align": 1
+},
+{
+"word": "nel",
+"start_s": 125.298,
+"end_s": 125.473,
+"success": true,
+"p_align": 1
+},
+{
+"word": "j",
+"start_s": 125.473,
+"end_s": 125.528,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 125.528,
+"end_s": 125.733,
+"success": true,
+"p_align": 1
+},
+{
+"word": "to",
+"start_s": 125.785,
+"end_s": 126.026,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ista",
+"start_s": 126.026,
+"end_s": 126.19,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sent",
+"start_s": 126.19,
+"end_s": 126.533,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ti",
+"start_s": 126.54,
+"end_s": 126.698,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 126.698,
+"end_s": 126.868,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", Hel",
+"start_s": 126.965,
+"end_s": 127.06,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 127.06,
+"end_s": 127.231,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ing",
+"start_s": 127.231,
+"end_s": 127.571,
+"success": true,
+"p_align": 1
+},
+{
+"word": "iss",
+"start_s": 127.571,
+"end_s": 127.701,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 127.701,
+"end_s": 127.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": " no",
+"start_s": 127.978,
+"end_s": 128.144,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 128.144,
+"end_s": 128.412,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nmä",
+"start_s": 128.614,
+"end_s": 128.774,
+"success": true,
+"p_align": 1
+},
+{
+"word": " lä",
+"start_s": 128.782,
+"end_s": 128.942,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mm",
+"start_s": 128.953,
+"end_s": 128.986,
+"success": true,
+"p_align": 1
+},
+{
+"word": "it",
+"start_s": 128.986,
+"end_s": 129.173,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 129.173,
+"end_s": 129.3,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sa",
+"start_s": 129.3,
+"end_s": 129.509,
+"success": true,
+"p_align": 1
+},
+{
+"word": "unan",
+"start_s": 129.509,
+"end_s": 129.752,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 129.752,
+"end_s": 129.9,
+"success": true,
+"p_align": 1
+},
+{
+"word": "me",
+"start_s": 129.9,
+"end_s": 130.133,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ker",
+"start_s": 130.14,
+"end_s": 130.325,
+"success": true,
+"p_align": 1
+},
+{
+"word": "taa",
+"start_s": 130.325,
+"end_s": 130.614,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pä",
+"start_s": 130.704,
+"end_s": 130.784,
+"success": true,
+"p_align": 1
+},
+{
+"word": "iv",
+"start_s": 130.784,
+"end_s": 130.931,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 130.931,
+"end_s": 131.094,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ss",
+"start_s": 131.128,
+"end_s": 131.264,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 131.264,
+"end_s": 131.478,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nI",
+"start_s": 131.974,
+"end_s": 132.039,
+"success": true,
+"p_align": 1
+},
+{
+"word": "han",
+"start_s": 132.039,
+"end_s": 132.374,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 132.378,
+"end_s": 132.453,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ah",
+"start_s": 132.453,
+"end_s": 132.497,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ing",
+"start_s": 132.497,
+"end_s": 132.962,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ossa",
+"start_s": 132.962,
+"end_s": 133.282,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ti",
+"start_s": 133.293,
+"end_s": 133.374,
+"success": true,
+"p_align": 1
+},
+{
+"word": "et",
+"start_s": 133.374,
+"end_s": 133.647,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ty",
+"start_s": 133.647,
+"end_s": 133.884,
+"success": true,
+"p_align": 1
+},
+{
+"word": " – niin",
+"start_s": 134.296,
+"end_s": 134.511,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 134.511,
+"end_s": 134.58,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 134.58,
+"end_s": 134.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n",
+"start_s": 134.714,
+"end_s": 134.762,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ne",
+"start_s": 134.762,
+"end_s": 134.972,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ain",
+"start_s": 135.039,
+"end_s": 135.279,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 135.559,
+"end_s": 135.781,
+"success": true,
+"p_align": 1
+},
+{
+"word": " san",
+"start_s": 135.781,
+"end_s": 136.003,
+"success": true,
+"p_align": 1
+},
+{
+"word": "oo",
+"start_s": 136.003,
+"end_s": 136.373,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nFing",
+"start_s": 136.507,
+"end_s": 136.831,
+"success": true,
+"p_align": 1
+},
+{
+"word": "rid",
+"start_s": 136.831,
+"end_s": 137.173,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", pid",
+"start_s": 137.217,
+"end_s": 137.327,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 137.327,
+"end_s": 137.509,
+"success": true,
+"p_align": 1
+},
+{
+"word": " val",
+"start_s": 137.589,
+"end_s": 137.689,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ot",
+"start_s": 137.689,
+"end_s": 137.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pää",
+"start_s": 138.042,
+"end_s": 138.269,
+"success": true,
+"p_align": 1
+},
+{
+"word": "llä",
+"start_s": 138.269,
+"end_s": 138.509,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMä",
+"start_s": 138.685,
+"end_s": 138.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 138.892,
+"end_s": 139.056,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 139.056,
+"end_s": 139.334,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 139.344,
+"end_s": 139.394,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 139.394,
+"end_s": 139.555,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 139.555,
+"end_s": 139.641,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 139.641,
+"end_s": 139.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 139.819,
+"end_s": 139.991,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 139.991,
+"end_s": 140.163,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 140.163,
+"end_s": 140.284,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 140.284,
+"end_s": 140.57,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nna",
+"start_s": 141.272,
+"end_s": 141.384,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ap",
+"start_s": 141.384,
+"end_s": 141.488,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ur",
+"start_s": 141.488,
+"end_s": 141.717,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 141.717,
+"end_s": 141.879,
+"success": true,
+"p_align": 1
+},
+{
+"word": " lu",
+"start_s": 141.879,
+"end_s": 142.024,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 142.024,
+"end_s": 142.107,
+"success": true,
+"p_align": 1
+},
+{
+"word": "its",
+"start_s": 142.107,
+"end_s": 142.374,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 142.378,
+"end_s": 142.614,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ki",
+"start_s": 142.626,
+"end_s": 142.786,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 142.786,
+"end_s": 142.996,
+"success": true,
+"p_align": 1
+},
+{
+"word": "te",
+"start_s": 142.996,
+"end_s": 143.249,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 143.249,
+"end_s": 143.494,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 143.507,
+"end_s": 143.725,
+"success": true,
+"p_align": 1
+},
+{
+"word": " nuk",
+"start_s": 143.725,
+"end_s": 144.058,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 144.058,
+"end_s": 144.201,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 144.201,
+"end_s": 144.483,
+"success": true,
+"p_align": 1
+},
+{
+"word": " rau",
+"start_s": 144.483,
+"end_s": 144.78,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 144.78,
+"end_s": 145.114,
+"success": true,
+"p_align": 1
+},
+{
+"word": "assa",
+"start_s": 145.114,
+"end_s": 145.208,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 145.208,
+"end_s": 145.514,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nVu",
+"start_s": 146.069,
+"end_s": 146.273,
+"success": true,
+"p_align": 1
+},
+{
+"word": "od",
+"start_s": 146.273,
+"end_s": 146.446,
+"success": true,
+"p_align": 1
+},
+{
+"word": "en",
+"start_s": 146.446,
+"end_s": 146.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": " y",
+"start_s": 146.76,
+"end_s": 146.837,
+"success": true,
+"p_align": 1
+},
+{
+"word": "li ",
+"start_s": 146.837,
+"end_s": 146.963,
+"success": true,
+"p_align": 1
+},
+{
+"word": "m",
+"start_s": 146.963,
+"end_s": 147.01,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 147.01,
+"end_s": 147.206,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mak",
+"start_s": 147.206,
+"end_s": 147.483,
+"success": true,
+"p_align": 1
+},
+{
+"word": "san",
+"start_s": 147.483,
+"end_s": 147.861,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vä",
+"start_s": 148.066,
+"end_s": 148.156,
+"success": true,
+"p_align": 1
+},
+{
+"word": "he",
+"start_s": 148.156,
+"end_s": 148.309,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mm",
+"start_s": 148.309,
+"end_s": 148.374,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 148.374,
+"end_s": 148.614,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ku",
+"start_s": 148.63,
+"end_s": 148.77,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 148.77,
+"end_s": 148.887,
+"success": true,
+"p_align": 1
+},
+{
+"word": " se",
+"start_s": 148.887,
+"end_s": 149.13,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nmut",
+"start_s": 149.13,
+"end_s": 149.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pak",
+"start_s": 149.423,
+"end_s": 149.543,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ka",
+"start_s": 149.543,
+"end_s": 149.731,
+"success": true,
+"p_align": 1
+},
+{
+"word": "sy",
+"start_s": 149.731,
+"end_s": 149.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ön",
+"start_s": 150.009,
+"end_s": 150.067,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä ",
+"start_s": 150.067,
+"end_s": 150.214,
+"success": true,
+"p_align": 1
+},
+{
+"word": "na",
+"start_s": 150.241,
+"end_s": 150.26,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ap",
+"start_s": 150.26,
+"end_s": 150.363,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ur",
+"start_s": 150.363,
+"end_s": 150.612,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i ",
+"start_s": 150.612,
+"end_s": 150.773,
+"success": true,
+"p_align": 1
+},
+{
+"word": "na",
+"start_s": 150.8,
+"end_s": 150.875,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ur",
+"start_s": 150.875,
+"end_s": 150.969,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 150.969,
+"end_s": 151.094,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 151.125,
+"end_s": 151.169,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", ja",
+"start_s": 151.169,
+"end_s": 151.327,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mä",
+"start_s": 151.327,
+"end_s": 151.514,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pal",
+"start_s": 151.617,
+"end_s": 151.857,
+"success": true,
+"p_align": 1
+},
+{
+"word": "e",
+"start_s": 151.89,
+"end_s": 152.077,
+"success": true,
+"p_align": 1
+},
+{
+"word": "len",
+"start_s": 152.077,
+"end_s": 152.395,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nMä",
+"start_s": 152.684,
+"end_s": 152.853,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 152.872,
+"end_s": 153.044,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 153.044,
+"end_s": 153.254,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 153.261,
+"end_s": 153.323,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 153.323,
+"end_s": 153.48,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 153.48,
+"end_s": 153.556,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 153.556,
+"end_s": 153.728,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 153.728,
+"end_s": 153.91,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 153.91,
+"end_s": 154.074,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 154.074,
+"end_s": 154.2,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 154.2,
+"end_s": 154.36,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMä",
+"start_s": 154.451,
+"end_s": 154.613,
+"success": true,
+"p_align": 1
+},
+{
+"word": " an",
+"start_s": 154.65,
+"end_s": 154.739,
+"success": true,
+"p_align": 1
+},
+{
+"word": "no",
+"start_s": 154.739,
+"end_s": 154.914,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 154.914,
+"end_s": 155.064,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sulle",
+"start_s": 155.064,
+"end_s": 155.448,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mu",
+"start_s": 155.448,
+"end_s": 155.734,
+"success": true,
+"p_align": 1
+},
+{
+"word": "n ",
+"start_s": 155.739,
+"end_s": 155.861,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 155.861,
+"end_s": 155.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ö",
+"start_s": 155.981,
+"end_s": 156.059,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 156.059,
+"end_s": 156.346,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 156.346,
+"end_s": 156.534,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mun",
+"start_s": 156.537,
+"end_s": 156.736,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sa",
+"start_s": 156.736,
+"end_s": 156.976,
+"success": true,
+"p_align": 1
+},
+{
+"word": "una",
+"start_s": 156.976,
+"end_s": 157.253,
+"success": true,
+"p_align": 1
+},
+{
+"word": "vu",
+"start_s": 157.253,
+"end_s": 157.331,
+"success": true,
+"p_align": 1
+},
+{
+"word": "or",
+"start_s": 157.331,
+"end_s": 157.459,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ot",
+"start_s": 157.459,
+"end_s": 157.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nsä",
+"start_s": 157.813,
+"end_s": 158.054,
+"success": true,
+"p_align": 1
+},
+{
+"word": " an",
+"start_s": 158.097,
+"end_s": 158.242,
+"success": true,
+"p_align": 1
+},
+{
+"word": "no",
+"start_s": 158.242,
+"end_s": 158.397,
+"success": true,
+"p_align": 1
+},
+{
+"word": "it",
+"start_s": 158.397,
+"end_s": 158.564,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mu",
+"start_s": 158.564,
+"end_s": 158.699,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lle",
+"start_s": 158.699,
+"end_s": 158.855,
+"success": true,
+"p_align": 1
+},
+{
+"word": " n",
+"start_s": 158.855,
+"end_s": 159.009,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 159.009,
+"end_s": 159.094,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ll",
+"start_s": 159.103,
+"end_s": 159.149,
+"success": true,
+"p_align": 1
+},
+{
+"word": "at",
+"start_s": 159.149,
+"end_s": 159.42,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", mi",
+"start_s": 159.453,
+"end_s": 159.654,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 159.675,
+"end_s": 159.805,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 159.805,
+"end_s": 159.937,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 159.937,
+"end_s": 160.047,
+"success": true,
+"p_align": 1
+},
+{
+"word": "et",
+"start_s": 160.047,
+"end_s": 160.44,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 160.44,
+"end_s": 160.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hu",
+"start_s": 160.699,
+"end_s": 160.73,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ip",
+"start_s": 160.73,
+"end_s": 160.908,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 160.908,
+"end_s": 161.208,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nMä",
+"start_s": 161.616,
+"end_s": 161.773,
+"success": true,
+"p_align": 1
+},
+{
+"word": " en",
+"start_s": 161.773,
+"end_s": 161.967,
+"success": true,
+"p_align": 1
+},
+{
+"word": " vai",
+"start_s": 161.967,
+"end_s": 162.15,
+"success": true,
+"p_align": 1
+},
+{
+"word": "h",
+"start_s": 162.15,
+"end_s": 162.172,
+"success": true,
+"p_align": 1
+},
+{
+"word": "da",
+"start_s": 162.172,
+"end_s": 162.454,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ki",
+"start_s": 162.489,
+"end_s": 162.566,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 162.566,
+"end_s": 162.707,
+"success": true,
+"p_align": 1
+},
+{
+"word": "te",
+"start_s": 162.707,
+"end_s": 162.867,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 162.877,
+"end_s": 162.957,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 162.963,
+"end_s": 163.096,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", vaik",
+"start_s": 163.096,
+"end_s": 163.331,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ka",
+"start_s": 163.331,
+"end_s": 163.525,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sä",
+"start_s": 163.525,
+"end_s": 163.699,
+"success": true,
+"p_align": 1
+},
+{
+"word": " sat",
+"start_s": 163.699,
+"end_s": 163.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 163.989,
+"end_s": 164.214,
+"success": true,
+"p_align": 1
+},
+{
+"word": "at",
+"start_s": 164.226,
+"end_s": 164.489,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nkos",
+"start_s": 164.637,
+"end_s": 164.806,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ka",
+"start_s": 164.806,
+"end_s": 165.013,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kes",
+"start_s": 165.062,
+"end_s": 165.206,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ki",
+"start_s": 165.206,
+"end_s": 165.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mä",
+"start_s": 165.45,
+"end_s": 165.608,
+"success": true,
+"p_align": 1
+},
+{
+"word": "är",
+"start_s": 165.608,
+"end_s": 165.735,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 165.735,
+"end_s": 165.895,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kul",
+"start_s": 165.931,
+"end_s": 166.204,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 166.204,
+"end_s": 166.347,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", sä",
+"start_s": 166.347,
+"end_s": 166.64,
+"success": true,
+"p_align": 1
+},
+{
+"word": " o",
+"start_s": 166.844,
+"end_s": 166.908,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ot",
+"start_s": 166.908,
+"end_s": 167.22,
+"success": true,
+"p_align": 1
+},
+{
+"word": " hal",
+"start_s": 167.22,
+"end_s": 167.613,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ve",
+"start_s": 167.613,
+"end_s": 167.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mp",
+"start_s": 167.827,
+"end_s": 168.054,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 168.083,
+"end_s": 168.443,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMä",
+"start_s": 170.056,
+"end_s": 170.294,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 170.298,
+"end_s": 170.413,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 170.413,
+"end_s": 170.694,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 170.695,
+"end_s": 170.76,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 170.76,
+"end_s": 170.917,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 170.917,
+"end_s": 170.994,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 170.994,
+"end_s": 171.169,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 171.169,
+"end_s": 171.35,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 171.35,
+"end_s": 171.514,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 171.514,
+"end_s": 171.624,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 171.624,
+"end_s": 171.964,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\npy",
+"start_s": 173.148,
+"end_s": 173.23,
+"success": true,
+"p_align": 1
+},
+{
+"word": "y",
+"start_s": 173.23,
+"end_s": 173.48,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ki",
+"start_s": 173.48,
+"end_s": 173.734,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t py",
+"start_s": 173.789,
+"end_s": 173.89,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ö",
+"start_s": 173.89,
+"end_s": 173.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ri",
+"start_s": 173.99,
+"end_s": 174.097,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 174.097,
+"end_s": 174.214,
+"success": true,
+"p_align": 1
+},
+{
+"word": " kol",
+"start_s": 174.219,
+"end_s": 174.349,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mel",
+"start_s": 174.349,
+"end_s": 174.677,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ta",
+"start_s": 174.677,
+"end_s": 174.835,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kun",
+"start_s": 174.835,
+"end_s": 175.075,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mu",
+"start_s": 175.103,
+"end_s": 175.24,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ut",
+"start_s": 175.24,
+"end_s": 175.461,
+"success": true,
+"p_align": 1
+},
+{
+"word": " nuk",
+"start_s": 175.704,
+"end_s": 176.081,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 176.081,
+"end_s": 176.286,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 176.286,
+"end_s": 176.503,
+"success": true,
+"p_align": 1
+},
+{
+"word": " va",
+"start_s": 176.503,
+"end_s": 176.587,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 176.587,
+"end_s": 176.857,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nVar",
+"start_s": 177.481,
+"end_s": 177.632,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 177.632,
+"end_s": 177.734,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 177.741,
+"end_s": 177.877,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ja",
+"start_s": 177.877,
+"end_s": 178.053,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 178.068,
+"end_s": 178.096,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 178.096,
+"end_s": 178.165,
+"success": true,
+"p_align": 1
+},
+{
+"word": "um",
+"start_s": 178.165,
+"end_s": 178.216,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ak",
+"start_s": 178.216,
+"end_s": 178.5,
+"success": true,
+"p_align": 1
+},
+{
+"word": "si",
+"start_s": 178.5,
+"end_s": 178.769,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kun",
+"start_s": 178.769,
+"end_s": 178.95,
+"success": true,
+"p_align": 1
+},
+{
+"word": " h",
+"start_s": 178.95,
+"end_s": 179.137,
+"success": true,
+"p_align": 1
+},
+{
+"word": "inta",
+"start_s": 179.137,
+"end_s": 179.358,
+"success": true,
+"p_align": 1
+},
+{
+"word": " pain",
+"start_s": 179.358,
+"end_s": 179.629,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 179.629,
+"end_s": 179.703,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u ",
+"start_s": 179.703,
+"end_s": 179.89,
+"success": true,
+"p_align": 1
+},
+{
+"word": "no",
+"start_s": 179.89,
+"end_s": 180.146,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 180.146,
+"end_s": 180.278,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 180.278,
+"end_s": 180.523,
+"success": true,
+"p_align": 1
+},
+{
+"word": ",\nHome",
+"start_s": 180.934,
+"end_s": 181.297,
+"success": true,
+"p_align": 1
+},
+{
+"word": " Ass",
+"start_s": 181.297,
+"end_s": 181.51,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ist",
+"start_s": 181.51,
+"end_s": 181.732,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ant",
+"start_s": 181.732,
+"end_s": 182.033,
+"success": true,
+"p_align": 1
+},
+{
+"word": " val",
+"start_s": 182.033,
+"end_s": 182.151,
+"success": true,
+"p_align": 1
+},
+{
+"word": "vo",
+"start_s": 182.151,
+"end_s": 182.263,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 182.263,
+"end_s": 182.453,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", kun",
+"start_s": 182.458,
+"end_s": 182.689,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mä",
+"start_s": 182.689,
+"end_s": 182.874,
+"success": true,
+"p_align": 1
+},
+{
+"word": " nu",
+"start_s": 182.874,
+"end_s": 183.044,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kah",
+"start_s": 183.044,
+"end_s": 183.497,
+"success": true,
+"p_align": 1
+},
+{
+"word": "d",
+"start_s": 183.497,
+"end_s": 183.639,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 183.639,
+"end_s": 183.836,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nKun",
+"start_s": 184.335,
+"end_s": 184.575,
+"success": true,
+"p_align": 1
+},
+{
+"word": " h",
+"start_s": 184.61,
+"end_s": 184.677,
+"success": true,
+"p_align": 1
+},
+{
+"word": "int",
+"start_s": 184.677,
+"end_s": 184.81,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a ",
+"start_s": 184.81,
+"end_s": 185.089,
+"success": true,
+"p_align": 1
+},
+{
+"word": "men",
+"start_s": 185.089,
+"end_s": 185.204,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ee",
+"start_s": 185.204,
+"end_s": 185.482,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mi",
+"start_s": 185.482,
+"end_s": 185.574,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 185.574,
+"end_s": 185.644,
+"success": true,
+"p_align": 1
+},
+{
+"word": "uk",
+"start_s": 185.644,
+"end_s": 185.884,
+"success": true,
+"p_align": 1
+},
+{
+"word": "se",
+"start_s": 185.884,
+"end_s": 186.09,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lle",
+"start_s": 186.09,
+"end_s": 186.33,
+"success": true,
+"p_align": 1
+},
+{
+"word": ", mu",
+"start_s": 186.361,
+"end_s": 186.713,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lle",
+"start_s": 186.713,
+"end_s": 187.124,
+"success": true,
+"p_align": 1
+},
+{
+"word": " mak",
+"start_s": 187.124,
+"end_s": 187.618,
+"success": true,
+"p_align": 1
+},
+{
+"word": "s",
+"start_s": 187.618,
+"end_s": 187.875,
+"success": true,
+"p_align": 1
+},
+{
+"word": "eta",
+"start_s": 187.875,
+"end_s": 187.969,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 187.969,
+"end_s": 188.192,
+"success": true,
+"p_align": 1
+},
+{
+"word": "\n\n(pa",
+"start_s": 188.584,
+"end_s": 188.629,
+"success": true,
+"p_align": 1
+},
+{
+"word": "its",
+"start_s": 188.629,
+"end_s": 188.763,
+"success": true,
+"p_align": 1
+},
+{
+"word": "i",
+"start_s": 188.763,
+"end_s": 188.934,
+"success": true,
+"p_align": 1
+},
+{
+"word": " si",
+"start_s": 188.952,
+"end_s": 189.091,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ir",
+"start_s": 189.091,
+"end_s": 189.407,
+"success": true,
+"p_align": 1
+},
+{
+"word": "to",
+"start_s": 189.407,
+"end_s": 189.573,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ja",
+"start_s": 189.58,
+"end_s": 189.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ver",
+"start_s": 189.86,
+"end_s": 189.973,
+"success": true,
+"p_align": 1
+},
+{
+"word": "o",
+"start_s": 189.973,
+"end_s": 190.317,
+"success": true,
+"p_align": 1
+},
+{
+"word": ") – mä",
+"start_s": 190.855,
+"end_s": 191.094,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 191.113,
+"end_s": 191.279,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 191.279,
+"end_s": 191.553,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 191.553,
+"end_s": 191.642,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ar",
+"start_s": 191.642,
+"end_s": 191.729,
+"success": true,
+"p_align": 1
+},
+{
+"word": "t",
+"start_s": 191.729,
+"end_s": 191.804,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 191.804,
+"end_s": 191.974,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ker",
+"start_s": 192.005,
+"end_s": 192.149,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 192.149,
+"end_s": 192.385,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 192.385,
+"end_s": 192.51,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an",
+"start_s": 192.51,
+"end_s": 192.755,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\n\nMit",
+"start_s": 195.416,
+"end_s": 195.656,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 195.672,
+"end_s": 195.894,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tam",
+"start_s": 195.939,
+"end_s": 196.066,
+"success": true,
+"p_align": 1
+},
+{
+"word": "mi",
+"start_s": 196.066,
+"end_s": 196.293,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ku",
+"start_s": 196.306,
+"end_s": 196.345,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u ",
+"start_s": 196.345,
+"end_s": 196.416,
+"success": true,
+"p_align": 1
+},
+{
+"word": "m",
+"start_s": 196.416,
+"end_s": 196.538,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ak",
+"start_s": 196.538,
+"end_s": 196.868,
+"success": true,
+"p_align": 1
+},
+{
+"word": "sa",
+"start_s": 196.868,
+"end_s": 196.966,
+"success": true,
+"p_align": 1
+},
+{
+"word": "a",
+"start_s": 196.966,
+"end_s": 197.255,
+"success": true,
+"p_align": 1
+},
+{
+"word": "? Sit",
+"start_s": 197.749,
+"end_s": 197.989,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 197.994,
+"end_s": 198.074,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ei",
+"start_s": 198.106,
+"end_s": 198.209,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ku",
+"start_s": 198.209,
+"end_s": 198.346,
+"success": true,
+"p_align": 1
+},
+{
+"word": "kaan",
+"start_s": 198.346,
+"end_s": 198.571,
+"success": true,
+"p_align": 1
+},
+{
+"word": " tied",
+"start_s": 198.571,
+"end_s": 198.755,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ä",
+"start_s": 198.755,
+"end_s": 198.978,
+"success": true,
+"p_align": 1
+},
+{
+"word": ".\nFut",
+"start_s": 199.507,
+"end_s": 199.706,
+"success": true,
+"p_align": 1
+},
+{
+"word": "u",
+"start_s": 199.706,
+"end_s": 199.814,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ur",
+"start_s": 199.838,
+"end_s": 199.965,
+"success": true,
+"p_align": 1
+},
+{
+"word": "it",
+"start_s": 199.965,
+"end_s": 200.214,
+"success": true,
+"p_align": 1
+},
+{
+"word": " ku",
+"start_s": 200.24,
+"end_s": 200.312,
+"success": true,
+"p_align": 1
+},
+{
+"word": "is",
+"start_s": 200.312,
+"end_s": 200.376,
+"success": true,
+"p_align": 1
+},
+{
+"word": "k",
+"start_s": 200.376,
+"end_s": 200.512,
+"success": true,
+"p_align": 1
+},
+{
+"word": "aa",
+"start_s": 200.512,
+"end_s": 200.692,
+"success": true,
+"p_align": 1
+},
+{
+"word": " jo",
+"start_s": 200.692,
+"end_s": 200.829,
+"success": true,
+"p_align": 1
+},
+{
+"word": "tain",
+"start_s": 200.829,
+"end_s": 201.204,
+"success": true,
+"p_align": 1
+},
+{
+"word": "… mä",
+"start_s": 201.317,
+"end_s": 201.55,
+"success": true,
+"p_align": 1
+},
+{
+"word": " el",
+"start_s": 201.55,
+"end_s": 201.673,
+"success": true,
+"p_align": 1
+},
+{
+"word": "än",
+"start_s": 201.673,
+"end_s": 201.96,
+"success": true,
+"p_align": 1
+},
+{
+"word": " v",
+"start_s": 201.96,
+"end_s": 202.039,
+"success": true,
+"p_align": 1
+},
+{
+"word": "art",
+"start_s": 202.039,
+"end_s": 202.2,
+"success": true,
+"p_align": 1
+},
+{
+"word": "in",
+"start_s": 202.2,
+"end_s": 202.279,
+"success": true,
+"p_align": 1
+},
+{
+"word": " k",
+"start_s": 202.279,
+"end_s": 202.453,
+"success": true,
+"p_align": 1
+},
+{
+"word": "er",
+"start_s": 202.47,
+"end_s": 202.555,
+"success": true,
+"p_align": 1
+},
+{
+"word": "ra",
+"start_s": 202.555,
+"end_s": 202.793,
+"success": true,
+"p_align": 1
+},
+{
+"word": "lla",
+"start_s": 202.793,
+"end_s": 202.92,
+"success": true,
+"p_align": 1
+},
+{
+"word": "an.\n\n",
+"start_s": 202.92,
+"end_s": 203.174,
+"success": true,
+"p_align": 1
+}
+]
+}
