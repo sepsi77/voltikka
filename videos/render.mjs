@@ -1,10 +1,11 @@
 // Renders an HTML scene to MP4, one frame at a time.
 //
 //   node render.mjs <scene.html> [--duration 3] [--fps 30] [--size 1920x1080]
-//                   [--out file.mp4] [--stills 0,1.5,3] [--from 0]
+//                   [--out file.mp4] [--stills 0,1.5,3] [--from 0] [--query vertical]
 //
 // --from starts the render at that time (seconds), so a long video can render in parallel
-// parts; see render-parallel.sh.
+// parts; see render-parallel.sh. --query appends a query string to the page URL (for example
+// vertical, for a page that renders a vertical version when it sees ?vertical).
 //
 // Output goes to out/ next to the scene (the project folder), unless --out is given.
 //
@@ -33,10 +34,11 @@ const [width, height] = option('size', '1920x1080').split('x').map(Number);
 const name = basename(scene, extname(scene)) === 'index' ? basename(dirname(resolve(scene))) : basename(scene, extname(scene));
 const out = resolve(option('out', resolve(dirname(scene), 'out', `${name}.mp4`)));
 const stills = option('stills', null)?.split(',').map(Number);
+const query = option('query', null);
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-await page.goto(pathToFileURL(resolve(scene)).href, { waitUntil: 'networkidle' });
+await page.goto(pathToFileURL(resolve(scene)).href + (query ? `?${query}` : ''), { waitUntil: 'networkidle' });
 await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));

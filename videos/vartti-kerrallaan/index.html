@@ -38,10 +38,14 @@
 <script src="scenes/bridge.js"></script>
 <script src="scenes/final.js"></script>
 <script src="scenes/outro.js"></script>
+<script src="vertical-frames.js"></script>
+<script src="vertical.js"></script>
 <script>
   window.__ctx = document.getElementById('c').getContext('2d');
-  // Preview: index.html?preview&t=30 plays the song with the scenes (not used by render.mjs).
   const q = new URLSearchParams(location.search);
+  // Vertical 1080 × 1920 version: index.html?vertical (see vertical.js).
+  if (q.has('vertical')) setupVertical(document.getElementById('c'));
+  // Preview: index.html?preview&t=30 plays the song with the scenes (not used by render.mjs).
   if (q.has('preview')) {
     document.body.classList.add('preview');
     const audio = new Audio('audio/vartti-kerrallaan.mp3');
