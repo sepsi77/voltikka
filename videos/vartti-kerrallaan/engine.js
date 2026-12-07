@@ -2,8 +2,11 @@
 // Every frame is a pure function of song time t (seconds): no clocks, no unseeded random,
 // no state carried between frames. render.mjs calls window.renderFrame(t).
 
-const W = 1920;
-const H = 1080;
+// index.html?vertical renders the native vertical version (1080 × 1920) from scenes-v/;
+// the default is the 16:9 version from scenes/. W and H follow the format.
+const VERTICAL = new URLSearchParams(location.search).has('vertical');
+const W = VERTICAL ? 1080 : 1920;
+const H = VERTICAL ? 1920 : 1080;
 const SONG = window.SONG;
 
 // ---------- palette (Voltikka tokens, pushed brighter for light on a dark screen) ----------
@@ -139,7 +142,8 @@ function finish(ctx, t, { grain = 0.10, vignette = 0.55 } = {}) {
     ctx.drawImage(GRAIN[Math.floor(t * 24) % 4], 0, 0, W, H);
     ctx.restore();
     if (vignette > 0) {
-        const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 1.05);
+        const g = VERTICAL ? ctx.createRadialGradient(W / 2, H / 2, W * 0.5, W / 2, H / 2, H * 0.62)
+            : ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 1.05);
         g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${vignette})`);
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     }
@@ -150,9 +154,12 @@ function flash(ctx, amount, color = '#fff') {
 }
 
 // ---------- scenes ----------
-// Each scene file pushes {name, start, end, draw(ctx, t, lt)} (lt = t - start).
+// Each scene file pushes {name, start, end, draw(ctx, t, lt)} (lt = t - start). scene() registers a
+// 16:9 scene (scenes/), vscene() a vertical one (scenes-v/); only the current format's list is kept,
+// so both sets of files load in either format and the vertical files can reuse 16:9 helpers.
 window.SCENES = [];
-function scene(def) { window.SCENES.push(def); }
+function scene(def) { if (!VERTICAL) window.SCENES.push(def); }
+function vscene(def) { if (VERTICAL) window.SCENES.push(def); }
 
 // The price meter's story: [time, c/kWh]; eased between keys. Scenes add keys with meterKey().
 const METER = [];
@@ -179,9 +186,9 @@ function renderFrame(t) {
     ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.filter = 'none';
     paper(ctx, 0.32);
     const flag = (v) => (typeof v === 'function' ? v(t) : v);
-    if (!flag(s?.noMeter)) meter(ctx, t, meterValue(t), { wobble: s?.meterWobble?.(t) ?? 0 });
-    if (!flag(s?.noKaraoke)) karaoke(ctx, t);
-    if (!flag(s?.noWatermark)) watermark(ctx);
+    if (!flag(s?.noMeter)) (VERTICAL ? meterV : meter)(ctx, t, meterValue(t), { wobble: s?.meterWobble?.(t) ?? 0 });
+    if (!flag(s?.noKaraoke)) (VERTICAL ? karaokeV : karaoke)(ctx, t);
+    if (!flag(s?.noWatermark)) (VERTICAL ? watermarkV : watermark)(ctx);
     finish(ctx, t, s?.finish ?? { grain: 0.06, vignette: 0.25 });
 }
 window.renderFrame = renderFrame;

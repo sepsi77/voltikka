@@ -355,3 +355,84 @@ function watermark(ctx) {
     ctx.strokeText('voltikka.fi', 36, H - 34); ctx.fillStyle = '#FFFFFF'; ctx.fillText('voltikka.fi', 36, H - 34);
     ctx.restore();
 }
+
+// ---------- vertical overlays (index.html?vertical) ----------
+// Safe areas of the 1080 × 1920 frame. TikTok, YouTube Shorts and Instagram Reels put their UI
+// over the top ~150 px, the bottom ~420 px (caption, channel, music) and a column of buttons at the
+// right (x > 940, y 950–1500). So: meter row y 160–220, lyrics y 236–412 (one or two rows), key
+// action (faces, gags, sound words, numbers) y 420–1460, x 40–1040 (x < 940 below y 950); the floor
+// and the bottom 460 px carry only background (floor, legs, bar bases), never something to read.
+const SAFE_V = { lyrics: 236, top: 420, floor: 1460, right: 940 };
+// ?lyricsEnd=<s>: lines that start after that time are never shown (the 2:59 cut ends mid-song).
+const LYRICS_END = Number(new URLSearchParams(location.search).get('lyricsEnd') ?? Infinity);
+function karaokeV(ctx, t) {
+    const L = SONG.lines.filter((l) => l.start < LYRICS_END);
+    const i = L.findIndex((l, k) => t >= l.start - 0.25 && (k === L.length - 1 || t < L[k + 1].start - 0.25));
+    if (i < 0 || t > L[i].end + 1.2) return;
+    const line = L[i];
+    const text = line.text.replace(/[,.]$/, '');
+    setFont(ctx, 58, { family: FONT.sans, weight: 800 });
+    ctx.letterSpacing = '0.5px';
+    const toks = [];
+    let wi = 0;
+    for (const tok of text.split(/\s+/)) {
+        const core = tok.replace(/^[^\wäöÄÖ]+|[^\wäöÄÖ]+$/g, '');
+        toks.push({ tok, wd: core ? line.words[wi++] : null, w: ctx.measureText(tok).width });
+    }
+    const space = ctx.measureText(' ').width, maxW = 900, rows = [[]];
+    let rw = 0;
+    for (const k of toks) { // wrap to rows of at most maxW
+        const add = (rows[rows.length - 1].length ? space : 0) + k.w;
+        if (rw + add > maxW && rows[rows.length - 1].length) { rows.push([k]); rw = k.w; } else { rows[rows.length - 1].push(k); rw += add; }
+    }
+    const rowH = 70, padY = 18, y0 = SAFE_V.lyrics;
+    const widths = rows.map((r) => r.reduce((a, k) => a + k.w, 0) + space * (r.length - 1));
+    const pw = Math.max(...widths) + 70, ph = rows.length * rowH + padY * 2;
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    shape(ctx, rrectPts(W / 2 - pw / 2, y0, pw, ph, 22), 0, 900, { fill: '#2B2440', stroke: null });
+    ctx.globalAlpha = 1;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    rows.forEach((r, ri) => {
+        let cx = W / 2 - widths[ri] / 2;
+        const cy = y0 + padY + rowH * ri + rowH / 2 + 2;
+        for (const k of r) {
+            const p = k.wd ? span(t, k.wd.s, Math.min(k.wd.e, k.wd.s + 0.6)) : (t >= line.start ? 1 : 0);
+            ctx.fillStyle = '#FFFFFF'; ctx.fillText(k.tok, cx, cy);
+            if (p > 0) {
+                ctx.save(); ctx.beginPath(); ctx.rect(cx, cy - rowH / 2, k.w * p, rowH); ctx.clip();
+                ctx.fillStyle = C.gold; ctx.fillText(k.tok, cx, cy); ctx.restore();
+            }
+            cx += k.w + space;
+        }
+    });
+    ctx.restore();
+    ctx.letterSpacing = '0px';
+}
+// The price meter as a horizontal bar across the top: label, fill by price, value bubble.
+function meterV(ctx, t, value, { wobble = 0 } = {}) {
+    const y = 166, x0 = 196, x1 = 770, bh = 40;
+    ctx.save();
+    setFont(ctx, 21, { family: FONT.sans, weight: 800 });
+    box(ctx, 40, y - 2, 140, 44, 10, t, 801, { fill: '#F5E6C8' });
+    ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('SNT/KWH', 110, y + 21);
+    box(ctx, x0, y, x1 - x0, bh, bh / 2, t, 802, { fill: '#FBF6EC' });
+    const f = clamp(value / 40, 0, 1.08);
+    const col = priceColor(value);
+    const fillR = x0 + 30 + (x1 - x0 - 50) * f + Math.sin(t * 20) * wobble;
+    ctx.save(); ctx.beginPath(); ctx.rect(x0 + 6, y, Math.max(0, fillR - x0 - 6), bh); ctx.clip();
+    box(ctx, x0 + 6, y + 7, x1 - x0 - 12, bh - 14, (bh - 14) / 2, t, 803, { fill: col, stroke: null });
+    ctx.restore();
+    blob(ctx, x1 + 46, y + bh / 2, 44, 40, t, 804, { fill: col });
+    setFont(ctx, value >= 100 || value <= -10 ? 24 : 30, { family: FONT.sans, weight: 900 });
+    ctx.fillStyle = '#fff'; ctx.fillText(formatPrice(value), x1 + 46, y + bh / 2 + 2);
+    ctx.restore();
+}
+function watermarkV(ctx) {
+    ctx.save();
+    setFont(ctx, 26, { family: FONT.display, weight: 800 });
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 0.8; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(42,34,51,0.6)'; ctx.lineJoin = 'round';
+    ctx.strokeText('voltikka.fi', W - 36, 188); ctx.fillStyle = '#FFFFFF'; ctx.fillText('voltikka.fi', W - 36, 188);
+    ctx.restore();
+}

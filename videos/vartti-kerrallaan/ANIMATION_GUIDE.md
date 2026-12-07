@@ -114,3 +114,48 @@ ffmpeg -v error -y -pattern_type glob -i 'vartti-kerrallaan/out/<section>/s-*.pn
 - A missing scene shows "(no scene) t s" in mono text: there must be none in your range.
 - Open the page in a browser console only if you need to debug a JS error; a quick check is
   `node render.mjs ... --stills <t>` and reading the still.
+
+## Vertical version (1080 × 1920, `index.html?vertical`)
+
+The vertical version for TikTok, YouTube Shorts and Instagram Reels is **composed natively for
+the tall frame**, scene by scene, in `scenes-v/` (user decision 2026-12-07: a crop of the 16:9
+picture was rejected as a poor experience on phones). Same song, same timing, same gags as the
+16:9 scenes, but every shot is re-staged for a phone screen.
+
+- **Format switch.** In vertical mode `W = 1080` and `H = 1920`; the engine keeps only the scenes
+  registered with `vscene({...})` (the 16:9 files still load and call `scene()`, which is ignored,
+  so their helpers and `meterKey()` calls stay available). The meter, lyrics and watermark are
+  drawn by `meterV`, `karaokeV` and `watermarkV`.
+- **Safe areas** (`SAFE_V` in `cartoon.js`): the platforms' UI covers the top ~150 px, the bottom
+  ~420 px and a column of buttons at the right (x > 940, y 950–1500).
+  - meter row y 160–220 (engine), watermark at its right end (engine);
+  - lyrics pill y 236–412 (engine; one or two rows);
+  - **key action y 420–1460**: faces, gags, sound words, numbers and price tags; below y 950
+    keep them at x < 940;
+  - the bottom y > 1460 is floor and background only (feet, floor, bar bases): nothing to read.
+- **Compose for the tall frame.** Do not shrink a 16:9 layout into a band. Use the height:
+  - characters big (Mä at scale 1.1–1.5, about 460–630 px tall); one or two main actors per
+    shot, stacked or overlapping in depth rather than spread far apart side by side;
+  - Sä and the price bars are tall by nature: let them tower (a crowned boss bar 800 px tall,
+    a record bar that shoots out through the top of the frame);
+  - vertical motion: things drop in from the top, rise from the floor, tilt pans (camera `y`)
+    from sky to ground or from surface to seabed, elevators, stacking;
+  - split screens stack top and bottom, not left and right;
+  - the floor line (feet) sits around y 1300–1460; the space below it is floor.
+- **Prefixes.** Vertical files use their own prefixes: intro `vi_`, proof `vp_`, then `vv1_`,
+  `vc1_`, `vv2_`, `vc2_`, `vv3_`, `vc3_`, `vbr_`, `vfc_`, `vou_`; scene names carry the same prefix
+  (`vv2_tase`).
+- **Coverage.** Each section's vertical scenes cover exactly the same time range as its 16:9
+  scenes, without gaps (a gap renders "(no scene)"). Cuts inside the range may differ.
+- **Reuse.** Shared vertical helper: `vp_curtains(ctx, t)` (stage curtains for the tall frame,
+  `scenes-v/proof.js`). 16:9 helpers (`floorBand`, `nightWindow`, `drawSock`, `heart`, section
+  props such as a dam or a tanker) can be reused when they take a position and size, or under
+  `ctx.translate`/`ctx.scale`. `floorBand(ctx, t, y0)` fills to the bottom of the tall frame.
+  The meter story is shared: do not add `meterKey()` calls in vertical files.
+- **Worked examples:** `scenes-v/intro.js` and `scenes-v/proof.js` (they shift their content by
+  `VP_SHIFT` because they were first laid out higher; new scenes use `SAFE_V` coordinates
+  directly).
+- **The 16:9 version must not change**: never edit `scenes/` files for the vertical version.
+- **Checking:** render stills with `--query vertical --size 1080x1920`; for a contact sheet of
+  tall stills use `scale=240:427` tiles (`hstack`/`xstack`), and check that nothing to read sits
+  under the platform UI areas listed above.

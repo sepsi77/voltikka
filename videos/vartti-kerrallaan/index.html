@@ -9,6 +9,7 @@
   html, body { margin: 0; background: #000; overflow: hidden; }
   canvas { display: block; width: 1920px; height: 1080px; }
   body.preview canvas { width: 100vw; height: 56.25vw; max-height: 100vh; max-width: 177.78vh; margin: auto; }
+  body.preview.vertical canvas { width: 56.25vh; height: 100vh; }
   #warm { position: absolute; left: -9999px; }
   #bar { position: fixed; left: 0; right: 0; bottom: 0; color: #fff; font: 14px system-ui; padding: 6px 10px; background: rgba(0,0,0,.5); display: none; }
   body.preview #bar { display: block; }
@@ -38,13 +39,26 @@
 <script src="scenes/bridge.js"></script>
 <script src="scenes/final.js"></script>
 <script src="scenes/outro.js"></script>
-<script src="vertical-frames.js"></script>
-<script src="vertical.js"></script>
+<!-- native vertical scenes (index.html?vertical); they call vscene(), the 16:9 files call scene() -->
+<script src="scenes-v/intro.js"></script>
+<script src="scenes-v/proof.js"></script>
+<script src="scenes-v/verse1a.js"></script>
+<script src="scenes-v/chorus1b.js"></script>
+<script src="scenes-v/verse2.js"></script>
+<script src="scenes-v/chorus2.js"></script>
+<script src="scenes-v/verse3.js"></script>
+<script src="scenes-v/chorus3.js"></script>
+<script src="scenes-v/bridge.js"></script>
+<script src="scenes-v/final.js"></script>
+<script src="scenes-v/outro.js"></script>
 <script>
-  window.__ctx = document.getElementById('c').getContext('2d');
   const q = new URLSearchParams(location.search);
-  // Vertical 1080 × 1920 version: index.html?vertical (see vertical.js).
-  if (q.has('vertical')) setupVertical(document.getElementById('c'));
+  if (VERTICAL) { // the native vertical version: same canvas, tall
+    const c = document.getElementById('c');
+    c.width = W; c.height = H; c.style.width = `${W}px`; c.style.height = `${H}px`;
+    document.body.classList.add('vertical');
+  }
+  window.__ctx = document.getElementById('c').getContext('2d');
   // Preview: index.html?preview&t=30 plays the song with the scenes (not used by render.mjs).
   if (q.has('preview')) {
     document.body.classList.add('preview');
