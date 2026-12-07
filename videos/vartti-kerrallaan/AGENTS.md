@@ -37,15 +37,18 @@ VOL-60.
 
 - User decision 2026-12-07: a full-length 3:30 vertical for TikTok, and a 2:59 cut for Shorts
   (hard limit 3:00) and Reels (Instagram stops recommending Reels over 3:00 to non-followers).
-- `index.html?vertical` renders 1080 × 1920 from the same scenes (`vertical.js`): the 16:9 picture
-  is drawn offscreen, a full-height window is cropped from it per scene and shown over a blurred
-  copy, and the meter (horizontal), the lyrics (wrapped, 58 px) and the watermark are drawn in
-  the vertical layout. Platform UI covers about the top 150 px and the bottom 480 px, so the
-  meter sits at y 168, the picture between y 250 and 1210 at most, and the lyrics from y 1252.
-- `vertical-frames.js` holds the crop per scene (`cx`, `w` in 16:9 px; a list of keys for a
-  move). It was generated from where Mä, Sä and sound words are drawn, then fixed by eye where
-  a prop carried the joke (chalkboard, split screen, tanker, neighbour, calendar). A new or
-  changed scene needs its crop checked on a vertical contact sheet.
+- The vertical version is composed natively for 1080 × 1920 (user decision 2026-12-07: a crop
+  of the 16:9 picture was rejected as a poor experience on vertical screens). `index.html?vertical`
+  sets `VERTICAL` in `engine.js`; `scene()` registers only 16:9 scenes and `vscene()` only the
+  vertical scenes in `scenes-v/` (one file per section, prefixes `vi_`, `vp_`, `vv1_`, `vc1_`,
+  `vv2_`, `vc2_`, `vv3_`, `vc3_`, `vbr_`, `vfc_`, `vou_`). Same song, timing, gags, in-scene text
+  and facts as the 16:9 scenes; only the composition differs.
+- Safe areas (`SAFE_V` in `cartoon.js`): meter row y 160–220 with the watermark at its right
+  (`meterV`, `watermarkV`), lyrics pill from y 236 (`karaokeV`, 58 px, wrapped), the action
+  between y 420 and 1460 and left of x 940 below y 950 (the platform buttons), only floor below
+  y 1460. `ANIMATION_GUIDE.md` ("Vertical version") has the composition rules.
+- The 16:9 output must not change when vertical code changes: compare stills against a reference
+  render (PSNR inf).
 - The 2:59 cut is song time 16.16–195.30 s: it starts one beat before the first sung bar and ends
   on the final chorus's last "kerrallaan", before "Mitä tammikuu maksaa"; 0.4 s audio fade out.
 
@@ -62,4 +65,5 @@ node render.mjs vartti-kerrallaan/index.html --stills 17,30,52 --out vartti-kerr
 ```
 
 Scene files are classic scripts in one page: every top-level name in a section file carries
-that section's prefix (`v1_`, `c1_`, `v2_`, `c2_`, `v3_`, `c3_`, `br_`, `fc_`, `ou_`).
+that section's prefix (`v1_`, `c1_`, `v2_`, `c2_`, `v3_`, `c3_`, `br_`, `fc_`, `ou_`; the
+vertical files in `scenes-v/` use the `v`-prefixed names listed above).

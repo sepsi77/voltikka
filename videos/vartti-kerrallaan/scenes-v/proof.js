@@ -83,7 +83,7 @@ vscene({
         // the camera looks up at the boss, then tilts down when the price (and Sä) drops
         const dipCam = ease.inOut(span(t, milloin2, milloin2 + 0.5));
         camera(ctx, { zoom: 1 + 0.05 * punch(t, [sa + 0.22, syon, saunaan]), y: lerp(60, 0, dipCam) });
-        ctx.drawImage(wash('boss-violet', '#CDBDEB', ['#B7A3E0', '#E3C7E8', '#A9C2EA', '#D9B8F0']), 0, 0);
+        ctx.drawImage(wash('boss-violet', '#CDBDEB', ['#B7A3E0', '#E3C7E8', '#A9C2EA', '#D9B8F0']), -60, -260, W + 120, H + 520); // past the frame: the camera tilts
         ctx.translate(0, VP_SHIFT);
         floorBand(ctx, t, 1180, '#7C5FA8', '#5E4486', 520);
         // sauna door at the right
@@ -250,7 +250,7 @@ vscene({
         // start close on the machine, tilt up to the neighbours on "muut", back down on "nukkuu"
         const up = ease.inOut(span(t, muut - 0.5, muut)) * (1 - ease.inOut(span(t, nukkuu + 0.6, nukkuu + 1.2)));
         camera(ctx, { zoom: lerp(1.12, 1.0, ease.out(span(t, 46.69, 47.6))) * (1 + 0.04 * punch(t, [46.69, kolmelta])), y: lerp(-80, 140, up) });
-        ctx.drawImage(wash('night-room', '#2E3A63', ['#3A4A7A', '#26335A', '#45406E']), 0, 0);
+        ctx.drawImage(wash('night-room', '#2E3A63', ['#3A4A7A', '#26335A', '#45406E']), -60, -260, W + 120, H + 520); // past the frame: the camera tilts
         ctx.translate(0, VP_SHIFT);
         // the big window with the neighbours' block
         box(ctx, 60, 250, 960, 600, 10, t, 1101, { fill: '#E9DCC4' });
