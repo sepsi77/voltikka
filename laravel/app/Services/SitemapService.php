@@ -173,6 +173,13 @@ class SitemapService
                 'priority' => 0.7,
             ],
             [
+                // Song page of the music video (VOL-61); its content changes rarely.
+                'loc' => $baseUrl.'/vartti-kerrallaan',
+                'lastmod' => '2026-12-07',
+                'changefreq' => 'yearly',
+                'priority' => 0.5,
+            ],
+            [
                 'loc' => $baseUrl.'/tietoa',
                 'lastmod' => $today,
                 'changefreq' => 'monthly',

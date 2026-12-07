@@ -29,6 +29,7 @@ class PageActionStripSourcePolicyTest extends TestCase
             'article-spot-electricity',
             'article-fixed-term-contract',
             'market-review',
+            'vartti-kerrallaan-page',
         ];
 
         foreach ($templates as $template) {

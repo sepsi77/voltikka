@@ -572,6 +572,7 @@ unknown values instead of dropping the component.
 | `/sahkosopimus/yritykselle` | SeoContractsList | Business contracts |
 | `/spot-price` | SpotPrice | Spot price analytics |
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
+| `/vartti-kerrallaan` | VarttiKerrallaanPage | Song page of the music video (VOL-61): click-to-load YouTube embed, lyrics, what the lines refer to; root-level URL is temporary until a shared article path (VOL-62) |
 | `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local |
 
 ### SEO Routes

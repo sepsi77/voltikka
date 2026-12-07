@@ -20,6 +20,7 @@ use App\Livewire\SeoContractsList;
 use App\Livewire\SolarCalculator;
 use App\Livewire\SpotPrice;
 use App\Livewire\TermsOfService;
+use App\Livewire\VarttiKerrallaanPage;
 use App\Models\Municipality;
 use App\Services\SitemapService;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -245,6 +246,11 @@ Route::get('/sahkosopimus/kannattaako-porssisahko', \App\Livewire\ArticleSpotEle
 // SEO Article: Kannattaako määräaikainen sähkösopimus
 Route::get('/sahkosopimus/kannattaako-maaraaikainen', \App\Livewire\ArticleFixedTermContract::class)
     ->name('article.fixed-term-contract');
+
+// Song page of the music video "Vartti kerrallaan" (VOL-61). Root-level URL is temporary
+// (user, 2026-12-07); a shared article path comes with content management (VOL-62).
+Route::get(VarttiKerrallaanPage::URL_PATH, VarttiKerrallaanPage::class)
+    ->name('song.vartti-kerrallaan');
 
 // Monthly market review: the stable URL shows the latest review, and each review has its own
 // URL. Both are self-canonical (config/market_reviews.php, App\Support\MarketReviews).

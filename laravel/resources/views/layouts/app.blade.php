@@ -50,13 +50,14 @@
         @endif
         <meta property="og:url" content="{{ url()->current() }}">
         {{-- Share image: the page's hero art ($ogArt) in this season, see App\Support\Season::ogImage(). --}}
-        @php($ogImage = \App\Support\Season::ogImage($ogArt ?? null))
+        {{-- A page with its own share image (the song page) passes ogImageUrl and ogImageAlt instead. --}}
+        @php($ogImage = $ogImageUrl ?? \App\Support\Season::ogImage($ogArt ?? null))
         <meta property="og:image" content="{{ $ogImage }}">
         <meta property="og:image:type" content="image/jpeg">
         <meta property="og:image:width" content="1200">
         <meta property="og:image:height" content="630">
-        <meta property="og:image:alt" content="Voltikka-logo ja piirretty suomalainen maisema">
-        <meta name="twitter:image:alt" content="Voltikka-logo ja piirretty suomalainen maisema">
+        <meta property="og:image:alt" content="{{ $ogImageAlt ?? 'Voltikka-logo ja piirretty suomalainen maisema' }}">
+        <meta name="twitter:image:alt" content="{{ $ogImageAlt ?? 'Voltikka-logo ja piirretty suomalainen maisema' }}">
         <meta name="twitter:card" content="summary_large_image">
         <meta name="twitter:title" content="{{ $ogTitle ?? $title ?? 'Voltikka - Sähkösopimusten vertailu' }}">
         @if (isset($ogDescription) || isset($metaDescription))

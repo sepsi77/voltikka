@@ -139,6 +139,9 @@ class SitemapTest extends TestCase
 
         // Terms of service page
         $this->assertStringContainsString("<loc>{$baseUrl}/kayttoehdot</loc>", $content);
+
+        // Song page of the music video (VOL-61)
+        $this->assertStringContainsString("<loc>{$baseUrl}/vartti-kerrallaan</loc>", $content);
     }
 
     public function test_sitemap_includes_housing_type_pages(): void
