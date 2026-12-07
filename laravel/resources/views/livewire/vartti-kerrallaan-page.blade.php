@@ -69,7 +69,7 @@
                         </div>
                         <div class="vk-song-note">
                             <dt>”Olkiluoto kolme, älä laukea nyt”</dt>
-                            <dd>Olkiluoto 3 on Suomen suurin voimala, noin 1&nbsp;600 megawattia. Kun se irtoaa verkosta yllättäen kesken pakkasjakson, seuraavan päivän pörssihinnat nousevat jyrkästi. Kuluvan päivän hinnat on jo päätetty edellisenä päivänä.</dd>
+                            <dd>Olkiluoto 3 on Suomen suurin voimala, noin 1&nbsp;600 megawattia. Kun se irtoaa verkosta yllättäen kesken pakkasjakson, seuraava pörssihuutokauppa hinnoittelee katkon ja hinnat nousevat jyrkästi. Jo julkaistut hinnat eivät enää muutu.</dd>
                         </div>
                         <div class="vk-song-note">
                             <dt>”Hydrologinen tase kääntyi”</dt>

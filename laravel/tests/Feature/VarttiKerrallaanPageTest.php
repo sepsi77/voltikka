@@ -100,6 +100,11 @@ class VarttiKerrallaanPageTest extends TestCase
         $xpath = $this->page();
         $article = '//article[contains(@class,"vk-lr-article")]';
 
+        $lead = $this->texts($xpath, '//p[contains(@class,"vk-lr-lead")]');
+        $this->assertCount(1, $lead);
+        $this->assertStringStartsWith('Vartti kerrallaan kertoo ihmisestä, joka elää pörssisähkön tahdissa.', $lead[0]);
+        $this->assertStringContainsString('Estlink 2:n katkeamiseen jouluna 2024', $lead[0]);
+
         $notes = $xpath->query('//*[@data-song-notes]/div[contains(@class,"vk-song-note")]');
         $this->assertSame(12, $notes->length);
         foreach ($notes as $note) {
