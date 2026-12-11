@@ -8,8 +8,8 @@ use Collator;
 /**
  * The one projection of /postinumerolotto and /postinumerolotto.csv (VOL-77).
  *
- * rows() are DefaultSupplyAreas::rows() plus the municipality names of each row, so the HTML
- * table and the CSV list the same rows in the same order with the same figures. Euro figures come
+ * rows() are DefaultSupplyAreas::rows() plus the municipality names of each row, so the page's
+ * network-area blocks and the CSV list the same rows in the same order with the same figures. Euro figures come
  * only from the reader's *_display values (DefaultSupplyAreas::euros()); this class formats them,
  * it never rounds again.
  */
@@ -145,26 +145,6 @@ final class DefaultSupplyTable
             $to === null => self::date($from).' alkaen',
             default => self::dateRange($from, $to),
         };
-    }
-
-    /**
-     * Energy line of the tariff in force on the check date (tariff_at_check), frozen with the
-     * release: "voimassa 1.10.–31.12.2026: 12,67". Never "nyt": a "now" label turns false on the
-     * day the tariff ends.
-     */
-    public static function atCheckCents(array $row, string $referenceDate): string
-    {
-        return self::validity($row['tariff_at_check'], $row, $referenceDate).': '.self::cents($row['tariff_at_check']['cents_per_kwh']);
-    }
-
-    /** Fee line of tariff_at_check, as atCheckCents(); null when its fee equals the headline fee. */
-    public static function atCheckFee(array $row, string $referenceDate): ?string
-    {
-        $tariff = $row['tariff_at_check'];
-
-        return self::fee($tariff) === self::fee($row['headline_tariff'])
-            ? null
-            : self::validity($tariff, $row, $referenceDate).': '.self::fee($tariff);
     }
 
     /**

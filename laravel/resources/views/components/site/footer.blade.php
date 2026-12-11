@@ -15,6 +15,7 @@
             ['Vertaa sopimuksia', '/sahkosopimus'],
             ['Halvimmat sopimukset', '/sahkosopimus/halvin-sahkosopimus'],
             ['Tarjoukset', '/sahkosopimus/sahkotarjous'],
+            ['Toimitusvelvollinen sähkö', '/postinumerolotto'],
             ['Yrityksille', '/sahkosopimus/yritykselle'],
             ['Sähköyhtiöt', '/sahkosopimus/sahkoyhtiot'],
         ],

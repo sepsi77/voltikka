@@ -24,12 +24,14 @@
         || request()->is('spot-price')
         || request()->is('markkinakatsaus*');
     // The consumption calculator lives under /sahkosopimus but has its own top-level item.
-    $isContractsNavActive = request()->is('sahkosopimus*') && ! $isDataNavActive && ! request()->is('sahkosopimus/laskuri');
+    $isContractsNavActive = (request()->is('sahkosopimus*') && ! $isDataNavActive && ! request()->is('sahkosopimus/laskuri'))
+        || request()->is('postinumerolotto');
 
     $contractLinks = [
         ['label' => 'Vertaa sopimuksia', 'href' => '/sahkosopimus', 'active' => request()->is('sahkosopimus') && ! request()->is('sahkosopimus/*')],
         ['label' => 'Halvimmat sopimukset', 'href' => '/sahkosopimus/halvin-sahkosopimus', 'active' => request()->is('sahkosopimus/halvin-sahkosopimus')],
         ['label' => 'Tarjoukset', 'href' => '/sahkosopimus/sahkotarjous', 'active' => request()->is('sahkosopimus/sahkotarjous')],
+        ['label' => 'Toimitusvelvollinen sähkö', 'href' => '/postinumerolotto', 'active' => request()->is('postinumerolotto')],
         ['label' => 'Pörssisähkö', 'href' => '/sahkosopimus/porssisahko', 'active' => request()->is('sahkosopimus/porssisahko')],
         ['label' => 'Määräaikainen', 'href' => '/sahkosopimus/maaraaikainen', 'active' => request()->is('sahkosopimus/maaraaikainen')],
         ['label' => 'Toistaiseksi voimassa', 'href' => '/sahkosopimus/toistaiseksi', 'active' => request()->is('sahkosopimus/toistaiseksi')],

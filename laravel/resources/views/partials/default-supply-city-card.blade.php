@@ -72,7 +72,7 @@
                 Alla oleva verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
                 Kunnan muut verkkoalueet eivät ole vielä haussa.
             @endif
-            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Taulukossa ovat tarkistamamme verkkoalueet.
+            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Listassa ovat tarkistamamme verkkoalueet.
         </p>
         <ul class="vk-rows ds-city-candidates">
             @foreach ($card['rows'] as $row)
@@ -81,6 +81,6 @@
                 </li>
             @endforeach
         </ul>
-        <p><a href="/postinumerolotto#taulukko" class="vk-inked-link vk-focus">Tarkistettujen verkkoalueiden hinnat: sähkön postinumerolotto →</a></p>
+        <p><a href="/postinumerolotto#alueet" class="vk-inked-link vk-focus">Tarkistettujen verkkoalueiden hinnat: sähkön postinumerolotto →</a></p>
     @endif
 </section>

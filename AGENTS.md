@@ -482,6 +482,7 @@ Every scheduled command that reads an external API and writes the database runs 
 - **Routes**: `/postinumerolotto` (plain GET controller `DefaultSupplyController`, no Livewire, no session; optional `?postinumero=` lookup; any non-empty raw query string, even `?&&`, renders `noindex,follow`), `/postinumerolotto.csv` (`DefaultSupplyCsvController`)
 - What a household pays on the toimitusvelvollinen (default-supply) contract of each network area, and its **torkkumaksu**: the annual cost above the cheapest nationally sold fixed-term contract of at least 12 months. Also a card on city listing pages, page 1 (`partials/default-supply-city-card.blade.php`)
 - Data: the frozen repo file `laravel/resources/default-supply/areas.php`, read and validated by `App\Support\DefaultSupplyAreas`; one projection (`DefaultSupplyTable`) for the page, CSV and card. Published seller prices only (VAT included), never Voltikka's annualised estimate; the comparator is a dated snapshot in the same file, not live. Update procedure (one PR per tariff release): `laravel/resources/default-supply/AGENTS.md`
+- One block per network area (no wide table; user decision 2026-12-12); a matched postcode narrows the list to its areas. Linked from the top bar and footer ("Toimitusvelvollinen sähkö"), the SEO listing pages' "Muut palvelut" and the city card
 
 ## Laravel Architecture
 
