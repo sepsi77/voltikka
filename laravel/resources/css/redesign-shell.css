@@ -454,3 +454,95 @@ a.vk-mobile-menu-item.is-active,
     color: var(--color-snow-white);
     text-decoration-color: currentColor;
 }
+
+/*
+ * Cookie banner (x-site.consent-banner, VOL-76): a night band fixed to the bottom of the
+ * viewport, like the footer sky. Both choices share one button style: rejecting must look
+ * exactly as easy as accepting.
+ */
+.vk-consent {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px max(20px, calc((100vw - 1180px) / 2));
+    border-top: 2px solid var(--color-fox);
+    background-color: var(--color-night);
+    font-family: var(--font-sans);
+    color: var(--color-night-lead);
+}
+
+.vk-consent[hidden] {
+    display: none !important;
+}
+
+.vk-consent-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 760px;
+}
+
+.vk-consent-title {
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: 800;
+    color: var(--color-snow-white);
+}
+
+.vk-consent-text {
+    font-size: var(--text-label);
+    line-height: 21px;
+}
+
+.vk-consent-link {
+    color: var(--color-snow-white);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.vk-consent-actions {
+    display: flex;
+    gap: 12px;
+}
+
+.vk-consent-button {
+    flex: 1 1 0%;
+    min-width: 128px;
+    min-height: 46px;
+    padding: 0 22px;
+    border: 2px solid var(--color-snow-white);
+    border-radius: var(--radius-button);
+    background-color: var(--color-snow-white);
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+.vk-consent-button:hover {
+    background-color: var(--color-night-lead);
+    border-color: var(--color-night-lead);
+}
+
+@media (min-width: 768px) {
+    .vk-consent {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 40px;
+    }
+
+    .vk-consent-actions {
+        flex-shrink: 0;
+    }
+
+    .vk-consent-button {
+        flex: 0 0 auto;
+    }
+}

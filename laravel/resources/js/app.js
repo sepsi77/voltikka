@@ -1,6 +1,7 @@
 import './bootstrap';
 import './analytics-tracking';
 import { createAttributionManager } from './attribution';
+import { createCookieConsent } from './cookie-consent';
 import { createContractOrderClickTracker, createEventSender } from './first-party-analytics';
 import { createPageFeedback } from './page-feedback';
 
@@ -9,6 +10,8 @@ const contractOrderClickTracker = createContractOrderClickTracker({
     windowObject: window,
     attributionManager,
 });
+
+createCookieConsent({ windowObject: window }).start();
 
 attributionManager.refresh();
 

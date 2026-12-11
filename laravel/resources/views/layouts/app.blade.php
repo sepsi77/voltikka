@@ -5,7 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
         {{-- Google Tag Manager loads Plausible; app events reach it as dataLayer `voltikka_event` pushes. --}}
+        {{-- Consent Mode v2 defaults (resources/js/consent-default.js) must reach the data layer before gtm.js. --}}
         @if ($gtmContainerId = config('services.google_tag_manager.container_id'))
+        <script>{!! file_get_contents(resource_path('js/consent-default.js')) !!}</script>
         <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
         new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
         j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
@@ -207,6 +209,10 @@
         </main>
 
         <x-site.footer />
+
+        @if ($gtmContainerId)
+            <x-site.consent-banner />
+        @endif
 
         @livewireScripts
         <script>

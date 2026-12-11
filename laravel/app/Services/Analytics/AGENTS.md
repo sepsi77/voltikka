@@ -76,7 +76,18 @@ User decisions (2026-10-28, `../../../../tasks/site-feedback/`): every public pa
 
 Plausible is not in the app code. `resources/views/layouts/app.blade.php` loads the GTM container from `services.google_tag_manager.container_id` (`GTM_CONTAINER_ID`); without an ID no GTM script renders. Plausible is a tag in that container (setup: `../../../../tasks/google-tag-manager/gtm-setup.md`).
 
-- `../../../resources/js/analytics-tracking.js` owns `window.voltikkaTrack(eventName, { props })`, the Alpine `$track` magic, the Livewire `dispatch('track', eventName:, props:)` bridge and the 30-second `Engaged` event. Every call site goes through it; do not call `window.plausible` or push to `dataLayer` elsewhere.
+- `../../../resources/js/analytics-tracking.js` owns `window.voltikkaTrack(eventName, { props })`, the Alpine `$track` magic, the Livewire `dispatch('track', eventName:, props:)` bridge and the 30-second `Engaged` event. Every call site goes through it; do not call `window.plausible` or push to `dataLayer` elsewhere (the one exception is the consent script below).
 - Each call pushes `{ event_props: null }` and then `{ event: 'voltikka_event', event_name, event_props }`. The fixed GTM event name lets one trigger forward all events; the reset is needed because GTM merges nested objects across pushes, so an old key would otherwise leak into a later event.
 - Only values inside `props` are sent. Props carry codes and ids only, never visitor text.
 - `tests/JavaScript/analytics-tracking.test.js` checks the push shape; `tests/Feature/GoogleTagManagerLayoutTest.php` checks the container snippet.
+
+## Cookie consent
+
+User decision 2026-12-11 (VOL-76): Google Analytics (GA4) and Google Ads will run as GTM tags, and they set cookies, so the site asks for consent with Google Consent Mode v2. Plausible needs no consent and keeps running for everyone.
+
+- `../../../resources/js/consent-default.js` is a plain script that the layout inlines in `<head>` before the GTM snippet (only when a container ID is set). It defines `window.gtag`, sends `consent default` with `ad_storage`, `ad_user_data`, `ad_personalization` and `analytics_storage` denied and `security_storage` granted, and sets `ads_data_redaction`. A stored choice in `localStorage` key `voltikka_consent_v1` (`{choice: 'granted'|'denied', at}`), younger than 365 days, is applied at once with `consent update`, still before `gtm.js`. It must stay inline and before GTM: a Vite module runs too late for the default.
+- `window.voltikkaConsent.set(choice)` stores the choice, sends `consent update` and pushes `{ event: 'voltikka_consent', consent_choice }` for GTM triggers. One choice covers all four signals (user decision: Accept / Reject only, no per-category settings).
+- `../../../resources/views/components/site/consent-banner.blade.php` is rendered hidden for every visitor, so shared cached HTML stays the same; `../../../resources/js/cookie-consent.js` shows it when there is no valid stored choice, and any `[data-consent-open]` button (footer "Evästeasetukset", `/tietosuoja`) opens it again. Hyväksy and Hylkää share one button style on purpose: rejecting must be as easy as accepting.
+- `/tietosuoja` describes the banner, the Google cookies (`_ga`, `_ga_*`, `_gcl_au`) and the stored choice. Change it together with any change to the tags or signals.
+- In GTM, the GA4 and Google Ads tags read Consent Mode by themselves. A non-Google tag that sets cookies needs a consent check (`ad_storage` / `analytics_storage`) or the `voltikka_consent` trigger.
+- Tests: `tests/JavaScript/consent-default.test.js` runs the inline script in a sandbox; `tests/Feature/GoogleTagManagerLayoutTest.php` checks its order before the container snippet and the banner markup.
