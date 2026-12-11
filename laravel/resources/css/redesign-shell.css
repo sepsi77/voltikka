@@ -548,6 +548,8 @@ body {
     .vk-consent {
         flex-direction: row;
         align-items: center;
+        /* safe: in a short window the overflowing text stays reachable by scrolling. */
+        align-items: safe center;
         justify-content: space-between;
         gap: 40px;
     }
