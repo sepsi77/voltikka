@@ -20,7 +20,7 @@
     $filtered = in_array($lookup['status'] ?? null, ['whole', 'split'], true);
     $shown = $filtered ? array_values(array_filter($rows, fn (array $row) => in_array($row['network_company'], $matched, true))) : $rows;
     $annual5000 = array_map(fn (array $row) => $row['presets'][5000]['annual_cost_display'], $rows);
-    // Used only when there are rows; the explainer leaves the range out otherwise.
+    // The explainer states the range only when the areas differ; null without rows.
     $cheapest = $annual5000 === [] ? null : min($annual5000);
     $dearest = $annual5000 === [] ? null : max($annual5000);
 @endphp
@@ -68,7 +68,7 @@
                         Jokaisella sähköverkkoalueella on yksi toimitusvelvollinen myyjä, yleensä alueen suurin
                         sähkönmyyjä. Sen on myytävä sähköä alueen kotitalouksille julkisella hinnalla. Myyjä päättää
                         hinnan itse.
-                        @if ($rows !== [])
+                        @if ($rows !== [] && $cheapest < $dearest)
                             Hinnat eroavat paljon: {{ Table::kwh(5000) }}&nbsp;kWh:n vuosikulutuksella
                             {{ Table::euros($cheapest) }}&nbsp;eurosta {{ Table::euros($dearest) }}&nbsp;euroon vuodessa.
                         @endif
