@@ -767,7 +767,7 @@ return [
                 ['cents_per_kwh' => 30.00, 'eur_per_month' => 4.65, 'valid_from' => '2026-12-01', 'valid_to' => '2026-12-31'],
                 ['cents_per_kwh' => 30.00, 'eur_per_month' => 4.65, 'valid_from' => '2027-01-01', 'valid_to' => null],
             ],
-            'source_url' => 'https://parikkalanvalo.fi/wp-content/uploads/2026/11/ParikkalanValo_myyntihinnasto_1.-31.12.2026.pdf',
+            'source_url' => 'https://parikkalanvalo.fi/wp-content/uploads/2026/11/ParikkalanValo_myyntihinnasto_1.1.2027.pdf',
             'checked_on' => '2026-12-11',
             'note' => null,
         ],
