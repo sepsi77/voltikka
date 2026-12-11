@@ -16,6 +16,11 @@ use InvalidArgumentException;
  * - Dates: reference_date is the first day of a month; a tariff starts on the first day of a month
  *   and ends (valid_to) on the last day of a month; a row's tariffs do not overlap; network_company
  *   is unique. So a mid-month change can never be priced silently as a whole month.
+ * - The earliest tariff of a row may have valid_from null: its start is not published, and it is in
+ *   force on the row's checked_on (decision of 2026-12-11, plan revision 6). At most one per row; it
+ *   sorts first (null is the earliest start in every comparison); its valid_to is null or not before
+ *   checked_on. In the month sum it counts as in force from the start of the window. The CSV leaves
+ *   its valid_from empty; the HTML shows no start dates.
  * - municipalities_source_url and municipalities_checked_on (the network company's own page that
  *   lists its municipalities): both required when either municipality list is non-empty, both
  *   null when both are empty. A row with empty lists stays in rows() but never matches
@@ -246,10 +251,23 @@ final class DefaultSupplyAreas
             throw new InvalidArgumentException("Default-supply data: {$label} field tariffs needs at least one tariff.");
         }
         $tariffs = array_map(fn ($tariff, $i) => self::tariff($tariff, "{$label} tariffs[{$i}]"), $tariffs, array_keys($tariffs));
-        usort($tariffs, fn (array $a, array $b) => $a['valid_from'] <=> $b['valid_from']);
+        $unstarted = array_keys(array_filter($tariffs, fn (array $t) => $t['valid_from'] === null));
+        if (count($unstarted) > 1) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field valid_from: at most one tariff may have a null (unpublished) start.");
+        }
+        foreach ($unstarted as $i) {
+            if ($tariffs[$i]['valid_to'] !== null && $tariffs[$i]['valid_to'] < $checkedOn) {
+                throw new InvalidArgumentException("Default-supply data: {$label} tariffs[{$i}] field valid_to: a tariff with a null valid_from must be in force on checked_on {$checkedOn}.");
+            }
+        }
+        // Null (start not published) sorts first: it is the earliest start in every comparison.
+        usort($tariffs, fn (array $a, array $b) => ($a['valid_from'] ?? '') <=> ($b['valid_from'] ?? ''));
         for ($i = 1; $i < count($tariffs); $i++) {
             $previousEnd = $tariffs[$i - 1]['valid_to'];
             if ($previousEnd === null || $previousEnd >= $tariffs[$i]['valid_from']) {
+                if ($tariffs[$i - 1]['valid_from'] === null) {
+                    throw new InvalidArgumentException("Default-supply data: {$label} field valid_from: the tariff with a null valid_from must be the earliest; it overlaps the tariff starting {$tariffs[$i]['valid_from']}.");
+                }
                 throw new InvalidArgumentException("Default-supply data: {$label} has overlapping tariffs (starting {$tariffs[$i - 1]['valid_from']} and {$tariffs[$i]['valid_from']}).");
             }
         }
@@ -257,7 +275,7 @@ final class DefaultSupplyAreas
         $headline = self::inForceOn($tariffs, $this->referenceDate);
         $covers = $headline !== null;
         if ($headline === null) {
-            $earlier = array_values(array_filter($tariffs, fn (array $t) => $t['valid_from'] <= $this->referenceDate));
+            $earlier = array_values(array_filter($tariffs, fn (array $t) => ($t['valid_from'] ?? '') <= $this->referenceDate));
             if ($earlier === []) {
                 throw new InvalidArgumentException("Default-supply data: {$label} has no tariff starting on or before the reference date {$this->referenceDate}.");
             }
@@ -278,7 +296,7 @@ final class DefaultSupplyAreas
             $day = $first->format('Y-m-d');
             $tariff = self::inForceOn($tariffs, $day);
             if ($tariff === null) {
-                $started = array_values(array_filter($tariffs, fn (array $t) => $t['valid_from'] < $day));
+                $started = array_values(array_filter($tariffs, fn (array $t) => ($t['valid_from'] ?? '') < $day));
                 $tariff = end($started);
                 $last = count($assumed) - 1;
                 if ($last >= 0 && $assumed[$last]['to'] === $first->modify('-1 day')->format('Y-m-d')) {
@@ -336,7 +354,7 @@ final class DefaultSupplyAreas
     {
         $match = null;
         foreach ($tariffs as $tariff) {
-            if ($tariff['valid_from'] <= $date && ($tariff['valid_to'] === null || $date <= $tariff['valid_to'])) {
+            if (($tariff['valid_from'] ?? '') <= $date && ($tariff['valid_to'] === null || $date <= $tariff['valid_to'])) {
                 $match = $tariff;
             }
         }
@@ -345,7 +363,9 @@ final class DefaultSupplyAreas
     }
 
     /**
-     * @return array{cents_per_kwh: float, eur_per_month: ?float, eur_per_year: ?float, monthly_fee_eur: float, valid_from: string, valid_to: ?string}
+     * valid_from null = start not published (checked against checked_on and the other tariffs in buildRow()).
+     *
+     * @return array{cents_per_kwh: float, eur_per_month: ?float, eur_per_year: ?float, monthly_fee_eur: float, valid_from: ?string, valid_to: ?string}
      */
     private static function tariff(mixed $tariff, string $label): array
     {
@@ -365,15 +385,19 @@ final class DefaultSupplyAreas
                 throw new InvalidArgumentException("Default-supply data: {$label} field {$field} must not be negative.");
             }
         }
-        $from = self::requireDate($tariff['valid_from'] ?? null, "{$label} field valid_from");
-        if (! str_ends_with($from, '-01')) {
+        // The key is required; an explicit null means the start is not published.
+        if (! array_key_exists('valid_from', $tariff)) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field valid_from is missing (use null when the start is not published).");
+        }
+        $from = $tariff['valid_from'] === null ? null : self::requireDate($tariff['valid_from'], "{$label} field valid_from");
+        if ($from !== null && ! str_ends_with($from, '-01')) {
             throw new InvalidArgumentException("Default-supply data: {$label} field valid_from must be the first day of a month.");
         }
         $to = ($tariff['valid_to'] ?? null) === null ? null : self::requireDate($tariff['valid_to'], "{$label} field valid_to");
         if ($to !== null && $to !== (new DateTimeImmutable($to))->format('Y-m-t')) {
             throw new InvalidArgumentException("Default-supply data: {$label} field valid_to must be the last day of a month.");
         }
-        if ($to !== null && $to < $from) {
+        if ($to !== null && $from !== null && $to < $from) {
             throw new InvalidArgumentException("Default-supply data: {$label} field valid_to is before valid_from.");
         }
         $perMonth = $feeField === 'eur_per_month' ? (float) $tariff['eur_per_month'] : null;

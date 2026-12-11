@@ -285,6 +285,43 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['486', '2027-02-01/2027-03-31', $disclosure], [$record['annual_cost_eur_5000'], $record['assumed_periods'], $record['assumed_prices_note']]);
     }
 
+    public function test_a_null_start_tariff_in_table_lookup_and_csv(): void
+    {
+        // Start of 12.67 c not published (in force on 11.12.2026), 18.50 c from 1.1.2027: 984 € at 5,000 kWh.
+        $this->bindSingle([
+            ['cents_per_kwh' => 12.67, 'eur_per_month' => 4.90, 'valid_from' => null, 'valid_to' => '2026-12-31'],
+            ['cents_per_kwh' => 18.50, 'eur_per_month' => 4.90, 'valid_from' => '2027-01-01', 'valid_to' => null],
+        ]);
+
+        $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
+        $row = self::tableRows($response)[0];
+        $this->assertSame('984 €', $row['Vuodessa, 5 000 kWh']);
+        $this->assertSame('18,50 31.12.2026 asti 12,67', $row['Energia, c/kWh']);
+        $this->assertStringContainsString('voimassa 1.1.2027', self::resultText($response));
+
+        $csv = $this->get('/postinumerolotto.csv')->assertOk()->streamedContent();
+        $this->assertStringContainsString('# tariff_valid_from ja tariff_at_check_valid_from: tyhjä = myyjä ei ole julkaissut hinnan alkamispäivää; hinta oli voimassa tarkistuspäivänä (checked_on).', $csv);
+        $record = self::csvRecords($csv)[0];
+        $this->assertSame(['2027-01-01', '12.67', '', '2026-12-31', '984'], [$record['tariff_valid_from'], $record['tariff_at_check_cents_per_kwh'], $record['tariff_at_check_valid_from'], $record['tariff_at_check_valid_to'], $record['annual_cost_eur_5000']]);
+    }
+
+    public function test_a_null_start_tariff_ending_before_the_reference_date_reads_correctly(): void
+    {
+        // Only tariff: start not published, ends 31.12.2026 → held for the whole window. 12 × 50 + 36 = 636 €.
+        $this->bindSingle([['cents_per_kwh' => 12.0, 'eur_per_month' => 3.0, 'valid_from' => null, 'valid_to' => '2026-12-31']]);
+
+        $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
+        $text = self::resultText($response);
+        $this->assertStringContainsString('hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei ole vielä julkaistu)', $text);
+        $this->assertStringContainsString('hinta tiedossa 31.12.2026 asti; sen jälkeen oletamme saman hinnan', $text);
+        $row = self::tableRows($response)[0];
+        $this->assertSame('12,00 hinta 11.12.2026', $row['Energia, c/kWh']);
+        $this->assertSame('636 €', $row['Vuodessa, 5 000 kWh']);
+
+        $record = self::csvRecords($this->get('/postinumerolotto.csv')->assertOk()->streamedContent())[0];
+        $this->assertSame(['', '2026-12-31', '0', '2027-01-01/2027-12-31'], [$record['tariff_valid_from'], $record['tariff_valid_to'], $record['tariff_in_force_on_reference_date'], $record['assumed_periods']]);
+    }
+
     public function test_a_fee_change_inside_the_window_through_the_page(): void
     {
         // Energy 10 c all year; fee 3 €/kk to June, 6 €/kk from July: fees 54 €.

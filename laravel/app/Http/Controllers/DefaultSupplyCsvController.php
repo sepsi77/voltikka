@@ -32,6 +32,7 @@ class DefaultSupplyCsvController extends Controller
             fputcsv($out, ["# Lähde: {$source}"]);
             fputcsv($out, ["# Hinnat: voimassa {$referenceDate} (reference_date). Jos myyjä ei ole julkaissut sitä päivää koskevaa hintaa, viimeisin julkaistu hinta (tariff_in_force_on_reference_date=0)."]);
             fputcsv($out, ['# tariff_at_check_*: hinta, joka oli voimassa tarkistuspäivänä (checked_on), kun se on eri kuin yllä; voimassaolo tariff_at_check_valid_from–tariff_at_check_valid_to. Tyhjä, kun sama.']);
+            fputcsv($out, ['# tariff_valid_from ja tariff_at_check_valid_from: tyhjä = myyjä ei ole julkaissut hinnan alkamispäivää; hinta oli voimassa tarkistuspäivänä (checked_on).']);
             fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'odottaa tarkistusta')]);
             fputcsv($out, ['# municipalities: verkkoyhtiön omalta sivulta (municipalities_source_url); tyhjä, kun verkkoyhtiö ei julkaise kuntiaan.']);
             fputcsv($out, ['# Hinnat sisältävät arvonlisäveron 25,5 %. Siirtomaksut eivät ole mukana.']);

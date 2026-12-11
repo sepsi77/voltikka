@@ -58,7 +58,7 @@ class DefaultSupplyAreasTest extends TestCase
         ];
     }
 
-    private static function tariff(float $cents, float $fee, string $from, ?string $to): array
+    private static function tariff(float $cents, float $fee, ?string $from, ?string $to): array
     {
         return ['cents_per_kwh' => $cents, 'eur_per_month' => $fee, 'valid_from' => $from, 'valid_to' => $to];
     }
@@ -241,6 +241,63 @@ class DefaultSupplyAreasTest extends TestCase
         $this->assertSame([254, 554, 1854], array_map(fn (int $kwh) => $row['presets'][$kwh]['annual_cost_display'], DefaultSupplyAreas::PRESETS));
         $this->assertSame([-46, -46, -146], array_map(fn (int $kwh) => $row['presets'][$kwh]['torkkumaksu_display'], DefaultSupplyAreas::PRESETS));
         $this->assertSame([], $row['assumed_periods']);
+    }
+
+    public function test_a_null_start_tariff_counts_from_the_start_of_the_window(): void
+    {
+        // Start not published, in force on checked_on (2026-12-11) until 28.2.2027; 8 c from March.
+        // Σ c = 2 × 12 + 10 × 8 = 104; 5000 × 104 / 1200 = 433.333… + 12 × 3 = 469.333… → 469.
+        $row = (new DefaultSupplyAreas(self::data([self::area('N Verkko', ['tariffs' => [
+            self::tariff(8.0, 3.0, '2027-03-01', null),
+            self::tariff(12.0, 3.0, null, '2027-02-28'),
+        ]])])))->rows()[0];
+
+        $this->assertEqualsWithDelta(469.333333, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertSame(469, $row['presets'][5000]['annual_cost_display']);
+        $this->assertSame([null, '2027-03-01'], array_column($row['tariffs'], 'valid_from'));
+        $this->assertSame(12.0, $row['headline_tariff']['cents_per_kwh']);
+        $this->assertTrue($row['headline_covers_reference_date']);
+        $this->assertNull($row['tariff_at_check']);
+        $this->assertSame([], $row['assumed_periods']);
+    }
+
+    public function test_a_null_start_tariff_followed_by_an_announced_tariff(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('V Verkko', ['tariffs' => [
+            self::tariff(12.67, 4.90, null, '2026-12-31'),
+            self::tariff(18.50, 4.90, '2027-01-01', null),
+        ]])])))->rows()[0];
+
+        // The window is all 18.50 c: 18.50 × 50 + 58.8 = 983.8 → 984; the null-start tariff is the check-date tariff.
+        $this->assertEqualsWithDelta(983.8, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertSame(984, $row['presets'][5000]['annual_cost_display']);
+        $this->assertSame(18.50, $row['headline_tariff']['cents_per_kwh']);
+        $this->assertSame(12.67, $row['tariff_at_check']['cents_per_kwh']);
+        $this->assertNull($row['tariff_at_check']['valid_from']);
+        $this->assertSame([], $row['assumed_periods']);
+    }
+
+    public function test_an_open_null_start_tariff_gives_the_single_rate_formula(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('O Verkko', [
+            'tariffs' => [self::tariff(10.0, 5.0, null, null)],
+        ])])))->rows()[0];
+
+        // 10 × 50 + 60 = 560
+        $this->assertEqualsWithDelta(560.0, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertTrue($row['headline_covers_reference_date']);
+        $this->assertNull($row['tariff_at_check']);
+        $this->assertSame([], $row['assumed_periods']);
+    }
+
+    public function test_a_null_start_tariff_ending_before_the_reference_date_is_held(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('E Verkko', [
+            'tariffs' => [self::tariff(12.0, 3.0, null, '2026-12-31')],
+        ])])))->rows()[0];
+
+        $this->assertFalse($row['headline_covers_reference_date']);
+        $this->assertSame([['from' => '2027-01-01', 'to' => '2027-12-31', 'held_until' => '2026-12-31', 'trailing' => true]], $row['assumed_periods']);
     }
 
     public function test_one_open_ended_tariff_gives_the_single_rate_formula(): void
@@ -428,7 +485,23 @@ class DefaultSupplyAreasTest extends TestCase
             'no tariffs' => [self::data([self::area('M Verkko', ['tariffs' => []])]), 'areas[0] (M Verkko) field tariffs'],
             'string price' => [self::data([self::area('M Verkko', ['tariffs' => [['cents_per_kwh' => '10,0'] + $tariff]])]), 'tariffs[0] field cents_per_kwh'],
             'missing fee' => [self::data([self::area('M Verkko', ['tariffs' => [array_diff_key($tariff, ['eur_per_month' => 0])]])]), 'tariffs[0] field eur_per_month'],
-            'missing valid_from' => [self::data([self::area('M Verkko', ['tariffs' => [['valid_from' => null] + $tariff]])]), 'tariffs[0] field valid_from'],
+            'missing valid_from' => [self::data([self::area('M Verkko', ['tariffs' => [array_diff_key($tariff, ['valid_from' => 0])]])]), 'tariffs[0] field valid_from is missing'],
+            'two null starts' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, null, '2026-12-31'),
+                self::tariff(11.0, 5.0, null, null),
+            ]])]), 'areas[0] (M Verkko) field valid_from: at most one'],
+            'null start not the earliest' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, '2026-01-01', '2026-06-30'),
+                self::tariff(11.0, 5.0, null, '2026-12-31'),
+            ]])]), 'areas[0] (M Verkko) field valid_from: the tariff with a null valid_from must be the earliest'],
+            'open null start before a later tariff' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, null, null),
+                self::tariff(11.0, 5.0, '2027-01-01', null),
+            ]])]), 'the tariff with a null valid_from must be the earliest'],
+            'null start ending before checked_on' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, null, '2026-11-30'),
+                self::tariff(11.0, 5.0, '2026-12-01', null),
+            ]])]), 'areas[0] (M Verkko) tariffs[0] field valid_to: a tariff with a null valid_from must be in force on checked_on 2026-12-11'],
             'integer municipality code' => [self::data([self::area('M Verkko', ['municipality_codes' => [91]])]), 'field municipality_codes'],
             'short municipality code' => [self::data([self::area('M Verkko', ['partial_municipality_codes' => ['91']])]), 'field partial_municipality_codes'],
             'municipality code with a newline' => [self::data([self::area('M Verkko', ['municipality_codes' => ["091\n"]])]), 'field municipality_codes'],

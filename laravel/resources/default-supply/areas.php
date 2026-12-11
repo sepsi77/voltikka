@@ -2,7 +2,8 @@
 
 /*
  * Default-supply (toimitusvelvollinen) electricity by network area, for /postinumerolotto (VOL-77).
- * App\Support\DefaultSupplyAreas reads and validates this file; a malformed row stops the app.
+ * App\Support\DefaultSupplyAreas reads and validates this file when it is first resolved: a malformed
+ * row throws an exception naming the row and field (the tests resolve it, so they catch it first).
  *
  * - Prices are published household prices with VAT 25.5 % included: cents_per_kwh in c/kWh and
  *   exactly one of eur_per_month (€/month) or eur_per_year (€/year), as the seller publishes it
@@ -10,6 +11,10 @@
  * - Dates are Y-m-d strings. A tariff starts on the first day of a month (valid_from) and ends on
  *   the last day of a month (valid_to); valid_to null means no announced end. A row's tariffs must
  *   not overlap. reference_date is the first day of a month.
+ * - valid_from null: the start is not published, and the tariff is in force on checked_on. Only the
+ *   earliest tariff of a row may have it (at most one per row); its valid_to is null or not before
+ *   checked_on. It counts as in force from the start of the 12-month window. The CSV leaves its
+ *   start empty. Every later tariff keeps a first-of-month valid_from.
  * - municipalities_source_url / municipalities_checked_on: the network company's own page listing
  *   its municipalities and its check date. Both required when either municipality list is
  *   non-empty; both null when the network company does not publish its municipalities (the row
