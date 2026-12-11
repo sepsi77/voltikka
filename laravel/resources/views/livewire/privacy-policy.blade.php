@@ -62,7 +62,7 @@
                     </p>
                     <p class="vk-lr-text">
                         Käytämme sivuston käytön mittaamiseen Plausible Analytics -palvelua ja Voltikan mainonnan mittaamiseen
-                        Google Adsia, ellet hylkää sitä (katso <a href="#evasteet" class="vk-text-link vk-focus">evästeet</a>).
+                        ja kohdentamiseen Google Adsia, ellet hylkää evästeitä (katso <a href="#evasteet" class="vk-text-link vk-focus">evästeet</a>).
                         Lisäksi tallennamme tiedon siitä,
                         kun kävijä siirtyy sopimussivulta sähköyhtiön tilaussivulle. Mittaus ei vahvista, että tilaussivu avautui
                         tai että kävijä teki sopimuksen.
@@ -104,7 +104,8 @@
                     <p class="vk-lr-text">
                         Tag Manager lataa lisäksi Google Adsin, ellet ole hylännyt evästeitä. Google Ads mittaa, mitä Voltikan
                         omista Google-mainoksista seuraa, ja Google voi näyttää Voltikan mainoksia sivustolla käyneille. Kun
-                        valitset Hylkää, Google Ads ei enää lataudu eikä tallenna evästeitä selaimeesi.
+                        valitset Hylkää, Google Ads ei lataudu seuraavilla avaamillasi sivuilla. Sivulla, jolla teit valinnan,
+                        se on voinut jo latautua ja tallentaa evästeitä.
                     </p>
                     <p class="vk-lr-text">
                         Voltikan oma analytiikka mittaa sopimussivujen tilaussivulinkkien käyttöä. Selain säilyttää liikenteen
@@ -134,7 +135,9 @@
                     <p class="vk-lr-text">
                         Voltikka kertoo evästeistä ensimmäisellä käynnillä. Google Adsin evästeet ovat käytössä, ellet valitse
                         Hylkää. Molemmat valinnat ovat yhtä helppoja, ja sivusto toimii samoin kummallakin valinnalla. Jos et
-                        valitse kumpaakaan, ilmoitus sulkeutuu 20 sekunnin kuluttua ja näkyy uudelleen seuraavalla käynnillä.
+                        tee valintaa, ilmoitus sulkeutuu 20 sekunnin kuluttua ja pysyy piilossa selainistunnon loppuun. Se ei
+                        sulkeudu, kun hiiren osoitin tai näppäimistön kohdistus on ilmoituksessa. Evästeasetuksista avattu
+                        ilmoitus ei sulkeudu itsestään.
                     </p>
                     <p class="vk-lr-text">
                         Osa sivuista käyttää välttämättömiä istunto- ja tietoturvaevästeitä, joita sivujen toiminta
@@ -151,8 +154,9 @@
                         kunnes ne vanhenevat tai poistat ne selaimen asetuksista.
                     </p>
                     <p class="vk-lr-text">
-                        Valintasi tallennetaan selaimen paikalliseen tallennustilaan avaimella <code>voltikka_consent_v1</code>.
-                        Kysymme uudelleen 12 kuukauden kuluttua.
+                        Valintasi tallennetaan selaimen paikalliseen tallennustilaan avaimella <code>voltikka_consent_v1</code>,
+                        ja se on voimassa 12 kuukautta. Sen jälkeen Google Adsin evästeet ovat taas käytössä, ellet valitse
+                        uudelleen Hylkää.
                         @if (config('services.google_tag_manager.container_id'))
                             <button type="button" data-consent-open class="vk-text-link vk-focus">Muuta evästevalintaa</button>
                         @endif

@@ -7,7 +7,7 @@
 // the rest of the browser session (sessionStorage), so it asks again on a later visit. The
 // granted default then stays in force (user decision 2026-12-11). It does not hide while the
 // pointer is over it or focus is inside it, and a banner opened from Evästeasetukset never
-// hides on its own.
+// hides on its own. A page restored from the back/forward cache follows the session flag.
 //
 // While the banner is open, --vk-consent-height on <html> holds its height. redesign-shell.css
 // uses it to keep the end of the page, focused elements and the contract-detail sticky bar
@@ -155,6 +155,15 @@ export function createCookieConsent({ windowObject, autoHideMs = AUTO_HIDE_MS })
                     hide();
                 } else {
                     prompt();
+                }
+            });
+
+            // A page restored from the back/forward cache keeps its old DOM. If the banner hid
+            // itself on a later page of this session, hide this restored copy too.
+            windowObject.addEventListener('pageshow', (event) => {
+                if (event.persisted && !opener && hiddenThisSession()) {
+                    cancelAutoHide();
+                    hide();
                 }
             });
 

@@ -19,9 +19,15 @@ function setup({ choice = null, sessionHidden = false, sessionBlocked = false } 
     });
     choiceButton.closest = (selector) => (selector === '[data-consent-choice]' ? choiceButton : null);
     choiceButton.dataset = { consentChoice: 'denied' };
+    const styles = new Map();
     const documentObject = {
         activeElement: null,
-        documentElement: { style: { setProperty() {}, removeProperty() {} } },
+        documentElement: {
+            style: {
+                setProperty: (name, value) => styles.set(name, value),
+                removeProperty: (name) => styles.delete(name),
+            },
+        },
         querySelector: () => banner,
         addEventListener: (type, listener) => {
             listeners[`document:${type}`] = listener;
@@ -68,7 +74,11 @@ function setup({ choice = null, sessionHidden = false, sessionBlocked = false } 
 
     createCookieConsent({ windowObject }).start();
 
-    return { banner, choiceButton, documentObject, listeners, sessionValues, consent, tick, pending };
+    const openButton = Object.assign(new Element(), {
+        closest: (selector) => (selector === '[data-consent-open]' ? openButton : null),
+    });
+
+    return { banner, choiceButton, openButton, documentObject, listeners, sessionValues, styles, consent, tick, pending };
 }
 
 test('a first-visit banner hides itself after 20 s and stays hidden for the session', () => {
@@ -120,11 +130,7 @@ test('a choice cancels the timer', () => {
 });
 
 test('a banner opened from Evästeasetukset never hides on its own', () => {
-    const { banner, listeners, pending } = setup({ choice: 'granted' });
-    const openButton = {
-        closest: (selector) => (selector === '[data-consent-open]' ? openButton : null),
-    };
-    Object.setPrototypeOf(openButton, banner.constructor.prototype);
+    const { banner, openButton, listeners, pending } = setup({ choice: 'granted' });
 
     listeners['document:click']({ target: openButton });
 
@@ -138,4 +144,56 @@ test('without session storage the banner still hides after 20 s on the current p
     assert.equal(banner.hidden, false);
     tick();
     assert.equal(banner.hidden, true);
+});
+
+test('a choice made in another tab hides the prompt, cancels its timer and frees the reserved space', () => {
+    const { banner, listeners, styles, consent, pending } = setup();
+
+    assert.equal(styles.get('--vk-consent-height'), '120px');
+    consent.choice = 'denied';
+    listeners['voltikka-consent-change']();
+
+    assert.equal(banner.hidden, true);
+    assert.equal(pending(), 0);
+    assert.equal(styles.has('--vk-consent-height'), false);
+
+    // Cleared again in that tab: one new prompt with one timer.
+    consent.choice = null;
+    listeners['voltikka-consent-change']();
+
+    assert.equal(banner.hidden, false);
+    assert.equal(pending(), 1);
+});
+
+test('a choice made in another tab leaves a banner opened from Evästeasetukset open', () => {
+    const { banner, openButton, listeners, consent } = setup({ choice: 'granted' });
+
+    listeners['document:click']({ target: openButton });
+    consent.choice = 'denied';
+    listeners['voltikka-consent-change']();
+
+    assert.equal(banner.hidden, false);
+});
+
+test('a page restored from the back/forward cache hides its prompt once the session flag is set', () => {
+    const { banner, listeners, sessionValues, styles, pending } = setup();
+
+    // The banner hid itself on a later page; then the visitor goes Back.
+    sessionValues.set('voltikka_consent_banner_hidden', '1');
+    listeners.pageshow({ persisted: false });
+    assert.equal(banner.hidden, false);
+
+    listeners.pageshow({ persisted: true });
+    assert.equal(banner.hidden, true);
+    assert.equal(pending(), 0);
+    assert.equal(styles.has('--vk-consent-height'), false);
+});
+
+test('a restored page keeps a banner opened from Evästeasetukset', () => {
+    const { banner, openButton, listeners } = setup({ choice: 'granted', sessionHidden: true });
+
+    listeners['document:click']({ target: openButton });
+    listeners.pageshow({ persisted: true });
+
+    assert.equal(banner.hidden, false);
 });
