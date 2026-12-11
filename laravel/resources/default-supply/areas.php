@@ -1,0 +1,50 @@
+<?php
+
+/*
+ * Default-supply (toimitusvelvollinen) electricity by network area, for /postinumerolotto (VOL-77).
+ * App\Support\DefaultSupplyAreas reads and validates this file; a malformed row stops the app.
+ *
+ * - Prices are published household prices with VAT 25.5 % included: cents_per_kwh in c/kWh,
+ *   eur_per_month in €/month (the fee for the smallest main fuse when it depends on fuse size).
+ * - Dates are Y-m-d strings. valid_to null means the tariff has no announced end.
+ * - Municipality codes are 3-digit strings with leading zeros ('091', '905'), equal to
+ *   postcodes.municipal_code. municipality_codes: the network area covers the whole municipality;
+ *   partial_municipality_codes: it covers only part of it.
+ * - Only rows whose tariffs were verified on the seller's own page go in, with that page as
+ *   source_url and the check date as checked_on.
+ * - reference_date: the headline tariff is the one in force on this date.
+ * - comparator: dated snapshot of the cheapest nationally sold household fixed-term contract of at
+ *   least 12 months per preset (12-month total in euros). A null total_eur means pending.
+ */
+
+return [
+    'reference_date' => '2027-01-01',
+
+    // Pending: the lead verifies the comparator against the sellers' terms before the release.
+    // Until then every total_eur is null and the reader returns no torkkumaksu.
+    'comparator' => [
+        'checked_on' => null,
+        'presets' => [
+            2000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
+            5000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
+            18000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
+        ],
+    ],
+
+    'areas' => [
+        [
+            'network_company' => 'Vaasan Sähköverkko Oy',
+            'seller' => 'Vaasan Sähkö Myynti Oy',
+            'product' => 'Toimitusvelvollinen Perussähkö',
+            'contract_id' => 'duxuxz-vaasan-sahko-myynti-oy-toimitusvelvollinen-perussahko',
+            'municipality_codes' => [],
+            'partial_municipality_codes' => [],
+            'tariffs' => [
+                ['cents_per_kwh' => 12.67, 'eur_per_month' => 4.90, 'valid_from' => '2026-10-01', 'valid_to' => '2026-12-31'],
+                ['cents_per_kwh' => 18.50, 'eur_per_month' => 4.90, 'valid_from' => '2027-01-01', 'valid_to' => '2027-03-31'],
+            ],
+            'source_url' => 'https://www.vaasansahko.fi/toimitusvelvollinen-sahkosopimus/',
+            'checked_on' => '2026-12-11',
+        ],
+    ],
+];

@@ -27,3 +27,7 @@ The scheduler throws a plain `Exception` ("Scheduled command [...] failed with e
 ## Local SQLite database guard
 
 `LocalSqliteDatabaseGuard` (called first in `AppServiceProvider::boot()`) stops every local request and Artisan command when the default connection is SQLite and its file resolves outside this checkout's `laravel/` directory. Reason (VOL-57): a git worktree gets a copy of `laravel/.env`, whose `DB_DATABASE` is an absolute path into the main checkout, so the worktree's commands, migrations included, wrote to the main database. It resolves the path like `SQLiteConnector` (working directory first, then the base path; a missing relative file against the working directory, where `migrate --force` creates it with `touch()`) and skips `:memory:`, `file:` URIs, other drivers and every environment except `local`, so production (MySQL), tests (`:memory:`) and the production-database sync wrapper (temporary file in `laravel/database`) are unaffected. A `DB_URL` that sets a SQLite path is not checked. Tests: `tests/Unit/LocalSqliteDatabaseGuardTest.php`.
+
+## Default-supply areas
+
+`DefaultSupplyAreas` reads `resources/default-supply/areas.php` (VOL-77, `/postinumerolotto`). It validates the data on construction and builds the one row projection that the page, the CSV and the location card share: `rows()` (most expensive first at 5,000 kWh), `forMunicipality()`, `referenceDate()`, `comparator()`, and `euros()` as the single rounding helper. See `../../resources/default-supply/AGENTS.md`.
