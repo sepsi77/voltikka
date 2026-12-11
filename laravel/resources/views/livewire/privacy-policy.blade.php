@@ -150,7 +150,7 @@
                     <p class="vk-lr-text">
                         Mainosten kohdentamiseen Google käyttää lisäksi omien verkkotunnustensa evästeitä. Google Analyticsin
                         ja Google Adsin evästeiden käyttö perustuu suostumukseesi. Jos perut suostumuksen, Google Analytics ja
-                        Google Ads eivät enää lataudu. Aiemmin tallennetut evästeet jäävät kuitenkin selaimeen, kunnes ne
+                        Google Ads eivät enää lataudu seuraavilla sivuilla. Aiemmin tallennetut evästeet jäävät kuitenkin selaimeen, kunnes ne
                         vanhenevat tai poistat ne selaimen asetuksista.
                     </p>
                     <p class="vk-lr-text">
