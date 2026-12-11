@@ -37,14 +37,16 @@
 return [
     'reference_date' => '2027-01-01',
 
-    // Pending: the lead verifies the comparator against the sellers' terms before the release.
-    // Until then every total_eur is null and the reader returns no torkkumaksu.
+    // Checked 2026-12-12 against the seller's order page: 10,29 c/kWh, base fee 0 € for the first
+    // 12 months (then 5,90 €/kk), VAT 25,5 % included. First-year total = kWh × 0,1029 €.
+    // At 18,000 kWh Keravan Energia Perussähkö Yleis 24 kk (9,99 c + 4,50 €/kk on its own page)
+    // ties at 1 852,20 €; the same contract is kept for all three presets.
     'comparator' => [
-        'checked_on' => null,
+        'checked_on' => '2026-12-12',
         'presets' => [
-            2000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
-            5000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
-            18000 => ['contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null],
+            2000 => ['contract_id' => 'j7dquh-hehku-energia-oy-hehku-kiintea-36-kk-tarjous-perusmaksu-0-ensimmaiset-12kk', 'contract_name' => 'Hehku Kiinteä 36 kk', 'seller' => 'Hehku Energia Oy', 'total_eur' => 205.80, 'source' => 'https://hehkuenergia.fi/tilauslomake/?p=36kk'],
+            5000 => ['contract_id' => 'j7dquh-hehku-energia-oy-hehku-kiintea-36-kk-tarjous-perusmaksu-0-ensimmaiset-12kk', 'contract_name' => 'Hehku Kiinteä 36 kk', 'seller' => 'Hehku Energia Oy', 'total_eur' => 514.50, 'source' => 'https://hehkuenergia.fi/tilauslomake/?p=36kk'],
+            18000 => ['contract_id' => 'j7dquh-hehku-energia-oy-hehku-kiintea-36-kk-tarjous-perusmaksu-0-ensimmaiset-12kk', 'contract_name' => 'Hehku Kiinteä 36 kk', 'seller' => 'Hehku Energia Oy', 'total_eur' => 1852.20, 'source' => 'https://hehkuenergia.fi/tilauslomake/?p=36kk'],
         ],
     ],
 
