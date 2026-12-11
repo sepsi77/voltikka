@@ -38,6 +38,7 @@ class DefaultSupplyCityCardTest extends TestCase
             ['853', 'turku', 'Turku', 'Turussa', 'Turun', '20100'],
             ['049', 'espoo', 'Espoo', 'Espoossa', 'Espoon', '02100'],
             ['091', 'helsinki', 'Helsinki', 'Helsingissä', 'Helsingin', '00100'],
+            ['564', 'oulu', 'Oulu', 'Oulussa', 'Oulun', '90100'],
         ] as [$code, $slug, $name, $locative, $genitive, $postcode]) {
             Municipality::create([
                 'code' => $code, 'slug' => $slug, 'name' => $name,
@@ -87,7 +88,8 @@ class DefaultSupplyCityCardTest extends TestCase
     /**
      * Alfa: whole Vaasa (905); 12.67 c until 2026-12-31, then 18.50 c + 4.90 €/kk until
      * 2027-03-31 (held after), so 5,000 kWh = 925.00 + 58.80 = 983.80 € → 984 €.
-     * Beta and Gamma: both claim Turku (853) whole → split. Delta: part of Espoo (049) only.
+     * Beta and Gamma: both claim Turku (853) whole → split. Delta: part of Espoo (049) only, and
+     * part of Oulu (564), which Zeta (cheaper, 8 c) covers whole → mixed split, Delta first.
      * Epsilon: no municipalities published, so it matches no city. Helsinki (091): no area.
      *
      * @param  float|null  $comparator5000  comparator total at 5,000 kWh; null = pending
@@ -127,7 +129,8 @@ class DefaultSupplyCityCardTest extends TestCase
                 ]),
                 $area('Beta Verkko Oy', ['853'], [], $open),
                 $area('Gamma Verkko Oy', ['853'], [], $open),
-                $area('Delta Verkko Oy', [], ['049'], $open),
+                $area('Delta Verkko Oy', [], ['049', '564'], $open),
+                $area('Zeta Verkko Oy', ['564'], [], [['cents_per_kwh' => 8.0, 'eur_per_month' => 3.0, 'valid_from' => '2027-01-01', 'valid_to' => null]]),
                 $area('Epsilon Verkko Oy', [], [], $open),
             ],
         ]));
@@ -166,14 +169,14 @@ class DefaultSupplyCityCardTest extends TestCase
         $this->assertStringStartsWith('whole | ', $card);
         foreach ([
             'Toimitusvelvollinen sähkö Vaasassa',
-            'Sopimus, jonka saat tällä alueella, jos et ole valinnut sopimusta.',
-            'Verkkoalue on Alfa Verkko Oy. Toimitusvelvollinen myyjä on Alfa Verkko Oy Myynti Oy ja sopimus Toimitusvelvollinen yleissähkö.',
+            'Verkkoyhtiö on Alfa Verkko Oy.',
+            'Alfa Verkko Oy Myynti Oy', 'Toimitusvelvollinen yleissähkö',
             'Vuodessa 5 000 kWh:n kulutuksella 984 €',
             // 983.80 − 600 = 383.80 → 384 €.
             'Torkkumaksu, vertailu 14.12.2026 384 €',
-            'Torkkumaksu on summa, jonka maksat vuodessa enemmän kuin halvimmalla vähintään 12 kuukauden määräaikaisella sopimuksella.',
-            'Energia 18,50 c/kWh ja perusmaksu 4,90 €/kk, voimassa 1.1.2027.',
-            'Vuosikustannus: hinta tiedossa 31.3.2027 asti; sen jälkeen sama hinta oletettu.',
+            'koko Suomessa myytävällä vähintään 12 kuukauden määräaikaisella',
+            '18,50 c/kWh', '4,90 €/kk', 'voimassa 1.1.2027',
+            'hinta tiedossa 31.3.2027 asti; sen jälkeen oletamme saman hinnan',
         ] as $text) {
             $this->assertStringContainsString($text, $card);
         }
@@ -188,7 +191,8 @@ class DefaultSupplyCityCardTest extends TestCase
 
         $card = self::card($this->city('vaasa'));
 
-        $this->assertStringContainsString('5 000 kWh:n kulutuksella sopimus on halvempi kuin halvin määräaikainen sopimus (vertailu 14.12.2026).', $card);
+        $this->assertStringContainsString('halvempi kuin halvin koko Suomessa myytävä vähintään 12 kuukauden määräaikainen sopimus', $card);
+        $this->assertStringContainsString('14.12.2026', $card);
         $this->assertStringNotContainsString('Torkkumaksu', $card);
     }
 
@@ -212,12 +216,29 @@ class DefaultSupplyCityCardTest extends TestCase
         $card = self::card($response);
 
         $this->assertStringStartsWith('split | ', $card);
-        $this->assertStringContainsString('Turussa on useampi verkkoalue, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.', $card);
+        $this->assertStringContainsString('Turussa on useampi verkkoalue', $card);
+        $this->assertStringContainsString('riippuu osoitteesta', $card);
+        $this->assertStringContainsString('siirtolaskussa', $card);
         $this->assertStringContainsString('Beta Verkko Oy: Beta Verkko Oy Myynti Oy, Toimitusvelvollinen yleissähkö', $card);
         $this->assertStringContainsString('Gamma Verkko Oy: Gamma Verkko Oy Myynti Oy, Toimitusvelvollinen yleissähkö', $card);
         $this->assertStringNotContainsString('Alfa', $card);
         $this->assertStringNotContainsString('€', $card);
-        $response->assertSee('href="/postinumerolotto#hae"', false);
+        // The lookup is by municipality too, so the card links to the table and promises no postcode answer.
+        $response->assertSee('href="/postinumerolotto#taulukko"', false);
+        $response->assertDontSee('href="/postinumerolotto#hae"', false);
+        $this->assertStringNotContainsString('postinumerolla', $card);
+    }
+
+    public function test_city_with_a_whole_and_a_partial_area_lists_both_in_table_order(): void
+    {
+        $this->bindFixture(comparator5000: 600.0);
+
+        $card = self::card($this->city('oulu'));
+
+        $this->assertStringStartsWith('split | ', $card);
+        $this->assertStringContainsString('Oulussa on useampi verkkoalue', $card);
+        // Delta (partial, 536 €) is dearer than Zeta (whole, 436 €): table order, not whole first.
+        $this->assertLessThan(strpos($card, 'Zeta Verkko Oy'), strpos($card, 'Delta Verkko Oy'));
     }
 
     public function test_partly_covered_city_says_it_depends_on_the_address(): void
@@ -227,7 +248,9 @@ class DefaultSupplyCityCardTest extends TestCase
         $card = self::card($this->city('espoo'));
 
         $this->assertStringStartsWith('split | ', $card);
-        $this->assertStringContainsString('Tämä verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.', $card);
+        $this->assertStringContainsString('vain osan kunnasta', $card);
+        $this->assertStringContainsString('Kunnan muut verkkoalueet eivät ole vielä haussa.', $card);
+        $this->assertStringNotContainsString('tarkistaneet', $card);
         $this->assertStringContainsString('Delta Verkko Oy', $card);
     }
 
@@ -280,7 +303,10 @@ class DefaultSupplyCityCardTest extends TestCase
         $card = self::card($this->city('vaasa'));
 
         $this->assertStringContainsString('Vuodessa 5 000 kWh:n kulutuksella 776 €', $card);
-        $this->assertStringContainsString('Energia 14,20 c/kWh ja perusmaksu 5,50 €/kk, hinta 11.12.2026.', $card);
+        $this->assertStringContainsString('14,20 c/kWh', $card);
+        $this->assertStringContainsString('5,50 €/kk', $card);
+        $this->assertStringContainsString('hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei ole vielä julkaistu)', $card);
+        $this->assertStringContainsString('hinta tiedossa 31.12.2026 asti; sen jälkeen oletamme saman hinnan', $card);
         $this->assertStringContainsString('Kulutusvaikutus ei ole mukana.', $card);
         $this->assertStringNotContainsString('voimassa 1.1.2027', $card);
     }

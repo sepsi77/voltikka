@@ -16,6 +16,8 @@
     $place = $lookup === null ? null : trim($lookup['postcode'].' '.$lookup['place']
         .($lookup['municipality'] && $lookup['municipality'] !== $lookup['place'] ? ', '.$lookup['municipality'] : ''));
     $priceLabel = fn (array $row) => $row['headline_covers_reference_date'] ? null : 'hinta '.Table::date($row['checked_on']);
+    $comparatorSentence = $hasComparator ? "Torkkumaksu on laskettu halvimman määräaikaisen sopimuksen {$comparatorDate} hinnasta." : null;
+    $matchLabel = ($lookup['status'] ?? null) === 'whole' ? 'Postinumerosi alue' : 'Mahdollinen alueesi';
 @endphp
 @component('layouts.app', [
     'title' => 'Sähkön postinumerolotto: toimitusvelvollinen sähkö verkkoalueittain | Voltikka',
@@ -33,7 +35,7 @@
         <x-ink.wave width="560" stroke="5" class="vk-lr-title-wave" />
         <p class="vk-lr-hero-lead">
             Toimitusvelvollinen sähkö on sopimus, jonka saat alueellasi, jos et ole valinnut sopimusta itse.
-            Sen hinta riippuu verkkoalueesta eli käytännössä postinumerostasi. Torkkumaksu on summa, jonka
+            Sen hinta riippuu verkkoalueesta eli siitä, missä asut. Torkkumaksu on summa, jonka
             maksat sillä vuodessa enemmän kuin halvimmalla vähintään 12 kuukauden määräaikaisella sopimuksella.
         </p>
     </x-site.longread-hero>
@@ -52,16 +54,16 @@
         </nav>
 
         <p class="vk-lr-intro">
-            Jos sähkösi tulee toimitusvelvollisella sopimuksella, vertaa sopimuksia ja valitse itse.
+            Jos ostat sähkösi toimitusvelvollisella sopimuksella, vertaa sopimuksia ja valitse itse.
             <a href="/sahkosopimus" class="vk-inked-link vk-focus">Vertaa sähkösopimuksia →</a>
         </p>
 
         {{-- Postcode lookup: a plain GET form, no Livewire binding. --}}
         <section id="hae" class="vk-lr-section ds-lookup" aria-labelledby="ds-lookup-title">
             <x-site.section-heading id="ds-lookup-title" size="sub">Hae oma alueesi</x-site.section-heading>
-            <form method="get" action="/postinumerolotto" class="ds-form">
+            <form method="get" action="/postinumerolotto#hae" class="ds-form">
                 <label for="ds-postinumero" class="vk-form-label">Postinumero</label>
-                <span id="ds-postinumero-hint" class="vk-form-hint">Viisi numeroa, esimerkiksi 65100</span>
+                <span id="ds-postinumero-hint" class="vk-form-hint">Viisi numeroa</span>
                 <div class="ds-form-row">
                     <input
                         id="ds-postinumero"
@@ -84,7 +86,7 @@
                 <div class="ds-result" data-default-supply-result="{{ $lookup['status'] }}">
                     @switch ($lookup['status'])
                         @case('invalid')
-                            <p id="ds-postinumero-error" class="vk-notice" role="alert">Postinumerossa on viisi numeroa, esimerkiksi 65100.</p>
+                            <p id="ds-postinumero-error" class="vk-notice" role="alert">Postinumerossa on viisi numeroa. Tarkista numero.</p>
                             @break
                         @case('unknown')
                             <p class="vk-notice" role="alert">Postinumeroa {{ $lookup['input'] }} ei löytynyt. Tarkista numero.</p>
@@ -92,8 +94,8 @@
                         @case('unchecked')
                             <p class="ds-result-place">{{ $place }}</p>
                             <p class="vk-lr-text">
-                                Emme ole vielä tarkistaneet tämän alueen toimitusvelvollista sopimusta. Alla ovat alueet,
-                                jotka olemme tarkistaneet.
+                                Emme pysty kertomaan tämän postinumeron verkkoaluetta. Verkkoyhtiösi nimi lukee sähkön
+                                siirtolaskussa; etsi sen rivi alla olevasta taulukosta.
                             </p>
                             @break
                         @default
@@ -104,7 +106,7 @@
                                         Kunnassa on useampi verkkoalue, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
                                     @else
                                         Tämä verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu
-                                        osoitteesta. Kunnan muita verkkoalueita emme ole vielä tarkistaneet.
+                                        osoitteesta. Kunnan muut verkkoalueet eivät ole vielä haussa.
                                     @endif
                                     Verkkoyhtiösi nimi lukee sähkön siirtolaskussa.
                                 </p>
@@ -115,9 +117,9 @@
                                     <p class="vk-lr-text vk-lr-text--small">
                                         Toimitusvelvollinen myyjä on {{ $row['seller'] }} ja sopimus {{ $row['product'] }}:
                                         {{ Table::cents($row['headline_tariff']['cents_per_kwh']) }}&nbsp;c/kWh ja
-                                        {{ Table::fee($row['headline_tariff']) }}{{ $priceLabel($row) ? ' ('.$priceLabel($row).')' : '' }}.
-                                        @if (Table::heldText($row))
-                                            Vuosikustannus: {{ Table::heldText($row) }}.
+                                        {{ Table::fee($row['headline_tariff']) }}, {{ Table::priceValidity($row, $areas->referenceDate()) }}.
+                                        @if (Table::assumedSentence($row))
+                                            Vuosikustannus: {{ Table::assumedSentence($row) }}.
                                         @endif
                                     </p>
                                     @if ($row['note'])
@@ -138,7 +140,7 @@
                                         @endforeach
                                     </dl>
                                     @if ($hasComparator)
-                                        <p class="vk-lr-note">Torkkumaksun vertailu {{ $comparatorDate }}.</p>
+                                        <p class="vk-lr-note">{{ $comparatorSentence }}</p>
                                     @endif
                                 </div>
                             @endforeach
@@ -158,7 +160,7 @@
                 Kallein ensin 5&nbsp;000&nbsp;kWh:n vuosikulutuksella. Hinnat ovat voimassa {{ $referenceDate }},
                 ellei hinnan kohdalla ole muuta päivää.
                 @if ($hasComparator)
-                    Torkkumaksun vertailu {{ $comparatorDate }}.
+                    {{ $comparatorSentence }}
                 @else
                     {{ $pendingNote }}
                 @endif
@@ -196,15 +198,15 @@
                                     <th scope="row" data-label="Verkkoalue">
                                         {{ $row['network_company'] }}
                                         @if ($isMatch)
-                                            <span class="ds-match-label">Postinumerosi alue</span>
+                                            <span class="ds-match-label">{{ $matchLabel }}</span>
                                         @endif
                                     </th>
                                     <td data-label="Myyjä ja sopimus">
                                         {{ $row['seller'] }}
                                         <span class="ds-sub">{{ $row['product'] }}</span>
-                                        @if (Table::heldText($row))
-                                            <span class="ds-sub ds-held">{{ Table::heldText($row) }}</span>
-                                        @endif
+                                        @foreach (Table::assumedTexts($row) as $assumed)
+                                            <span class="ds-sub ds-held">{{ $assumed }}</span>
+                                        @endforeach
                                         @if ($row['note'])
                                             <span class="ds-sub ds-note">{{ $row['note'] }}</span>
                                         @endif
@@ -214,14 +216,14 @@
                                         @if ($priceLabel($row))
                                             <span class="ds-sub">{{ $priceLabel($row) }}</span>
                                         @endif
-                                        @if ($row['current_tariff'])
-                                            <span class="ds-sub">nyt {{ Table::cents($row['current_tariff']['cents_per_kwh']) }}</span>
+                                        @if ($row['tariff_at_check'])
+                                            <span class="ds-sub">{{ Table::atCheckLabel($row) }} {{ Table::cents($row['tariff_at_check']['cents_per_kwh']) }}</span>
                                         @endif
                                     </td>
                                     <td class="is-num" data-label="Perusmaksu">
                                         {{ Table::fee($row['headline_tariff']) }}
-                                        @if ($row['current_tariff'])
-                                            <span class="ds-sub">nyt {{ Table::fee($row['current_tariff']) }}</span>
+                                        @if ($row['tariff_at_check'])
+                                            <span class="ds-sub">{{ Table::atCheckLabel($row) }} {{ Table::fee($row['tariff_at_check']) }}</span>
                                         @endif
                                     </td>
                                     @foreach ($presets as $kwh)
@@ -256,7 +258,11 @@
         @if ($hasComparator)
             <section id="vertailu" class="vk-lr-section" aria-labelledby="ds-comparator-title">
                 <x-site.section-heading id="ds-comparator-title" size="sub">Halvin määräaikainen sopimus</x-site.section-heading>
-                <p class="vk-lr-text vk-lr-text--small">Torkkumaksun vertailu {{ $comparatorDate }}, 12 kuukauden hinta kulutuksen mukaan:</p>
+                <p class="vk-lr-text vk-lr-text--small">
+                    Halvimmat koko Suomessa myytävät kotitalouksien määräaikaiset sopimukset, joiden kesto on vähintään
+                    12 kuukautta. Hinnat tarkistimme {{ $comparatorDate }}; luku on sopimuksen 12 kuukauden hinta
+                    kyseisellä kulutuksella:
+                </p>
                 <ul class="vk-lr-list ds-comparators">
                     @foreach ($presets as $kwh)
                         @php($comparator = $areas->comparator($kwh))
@@ -266,7 +272,7 @@
                                 tarkistamatta
                             @else
                                 @if ($comparator['contract_id'] !== null && isset($comparatorLinks[$comparator['contract_id']]))
-                                    <a href="/sahkosopimus/sopimus/{{ $comparator['contract_id'] }}" class="vk-inked-link vk-focus">{{ $comparator['contract_name'] }}</a>,
+                                    <a href="{{ Table::contractUrl($comparator['contract_id'], $kwh) }}" class="vk-inked-link vk-focus">{{ $comparator['contract_name'] }}</a>,
                                 @else
                                     {{ $comparator['contract_name'] }},
                                 @endif
@@ -286,20 +292,17 @@
                 <li class="vk-lr-text vk-lr-text--small">
                     Vuosikustannus lasketaan kuukausittain 12 kuukaudelta {{ $referenceDate }} alkaen: kuukauden kulutus
                     (vuosikulutus / 12) kertaa sinä kuukautena voimassa oleva energian hinta plus kuukauden perusmaksu.
-                    Mukana ovat myyjän ilmoittamat hinnanmuutokset. Kun tiedossa olevat hinnat loppuvat, oletamme viimeisen
-                    hinnan jatkuvan. Vuodessa ilmoitettu perusmaksu jaetaan kahdelletoista kuukaudelle. Luku on vuoden hinta
+                    Mukana ovat myyjän ilmoittamat hinnanmuutokset. Jos jollekin kuukaudelle ei ole julkaistua hintaa,
+                    oletamme edellisen hinnan jatkuvan ja kerromme sen rivillä. Vuodessa ilmoitettu perusmaksu jaetaan kahdelletoista kuukaudelle. Luku on vuoden hinta
                     näillä hinnoilla, ei laskuennuste.
                 </li>
                 <li class="vk-lr-text vk-lr-text--small">Kun perusmaksu riippuu pääsulakkeen koosta, käytämme pienimmän pääsulakkeen maksua.</li>
                 <li class="vk-lr-text vk-lr-text--small">Mukana on vain yleissähkö. Aika- ja kausisähköä emme vertaa.</li>
-                <li class="vk-lr-text vk-lr-text--small">Taulukon energian hinta ja perusmaksu ovat ne, jotka ovat voimassa {{ $referenceDate }}. Jos myyjä ei ole vielä julkaissut sitä, käytämme viimeisintä julkaistua hintaa ja merkitsemme sen tarkistuspäivän.</li>
+                <li class="vk-lr-text vk-lr-text--small">Jos myyjä ei ole vielä julkaissut {{ $referenceDate }} alkavaa hintaa, käytämme viimeisintä julkaistua hintaa ja merkitsemme sen tarkistuspäivän.</li>
                 <li class="vk-lr-text vk-lr-text--small">
                     Vertailusopimus on halvin koko Suomessa myytävä kotitalouksien määräaikainen sopimus, jonka kesto on
                     vähintään 12 kuukautta. Sen 12 kuukauden hinnassa ovat mukana sopimuksen ilmoitetut hinnanmuutokset ja
                     alennukset. Torkkumaksu lasketaan samalla kulutuksella ennen pyöristystä.
-                    @if ($hasComparator)
-                        Vertailun tilanne {{ $comparatorDate }}.
-                    @endif
                 </li>
                 <li class="vk-lr-text vk-lr-text--small">Siirtomaksut eivät ole mukana: ne maksat verkkoyhtiölle, valitsitpa minkä sähkösopimuksen tahansa.</li>
                 <li class="vk-lr-text vk-lr-text--small">Alueen kunnat ovat verkkoyhtiön omalta sivulta. Jos verkkoyhtiö ei julkaise kuntiaan, aluetta ei voi hakea postinumerolla.</li>

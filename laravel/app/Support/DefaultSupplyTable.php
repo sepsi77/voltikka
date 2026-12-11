@@ -99,12 +99,67 @@ final class DefaultSupplyTable
             : self::cents($tariff['eur_per_month'])."\u{00A0}€/kk";
     }
 
-    /** "hinta tiedossa 31.3.2027 asti; sen jälkeen sama hinta oletettu", null when the price is known for the whole window. */
-    public static function heldText(array $row): ?string
+    /**
+     * One text per assumed period of the row (DefaultSupplyAreas assumed_periods), in date order:
+     * a trailing hold "hinta tiedossa 31.3.2027 asti; sen jälkeen oletamme saman hinnan", an
+     * interior gap "1.2.–31.3.2027 ei julkaistua hintaa; oletamme edellisen hinnan". Empty when
+     * every month has a published price. The page, the city card and the CSV all use these texts.
+     *
+     * @return list<string>
+     */
+    public static function assumedTexts(array $row): array
     {
-        return $row['price_known_until'] === null
-            ? null
-            : 'hinta tiedossa '.self::date($row['price_known_until']).' asti; sen jälkeen sama hinta oletettu';
+        return array_map(fn (array $period) => $period['trailing']
+            ? 'hinta tiedossa '.self::date($period['held_until']).' asti; sen jälkeen oletamme saman hinnan'
+            : self::dateRange($period['from'], $period['to']).' ei julkaistua hintaa; oletamme edellisen hinnan',
+            $row['assumed_periods']);
+    }
+
+    /** assumedTexts() as one sentence body without the final full stop; null when there is none. */
+    public static function assumedSentence(array $row): ?string
+    {
+        $texts = self::assumedTexts($row);
+        if ($texts === []) {
+            return null;
+        }
+
+        return implode('. ', [$texts[0], ...array_map(fn (string $t) => mb_strtoupper(mb_substr($t, 0, 1)).mb_substr($t, 1), array_slice($texts, 1))]);
+    }
+
+    /**
+     * Label of the tariff in force on the check date (tariff_at_check), frozen with the release:
+     * "31.12.2026 asti" when it has an end date, else "11.12.2026:" (the check date). Never "nyt".
+     */
+    public static function atCheckLabel(array $row): string
+    {
+        $tariff = $row['tariff_at_check'];
+
+        return $tariff['valid_to'] !== null
+            ? self::date($tariff['valid_to']).' asti'
+            : self::date($row['checked_on']).':';
+    }
+
+    /**
+     * Validity of the headline price, for the lookup result and the city card: "voimassa 1.1.2027",
+     * or, when no tariff covers the reference date, "hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei
+     * ole vielä julkaistu)".
+     */
+    public static function priceValidity(array $row, string $referenceDate): string
+    {
+        return $row['headline_covers_reference_date']
+            ? 'voimassa '.self::date($referenceDate)
+            : 'hinta '.self::date($row['checked_on']).' ('.self::date($referenceDate).' alkavaa hintaa ei ole vielä julkaistu)';
+    }
+
+    /**
+     * Detail link of a comparator contract with its preset as ?kulutus=, the listing-card
+     * convention (ContractCardPresenter::detailUrl(): no parameter at the 5,000 kWh default).
+     */
+    public static function contractUrl(string $contractId, int $kwh): string
+    {
+        return $kwh !== 5000
+            ? route('contract.detail', ['contractId' => $contractId, 'kulutus' => $kwh])
+            : route('contract.detail', $contractId);
     }
 
     /** c/kWh with a decimal comma and two decimals: 18,50. */
@@ -131,5 +186,15 @@ final class DefaultSupplyTable
         [$year, $month, $day] = explode('-', $ymd);
 
         return (int) $day.'.'.(int) $month.'.'.$year;
+    }
+
+    /** "1.2.–31.3.2027" within one year, "1.12.2026–31.1.2027" across a year change. */
+    public static function dateRange(string $from, string $to): string
+    {
+        $start = substr($from, 0, 4) === substr($to, 0, 4)
+            ? substr(self::date($from), 0, -4)
+            : self::date($from);
+
+        return $start."\u{2013}".self::date($to);
     }
 }

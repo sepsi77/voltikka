@@ -266,10 +266,13 @@ Route::get('/markkinakatsaus/{month}', MarketReview::class)
     ->name('market-review.show');
 
 // Sähkön postinumerolotto (VOL-77): default-supply electricity by network area, from the frozen
-// data file resources/default-supply/areas.php. Plain GET controllers; ?postinumero= is noindex.
+// data file resources/default-supply/areas.php. Plain GET controllers; any query is noindex.
+// Stateless like the public listings: no session cookie on the page or the cacheable CSV.
 Route::get('/postinumerolotto.csv', DefaultSupplyCsvController::class)
+    ->withoutMiddleware($publicListingWithoutMiddleware)
     ->name('default-supply.csv');
 Route::get(DefaultSupplyController::PATH, DefaultSupplyController::class)
+    ->withoutMiddleware($publicListingWithoutMiddleware)
     ->name('default-supply');
 
 // Main comparison index page (must come BEFORE city catch-all)

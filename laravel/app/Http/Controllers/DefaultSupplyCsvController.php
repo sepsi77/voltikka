@@ -30,12 +30,15 @@ class DefaultSupplyCsvController extends Controller
 
             fputcsv($out, ['# Voltikka — Sähkön postinumerolotto: toimitusvelvollinen sähkö verkkoalueittain']);
             fputcsv($out, ["# Lähde: {$source}"]);
-            fputcsv($out, ["# Hinnat: voimassa {$referenceDate} (reference_date). Jos myyjä ei ole julkaissut sitä, viimeisin julkaistu hinta (tariff_in_force_on_reference_date=0)."]);
-            fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'vertailu odottaa tarkistusta')]);
+            fputcsv($out, ["# Hinnat: voimassa {$referenceDate} (reference_date). Jos myyjä ei ole julkaissut sitä päivää koskevaa hintaa, viimeisin julkaistu hinta (tariff_in_force_on_reference_date=0)."]);
+            fputcsv($out, ['# tariff_at_check_*: hinta, joka oli voimassa tarkistuspäivänä (checked_on), kun se on eri kuin yllä; voimassaolo tariff_at_check_valid_from–tariff_at_check_valid_to. Tyhjä, kun sama.']);
+            fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'odottaa tarkistusta')]);
             fputcsv($out, ['# municipalities: verkkoyhtiön omalta sivulta (municipalities_source_url); tyhjä, kun verkkoyhtiö ei julkaise kuntiaan.']);
             fputcsv($out, ['# Hinnat sisältävät arvonlisäveron 25,5 %. Siirtomaksut eivät ole mukana.']);
-            fputcsv($out, ["# annual_cost_eur = summa 12 kuukaudelta {$referenceDate} alkaen: kWh / 12 × kuukauden c/kWh / 100 + kuukauden perusmaksu (eur_per_year / 12). Myyjän ilmoittamat hinnanmuutokset mukana; price_known_until-päivän jälkeen viimeinen hinta oletettu. Kokonaisina euroina."]);
-            fputcsv($out, ['# torkkumaksu_eur = annual_cost − halvimman vähintään 12 kk määräaikaisen sopimuksen 12 kk hinta, laskettu ennen pyöristystä. 0 tai negatiivinen: toimitusvelvollinen ei ole kalliimpi. Tyhjä: vertailu odottaa tarkistusta.']);
+            fputcsv($out, ["# annual_cost_eur_<kWh> = summa 12 kuukaudelta {$referenceDate} alkaen: kWh / 12 × kuukauden c/kWh / 100 + kuukauden perusmaksu (eur_per_year / 12). Myyjän ilmoittamat hinnanmuutokset mukana. Kokonaisina euroina."]);
+            fputcsv($out, ['# assumed_periods: kuukaudet, joille myyjä ei ole julkaissut hintaa (alku/loppu, ;-eroteltu); niille oletamme edellisen hinnan. assumed_prices_note: sama tekstinä kuin sivulla. Tyhjä, kun jokaisella kuukaudella on julkaistu hinta.']);
+            fputcsv($out, ['# torkkumaksu_eur_<kWh> = annual_cost_eur_<kWh> − vertailusopimuksen 12 kuukauden hinta samalla kulutuksella, laskettu ennen pyöristystä, kokonaisina euroina. Vertailusopimus: halvin koko Suomessa myytävä kotitalouksien määräaikainen sopimus, jonka kesto on vähintään 12 kuukautta.']);
+            fputcsv($out, ['# torkkumaksu: positiivinen = toimitusvelvollinen on kalliimpi; 0 = ero pyöristyy nollaan (alle 0,50 € suuntaan tai toiseen); negatiivinen = toimitusvelvollinen on halvempi; tyhjä = vertailu odottaa tarkistusta.']);
             fputcsv($out, []);
 
             $header = [
@@ -51,7 +54,13 @@ class DefaultSupplyCsvController extends Controller
                 'tariff_valid_from',
                 'tariff_valid_to',
                 'tariff_in_force_on_reference_date',
-                'price_known_until',
+                'tariff_at_check_cents_per_kwh',
+                'tariff_at_check_eur_per_month',
+                'tariff_at_check_eur_per_year',
+                'tariff_at_check_valid_from',
+                'tariff_at_check_valid_to',
+                'assumed_periods',
+                'assumed_prices_note',
             ];
             foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                 $header[] = "annual_cost_eur_{$kwh}";
@@ -63,6 +72,7 @@ class DefaultSupplyCsvController extends Controller
 
             foreach ($rows as $row) {
                 $tariff = $row['headline_tariff'];
+                $atCheck = $row['tariff_at_check'];
                 $line = [
                     $row['network_company'],
                     $row['seller'],
@@ -76,7 +86,13 @@ class DefaultSupplyCsvController extends Controller
                     $tariff['valid_from'],
                     $tariff['valid_to'],
                     $row['headline_covers_reference_date'] ? 1 : 0,
-                    $row['price_known_until'],
+                    $atCheck['cents_per_kwh'] ?? null,
+                    $atCheck['eur_per_month'] ?? null,
+                    $atCheck['eur_per_year'] ?? null,
+                    $atCheck['valid_from'] ?? null,
+                    $atCheck['valid_to'] ?? null,
+                    implode(';', array_map(fn (array $p) => "{$p['from']}/{$p['to']}", $row['assumed_periods'])),
+                    DefaultSupplyTable::assumedSentence($row),
                 ];
                 foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                     $line[] = $row['presets'][$kwh]['annual_cost_display'];

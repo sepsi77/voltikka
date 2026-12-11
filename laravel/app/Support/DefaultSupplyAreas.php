@@ -9,8 +9,8 @@ use InvalidArgumentException;
  * Default-supply (toimitusvelvollinen) electricity by network area, from
  * resources/default-supply/areas.php (VOL-77, /postinumerolotto).
  *
- * The data is validated on construction: a missing or malformed field throws with the row and
- * field named. rows() is the one projection that the HTML table, the CSV and the location card
+ * The data is validated on construction (the singleton in AppServiceProvider is lazy, so on the
+ * first resolve): a missing or malformed field throws with the row and field named. rows() is the one projection that the HTML table, the CSV and the location card
  * use, so they cannot show different figures.
  *
  * - Dates: reference_date is the first day of a month; a tariff starts on the first day of a month
@@ -26,17 +26,23 @@ use InvalidArgumentException;
  *   covers that date, the latest tariff starting on or before it, flagged with
  *   headline_covers_reference_date = false (the page labels it with the row's check date). A row
  *   whose tariffs all start after the reference date is a data error.
+ * - tariff_at_check: the tariff in force on the row's checked_on, when it differs from the headline
+ *   tariff. It is frozen with the release, so the page labels it with its validity ("31.12.2026
+ *   asti"), never "nyt".
  * - Annual cost per preset, month by month over the 12 calendar months from reference_date:
  *   Σ (kWh / 12 × c/kWh of the month's tariff / 100 + monthly fee of that tariff), a flat monthly
  *   profile. The month's tariff is the one in force on its first day; when none is (after the last
- *   valid_to, or a gap), the latest tariff that started before that day is held. price_known_until
- *   is the last tariff's valid_to when it ends inside the window, else null ("hinta tiedossa … asti;
- *   sen jälkeen sama hinta oletettu"). One open-ended tariff gives c/kWh × kWh / 100 + 12 × €/month.
+ *   valid_to, a gap between tariffs, or the reference date itself), the latest tariff that started
+ *   before that day is held. Every held month is disclosed: assumed_periods lists the runs of
+ *   consecutive held months as {from, to, held_until (valid_to of the held tariff), trailing (the
+ *   run ends with the window)}. This is the one source of every "assumed price" text on the page,
+ *   card and CSV. One open-ended tariff gives c/kWh × kWh / 100 + 12 × €/month and no period.
  *   The sum is rounded to 6 decimals to drop float noise before euros() (a .5 € value stays .5).
- * - Torkkumaksu per preset = annual cost − comparator total, before rounding; null while that
- *   preset's comparator is pending (total_eur null). has_torkkumaksu is true only when the
- *   rounded torkkumaksu is at least 1 €, so the page never shows a "0 €" torkkumaksu; otherwise the
- *   default is cheaper than (or level with) the cheapest fixed-term contract.
+ * - Torkkumaksu per preset = annual cost − comparator total, rounded to the same 6 decimals so that
+ *   an exact .5 € difference is not lost to float noise; null while that preset's comparator is
+ *   pending (total_eur null). has_torkkumaksu is true only when the rounded torkkumaksu is at least
+ *   1 €, so the page never shows a "0 €" torkkumaksu; otherwise the default is cheaper than (or
+ *   within 0.50 € of) the cheapest fixed-term contract.
  */
 final class DefaultSupplyAreas
 {
@@ -109,26 +115,48 @@ final class DefaultSupplyAreas
     }
 
     /**
-     * Rows that apply to one municipality (3-digit code, postcodes.municipal_code).
+     * The one municipality matcher of the postcode lookup and the city card.
      *
-     * - whole: the one row whose municipality_codes contains the code.
-     * - partial: rows whose partial_municipality_codes contains the code, plus every row whose
-     *   municipality_codes contains it when two or more rows claim the municipality whole (a split
-     *   municipality, so the answer depends on the address).
+     * $code is postcodes.municipal_code / municipalities.code; it is padded to 3 digits here
+     * ('91' → '091'), and anything else than 1–3 digits matches nothing.
      *
-     * Both lists keep the rows() order. Neither list has a row → no verified area applies.
+     * - whole: exactly one row lists the municipality, in municipality_codes.
+     * - split: any other match: two or more rows claim it whole, or a row covers only part of it
+     *   (alone or beside a whole claimant). The answer depends on the address.
+     * - none: no verified row lists it (rows without published municipalities never match).
      *
-     * @return array{whole: list<array<string, mixed>>, partial: list<array<string, mixed>>}
+     * rows keeps the rows() order.
+     *
+     * @return array{status: 'whole'|'split'|'none', rows: list<array<string, mixed>>}
      */
     public function forMunicipality(string $code): array
     {
-        $whole = array_values(array_filter($this->rows, fn (array $row) => in_array($code, $row['municipality_codes'], true)));
-        $split = count($whole) >= 2;
+        $code = trim($code);
+        if (preg_match('/\A\d{1,3}\z/', $code) !== 1) {
+            return ['status' => 'none', 'rows' => []];
+        }
+        $code = str_pad($code, 3, '0', STR_PAD_LEFT);
 
-        $partial = array_values(array_filter($this->rows, fn (array $row) => in_array($code, $row['partial_municipality_codes'], true)
-            || ($split && in_array($code, $row['municipality_codes'], true))));
+        $whole = 0;
+        $partial = 0;
+        $rows = [];
+        foreach ($this->rows as $row) {
+            if (in_array($code, $row['municipality_codes'], true)) {
+                $whole++;
+                $rows[] = $row;
+            } elseif (in_array($code, $row['partial_municipality_codes'], true)) {
+                $partial++;
+                $rows[] = $row;
+            }
+        }
 
-        return ['whole' => $split ? [] : $whole, 'partial' => $partial];
+        $status = match (true) {
+            $rows === [] => 'none',
+            $whole === 1 && $partial === 0 => 'whole',
+            default => 'split',
+        };
+
+        return ['status' => $status, 'rows' => $rows];
     }
 
     /** Y-m-d date on which the headline tariffs are in force. */
@@ -179,7 +207,7 @@ final class DefaultSupplyAreas
                 throw new InvalidArgumentException("Default-supply data: {$label} field {$field} is missing or empty.");
             }
         }
-        if (! preg_match('#^https?://\S+$#', $area['source_url'])) {
+        if (! preg_match('#\Ahttps?://\S+\z#', $area['source_url'])) {
             throw new InvalidArgumentException("Default-supply data: {$label} field source_url is not a URL.");
         }
         $checkedOn = self::requireDate($area['checked_on'] ?? null, "{$label} field checked_on");
@@ -201,7 +229,7 @@ final class DefaultSupplyAreas
         $municipalitiesSource = $area['municipalities_source_url'] ?? null;
         $municipalitiesCheckedOn = $area['municipalities_checked_on'] ?? null;
         if ($listed) {
-            if (! is_string($municipalitiesSource) || ! preg_match('#^https?://\S+$#', $municipalitiesSource)) {
+            if (! is_string($municipalitiesSource) || ! preg_match('#\Ahttps?://\S+\z#', $municipalitiesSource)) {
                 throw new InvalidArgumentException("Default-supply data: {$label} field municipalities_source_url must be a URL when municipalities are listed.");
             }
             $municipalitiesCheckedOn = self::requireDate($municipalitiesCheckedOn, "{$label} field municipalities_checked_on");
@@ -235,37 +263,47 @@ final class DefaultSupplyAreas
             }
             $headline = end($earlier);
         }
-        $current = self::inForceOn($tariffs, $checkedOn);
+        $atCheck = self::inForceOn($tariffs, $checkedOn);
 
-        // The 12 calendar months from reference_date: each month's tariff, held when none is in force.
+        // The 12 calendar months from reference_date: each month's tariff, held when none is in
+        // force. Held months are collected into runs of consecutive months (assumed_periods); a run
+        // always holds one tariff, because a tariff that starts inside it would be in force.
         $monthStart = new DateTimeImmutable($this->referenceDate);
         $windowEnd = $monthStart->modify('+12 months -1 day')->format('Y-m-d');
         $centsSum = 0.0;
         $feeSum = 0.0;
+        $assumed = [];
         for ($month = 0; $month < 12; $month++) {
-            $day = $monthStart->modify("+{$month} months")->format('Y-m-d');
+            $first = $monthStart->modify("+{$month} months");
+            $day = $first->format('Y-m-d');
             $tariff = self::inForceOn($tariffs, $day);
             if ($tariff === null) {
                 $started = array_values(array_filter($tariffs, fn (array $t) => $t['valid_from'] < $day));
                 $tariff = end($started);
+                $last = count($assumed) - 1;
+                if ($last >= 0 && $assumed[$last]['to'] === $first->modify('-1 day')->format('Y-m-d')) {
+                    $assumed[$last]['to'] = $first->format('Y-m-t');
+                } else {
+                    $assumed[] = ['from' => $day, 'to' => $first->format('Y-m-t'), 'held_until' => $tariff['valid_to']];
+                }
             }
             $centsSum += $tariff['cents_per_kwh'];
             $feeSum += $tariff['monthly_fee_eur'];
         }
-        $lastEnd = end($tariffs)['valid_to'];
-        $priceKnownUntil = $lastEnd !== null && $lastEnd < $windowEnd ? $lastEnd : null;
+        $assumed = array_map(fn (array $period) => $period + ['trailing' => $period['to'] === $windowEnd], $assumed);
 
         $presets = [];
         foreach (self::PRESETS as $preset) {
             $annual = round($preset * $centsSum / 1200 + $feeSum, 6);
             $comparatorTotal = $this->comparators[$preset]['total_eur'];
-            $torkkumaksu = $comparatorTotal === null ? null : $annual - $comparatorTotal;
+            $torkkumaksu = $comparatorTotal === null ? null : round($annual - $comparatorTotal, 6);
+            $torkkumaksuDisplay = $torkkumaksu === null ? null : self::euros($torkkumaksu);
             $presets[$preset] = [
                 'annual_cost_eur' => $annual,
                 'annual_cost_display' => self::euros($annual),
                 'torkkumaksu_eur' => $torkkumaksu,
-                'torkkumaksu_display' => $torkkumaksu === null ? null : self::euros($torkkumaksu),
-                'has_torkkumaksu' => $torkkumaksu === null ? null : self::euros($torkkumaksu) >= 1,
+                'torkkumaksu_display' => $torkkumaksuDisplay,
+                'has_torkkumaksu' => $torkkumaksuDisplay === null ? null : $torkkumaksuDisplay >= 1,
             ];
         }
 
@@ -284,8 +322,8 @@ final class DefaultSupplyAreas
             'tariffs' => $tariffs,
             'headline_tariff' => $headline,
             'headline_covers_reference_date' => $covers,
-            'current_tariff' => $current !== null && $current !== $headline ? $current : null,
-            'price_known_until' => $priceKnownUntil,
+            'tariff_at_check' => $atCheck !== null && $atCheck !== $headline ? $atCheck : null,
+            'assumed_periods' => $assumed,
             'presets' => $presets,
         ];
     }
@@ -384,7 +422,7 @@ final class DefaultSupplyAreas
             throw new InvalidArgumentException("Default-supply data: {$label} must be a list.");
         }
         foreach ($codes as $code) {
-            if (! is_string($code) || ! preg_match('/^\d{3}$/', $code)) {
+            if (! is_string($code) || ! preg_match('/\A\d{3}\z/', $code)) {
                 throw new InvalidArgumentException("Default-supply data: {$label} has a code that is not a 3-digit string.");
             }
         }

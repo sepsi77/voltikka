@@ -1452,9 +1452,9 @@ class SeoContractsList extends ContractsList
 
     /**
      * Default-supply card of a city page (VOL-77, /postinumerolotto), or null when no verified
-     * network area covers the municipality. `whole`: one network area covers it; `split`: the
-     * candidate areas (two areas claim it whole, or an area covers only part of it), so the
-     * answer depends on the address. Built in render() from the frozen repo data, outside the
+     * network area covers the municipality. Status and rows (table order) come from the shared
+     * matcher DefaultSupplyAreas::forMunicipality(): `whole`: one network area covers it; `split`:
+     * the candidate areas, so the answer depends on the address. Built in render() from the frozen repo data, outside the
      * prepared view-data cache and outside Livewire state, so it follows this request's city.
      * The view shows it on page 1 only.
      *
@@ -1469,14 +1469,13 @@ class SeoContractsList extends ContractsList
 
         $areas = app(DefaultSupplyAreas::class);
         $match = $areas->forMunicipality((string) $municipality->code);
-        $rows = [...$match['whole'], ...$match['partial']];
-        if ($rows === []) {
+        if ($match['status'] === 'none') {
             return null;
         }
 
         return [
-            'status' => count($match['whole']) === 1 && $match['partial'] === [] ? 'whole' : 'split',
-            'rows' => $rows,
+            'status' => $match['status'],
+            'rows' => $match['rows'],
             'reference_date' => $areas->referenceDate(),
             'comparator_checked_on' => $areas->comparatorCheckedOn(),
         ];

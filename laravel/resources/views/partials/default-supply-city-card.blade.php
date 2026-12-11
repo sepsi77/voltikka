@@ -4,7 +4,8 @@
     $locative (the city name in the locative case). Figures come from DefaultSupplyAreas::rows()
     through the DefaultSupplyTable formatters, the same as /postinumerolotto; this view never
     calculates. whole: the area's contract at 5,000 kWh; split: the candidate areas and a link
-    to the postcode lookup. A pending comparator shows no torkkumaksu.
+    to the table (the lookup is by municipality too, so a postcode cannot settle a split city).
+    A pending comparator shows no torkkumaksu.
 --}}
 @php
     use App\Support\DefaultSupplyAreas;
@@ -24,12 +25,10 @@
             $row = $card['rows'][0];
             $preset = $row['presets'][$kwh];
             $tariff = $row['headline_tariff'];
-            $priceDate = $row['headline_covers_reference_date']
-                ? 'voimassa '.Table::date($card['reference_date'])
-                : 'hinta '.Table::date($row['checked_on']);
+            $comparison = $preset['torkkumaksu_display'] === 0 ? 'yhtä halpa kuin' : 'halvempi kuin';
         @endphp
         <p class="vk-body">
-            Verkkoalue on {{ $row['network_company'] }}. Toimitusvelvollinen myyjä on {{ $row['seller'] }}
+            Verkkoyhtiö on {{ $row['network_company'] }}. Toimitusvelvollinen myyjä on {{ $row['seller'] }}
             ja sopimus {{ $row['product'] }}.
         </p>
         <dl class="vk-figures">
@@ -46,18 +45,19 @@
         </dl>
         @if ($preset['has_torkkumaksu'] === true)
             <p class="vk-body">
-                Torkkumaksu on summa, jonka maksat vuodessa enemmän kuin halvimmalla vähintään 12 kuukauden
-                määräaikaisella sopimuksella.
+                Torkkumaksu on summa, jonka maksat vuodessa enemmän kuin halvimmalla koko Suomessa myytävällä
+                vähintään 12 kuukauden määräaikaisella sopimuksella.
             </p>
         @elseif ($preset['has_torkkumaksu'] === false)
             <p class="vk-body">
-                {{ Table::kwh($kwh) }}&nbsp;kWh:n kulutuksella sopimus on {{ Table::torkkumaksuText($preset) }} sopimus (vertailu {{ $comparatorDate }}).
+                {{ Table::kwh($kwh) }}&nbsp;kWh:n kulutuksella sopimus on {{ $comparison }} halvin koko Suomessa
+                myytävä vähintään 12 kuukauden määräaikainen sopimus (vertailu {{ $comparatorDate }}).
             </p>
         @endif
         <p class="vk-fine-print">
-            Energia {{ Table::cents($tariff['cents_per_kwh']) }}&nbsp;c/kWh ja perusmaksu {{ Table::fee($tariff) }}, {{ $priceDate }}.
-            @if (Table::heldText($row))
-                Vuosikustannus: {{ Table::heldText($row) }}.
+            Energia {{ Table::cents($tariff['cents_per_kwh']) }}&nbsp;c/kWh ja perusmaksu {{ Table::fee($tariff) }}, {{ Table::priceValidity($row, $card['reference_date']) }}.
+            @if (Table::assumedSentence($row))
+                Vuosikustannus: {{ Table::assumedSentence($row) }}.
             @endif
             @if ($row['note'])
                 {{ $row['note'] }}
@@ -70,9 +70,9 @@
                 {{ $locative }} on useampi verkkoalue, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
             @else
                 Tämä verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
-                Kunnan muita verkkoalueita emme ole vielä tarkistaneet.
+                Kunnan muut verkkoalueet eivät ole vielä haussa.
             @endif
-            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa.
+            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa; sen rivin löydät taulukosta.
         </p>
         <ul class="vk-rows ds-city-candidates">
             @foreach ($card['rows'] as $row)
@@ -81,6 +81,6 @@
                 </li>
             @endforeach
         </ul>
-        <p><a href="/postinumerolotto#hae" class="vk-inked-link vk-focus">Hae alueesi postinumerolla →</a></p>
+        <p><a href="/postinumerolotto#taulukko" class="vk-inked-link vk-focus">Kaikkien verkkoalueiden hinnat: sähkön postinumerolotto →</a></p>
     @endif
 </section>
