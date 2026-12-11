@@ -1,0 +1,232 @@
+/*
+ * /postinumerolotto (VOL-77, resources/views/default-supply/page.blade.php). The page uses the
+ * long-read shell (redesign-longread.css: hero, page column, .vk-lr-table); this file holds only
+ * what those styles lack: the two-part H1, the GET lookup form and its result, the matched-row
+ * mark and a stacked table on phones. No cards, panels or pills (design spec §5).
+ */
+
+/* H1 = kicker line + display title, both inside the heading. */
+.ds-h1 {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ds-h1 > span {
+    display: block;
+}
+
+/* fox-compass is a 440 px square cutout: keep it below its own size. */
+.ds-hero .vk-lr-hero-figure {
+    width: min(60%, 220px);
+}
+
+@media (min-width: 1024px) {
+    .ds-hero .vk-lr-hero-figure {
+        right: 0;
+        top: 56px;
+        width: clamp(260px, 26vw, 400px);
+    }
+}
+
+/* ---------- Lookup ---------- */
+
+.ds-form {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 420px;
+}
+
+.ds-form-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    margin-top: 4px;
+}
+
+.ds-input {
+    flex: 1 1 auto;
+    max-width: 180px;
+    font-size: 20px;
+    letter-spacing: 0.06em;
+}
+
+.ds-form-row .vk-inked-link {
+    padding-bottom: 8px;
+}
+
+.ds-result {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+    padding-top: 8px;
+}
+
+.ds-result-place {
+    font-family: var(--font-display);
+    font-size: 24px;
+    line-height: 28px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+.ds-result-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 0 12px;
+    border-top: 2px solid var(--color-ink);
+}
+
+.ds-result-name {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+.ds-result-figures > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-edge);
+    font-variant-numeric: tabular-nums;
+}
+
+.ds-result-figures dt {
+    color: var(--color-ink-body);
+}
+
+.ds-result-figures dd {
+    font-weight: 800;
+    color: var(--color-ink);
+    text-align: right;
+}
+
+.ds-result-torkku {
+    display: block;
+    font-weight: 700;
+    color: var(--color-price-high);
+}
+
+.ds-result-torkku.is-words {
+    color: var(--color-price-low);
+}
+
+/* ---------- Table ---------- */
+
+.ds-table thead th.ds-group {
+    text-align: center;
+    border-bottom: 1px solid var(--color-edge);
+}
+
+.ds-table td,
+.ds-table tbody th {
+    vertical-align: top;
+}
+
+.ds-sub {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--color-ink-muted);
+}
+
+.ds-torkku {
+    font-weight: 800;
+    color: var(--color-price-high);
+}
+
+.ds-torkku.is-words {
+    font-weight: 600;
+    color: var(--color-price-low);
+    white-space: normal;
+    min-width: 9em;
+}
+
+.ds-towns {
+    white-space: normal !important;
+    min-width: 14em;
+}
+
+/* The row (or rows) of the looked-up postcode: an inked fox rule at the left. */
+.ds-table tr.is-match {
+    box-shadow: inset 4px 0 0 var(--color-fox);
+}
+
+.ds-table tr.is-match th:first-child {
+    padding-left: 14px;
+}
+
+.ds-match-label {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-fox-deep);
+}
+
+/* Phones: one block per network area, each cell with its label. */
+@media (max-width: 767px) {
+    .ds-table,
+    .ds-table tbody,
+    .ds-table tr,
+    .ds-table th,
+    .ds-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .ds-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+
+    .ds-table tbody tr {
+        padding: 12px 0;
+    }
+
+    .ds-table tbody th {
+        padding: 0 0 6px;
+        font-size: 17px;
+        line-height: 22px;
+        white-space: normal;
+    }
+
+    .ds-table tr.is-match {
+        padding-left: 14px;
+    }
+
+    .ds-table td {
+        display: flow-root;
+        padding: 4px 0;
+        white-space: normal;
+        text-align: right;
+        min-width: 0;
+    }
+
+    .ds-table td::before {
+        content: attr(data-label);
+        float: left;
+        max-width: 55%;
+        padding-right: 16px;
+        text-align: left;
+        font-weight: 600;
+        color: var(--color-ink-muted);
+    }
+
+    .ds-table td:first-child {
+        padding-left: 0;
+    }
+}

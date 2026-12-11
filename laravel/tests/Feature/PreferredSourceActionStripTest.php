@@ -86,6 +86,7 @@ class PreferredSourceActionStripTest extends TestCase
             'forecast' => ['/sahkosopimus/sahkon-hintaennuste'],
             'locations' => ['/sahkosopimus/paikkakunnat'],
             'song page' => ['/vartti-kerrallaan'],
+            'default supply' => ['/postinumerolotto'],
         ];
     }
 }
