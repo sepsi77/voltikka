@@ -141,16 +141,17 @@
                         Osa sivuista käyttää välttämättömiä istunto- ja tietoturvaevästeitä, joita sivujen toiminta
                         edellyttää. Ne eivät vaadi suostumusta.
                     </p>
-                    <p class="vk-lr-text">Jos hyväksyt, Google tallentaa Voltikan sivustolle nämä evästeet:</p>
+                    <p class="vk-lr-text">Jos hyväksyt, Google tallentaa selaimeesi Voltikan verkkotunnukselle nämä evästeet:</p>
                     <ul class="vk-lr-list vk-lr-text">
                         <li><code>_ga</code> ja <code>_ga_*</code>: Google Analytics tunnistaa niillä selaimesi eri käynneillä, säilyvät 2 vuotta</li>
-                        <li><code>_gcl_au</code>: Google Ads liittää sillä mainoksen klikkauksen käyntiin, säilyy 90 päivää</li>
+                        <li><code>_gcl_au</code>: Google Ads mittaa sillä, johtaako käynti mainoksen tavoitteeseen, säilyy 90 päivää</li>
+                        <li><code>_gcl_aw</code>: Google Ads liittää sillä mainoksen klikkauksen käyntiin, kun tulet sivulle Voltikan mainoksesta, säilyy 90 päivää</li>
                     </ul>
                     <p class="vk-lr-text">
                         Mainosten kohdentamiseen Google käyttää lisäksi omien verkkotunnustensa evästeitä. Google Analyticsin
-                        ja Google Adsin evästeiden peruste on suostumuksesi. Jos perut suostumuksen, aiemmin tallennetut
-                        evästeet jäävät selaimeen, kunnes ne vanhenevat tai poistat ne selaimen asetuksista, mutta Google
-                        Analytics ja Google Ads eivät enää lataudu.
+                        ja Google Adsin evästeiden käyttö perustuu suostumukseesi. Jos perut suostumuksen, Google Analytics ja
+                        Google Ads eivät enää lataudu. Aiemmin tallennetut evästeet jäävät kuitenkin selaimeen, kunnes ne
+                        vanhenevat tai poistat ne selaimen asetuksista.
                     </p>
                     <p class="vk-lr-text">
                         Valintasi tallennetaan selaimen paikalliseen tallennustilaan avaimella <code>voltikka_consent_v1</code>.

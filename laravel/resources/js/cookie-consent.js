@@ -82,6 +82,15 @@ export function createCookieConsent({ windowObject }) {
             }
 
             documentObject.addEventListener('click', onClick);
+            // A choice made in another tab, or cleared there: the first-visit prompt follows it.
+            // A banner the visitor opened from Evästeasetukset stays open until they choose.
+            windowObject.addEventListener('voltikka-consent-change', () => {
+                if (!consent.choice) {
+                    show();
+                } else if (!opener) {
+                    hide();
+                }
+            });
 
             if (!consent.choice) {
                 show();

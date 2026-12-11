@@ -8,6 +8,10 @@
 // the update and pushes one `voltikka_consent` event that GTM can use as a trigger. A choice made
 // in another tab (`storage`) or a page restored from the back/forward cache (`pageshow`) is
 // applied with an update only, so an earlier grant never outlives a later rejection.
+//
+// Every state change also pushes `voltikka_consent_state` ('granted' or 'denied'). GA4 and Ads
+// triggers in GTM require it to equal 'granted': HTML from before this script never sets it, so
+// those tags cannot fire there, whatever GTM does with an unset consent signal.
 // See app/Services/Analytics/AGENTS.md ("Cookie consent").
 (function (w) {
     var STORAGE_KEY = 'voltikka_consent_v1';
@@ -46,10 +50,17 @@
         return null;
     }
 
+    // Sends the consent update and the state variable GTM triggers check.
+    function apply(choice) {
+        w.gtag('consent', 'update', signals(choice));
+        w.dataLayer.push({ voltikka_consent_state: choice === 'granted' ? 'granted' : 'denied' });
+    }
+
     var defaults = signals('denied');
     defaults.security_storage = 'granted';
     w.gtag('consent', 'default', defaults);
     w.gtag('set', 'ads_data_redaction', true);
+    w.dataLayer.push({ voltikka_consent_state: 'denied' });
 
     var consent = {
         choice: storedChoice(),
@@ -72,23 +83,29 @@
                 }
             }
 
-            w.gtag('consent', 'update', signals(choice));
+            apply(choice);
             w.dataLayer.push({ event: 'voltikka_consent', consent_choice: choice });
         },
     };
 
     if (consent.choice) {
-        w.gtag('consent', 'update', signals(consent.choice));
+        apply(consent.choice);
     }
 
     // Follow a choice stored by another tab, or a change made while this page sat in the
-    // back/forward cache. A missing or expired choice falls back to denied.
+    // back/forward cache. A missing or expired choice falls back to denied. The banner listens
+    // to `voltikka-consent-change` to show or hide itself; GTM gets no `voltikka_consent` event,
+    // because the visitor made no choice on this page.
     function sync() {
         var choice = storedChoice();
 
         if (choice !== consent.choice) {
             consent.choice = choice;
-            w.gtag('consent', 'update', signals(choice));
+            apply(choice);
+
+            if (w.dispatchEvent && typeof w.CustomEvent === 'function') {
+                w.dispatchEvent(new w.CustomEvent('voltikka-consent-change'));
+            }
         }
     }
 
