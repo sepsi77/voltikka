@@ -2,7 +2,8 @@
  * /postinumerolotto (VOL-77, resources/views/default-supply/page.blade.php). The page uses the
  * long-read shell (redesign-longread.css: hero, page column, .vk-lr-table); this file holds only
  * what those styles lack: the two-part H1, the GET lookup form and its result, the matched-row
- * mark and a stacked table on phones. No cards, panels or pills (design spec §5).
+ * mark, a stacked table on phones, and the city listing card (partials/default-supply-city-card).
+ * No cards, panels or pills (design spec §5).
  */
 
 /* H1 = kicker line + display title, both inside the heading. */
@@ -229,4 +230,21 @@
     .ds-table td:first-child {
         padding-left: 0;
     }
+}
+
+/* ---------- City listing card (partials/default-supply-city-card.blade.php) ---------- */
+
+/* Text on the page like the local tiers above the list: no frame, figures as .vk-figures. */
+.ds-city {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 760px;
+}
+
+.ds-city-candidates > li {
+    padding: 10px 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--color-ink-body);
 }

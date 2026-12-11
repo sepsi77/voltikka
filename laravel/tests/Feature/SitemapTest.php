@@ -142,17 +142,20 @@ class SitemapTest extends TestCase
 
         // Song page of the music video (VOL-61)
         $this->assertStringContainsString("<loc>{$baseUrl}/vartti-kerrallaan</loc>", $content);
+
+        // Default supply by network area (VOL-77)
+        $this->assertStringContainsString("<loc>{$baseUrl}/postinumerolotto</loc>", $content);
     }
 
     public function test_a_sitemap_cached_under_the_previous_key_is_not_served(): void
     {
-        // A sitemap cached before the song page deploy (VOL-61) must not hide the new page.
-        Cache::put('sitemap_xml_v3', '<urlset>old</urlset>', 604800);
+        // A sitemap cached before the /postinumerolotto deploy (VOL-77) must not hide the new page.
+        Cache::put('sitemap_xml_v4', '<urlset>old</urlset>', 604800);
 
         $content = $this->get('/sitemap.xml')->assertOk()->getContent();
 
         $this->assertStringNotContainsString('<urlset>old</urlset>', $content);
-        $this->assertStringContainsString('<loc>'.config('app.url').'/vartti-kerrallaan</loc>', $content);
+        $this->assertStringContainsString('<loc>'.config('app.url').'/postinumerolotto</loc>', $content);
     }
 
     public function test_sitemap_includes_housing_type_pages(): void

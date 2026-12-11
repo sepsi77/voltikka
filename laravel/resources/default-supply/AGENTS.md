@@ -10,4 +10,20 @@
 - Municipalities come from each network company's own page: `municipalities_source_url` and `municipalities_checked_on` are required when a municipality list is non-empty and null when both lists are empty (decisions of 2026-12-11, plan revision 5). A row with empty lists stays in the table and CSV (municipalities "ei julkaistu" / empty) but never matches `forMunicipality()`, so it gets no lookup result or city card.
 - Municipality lookup is by municipality code (`postcodes.municipal_code`), not by contract postcodes. Two rows claiming one municipality whole make it a split municipality (`forMunicipality()` docblock).
 
-The update procedure (verify tariffs, refresh the comparator snapshot, bump `reference_date`) is added with the page release.
+## Update procedure (one PR per release)
+
+Do this at each tariff change (about four times a year, plus the follow-up after 1 January) and before each press release of the figures.
+
+1. **Tariffs.** Open each row's `source_url` (the seller's own page) and check the yleissähkö tariff: c/kWh and the fee for the smallest main fuse, VAT included. Add newly announced tariffs as new entries (first-of-month `valid_from`, last-of-month `valid_to` on the tariff they end), close the previous tariff's `valid_to`, and set the row's `checked_on` to the check date. A seller's mid-month change cannot be entered; ask the lead before rounding it to a month.
+2. **Municipalities.** Check `municipalities_source_url` (the network company's own page) and set `municipalities_checked_on`. A network that publishes no municipalities keeps both lists empty and both fields null.
+3. **New rows.** Add a network area only after its tariffs (and, for the lookup, its municipalities) are verified on the companies' own pages. `network_company` stays unique.
+4. **Comparator snapshot.** For each preset (2,000 / 5,000 / 18,000 kWh), take the cheapest nationally sold household fixed-term contract of at least 12 months from Voltikka's cached canonical first-year totals (all disclosed steps and discounts included; local contracts are left out), then verify its 12-month total against the seller's terms. Record `contract_id`, `contract_name`, `seller`, `total_eur`, `source`, and set `comparator.checked_on`. A null `total_eur` means pending: the page, CSV and city card then show no torkkumaksu.
+5. **`reference_date`.** Move it to the first day of the month whose prices the release headlines (the tariff in force on that date is the one shown).
+6. **Verify.** `php artisan test --filter="DefaultSupply"` (data validation and arithmetic in `DefaultSupplyAreasTest`, page/CSV in `DefaultSupplyPageTest`, city card in `DefaultSupplyCityCardTest`). The data file is static, so no cache needs clearing; the release is the deploy of the merged PR.
+
+## Where it is used
+
+- Reader and validation: `app/Support/DefaultSupplyAreas.php` (singleton in `AppServiceProvider`); projection and Finnish formatters (municipality names, fee, torkkumaksu words, dates): `app/Support/DefaultSupplyTable.php`.
+- Page: `app/Http/Controllers/DefaultSupplyController.php` + `resources/views/default-supply/page.blade.php`; CSV: `app/Http/Controllers/DefaultSupplyCsvController.php`; routes `default-supply` and `default-supply.csv` in `routes/web.php`; styles `resources/css/redesign-default-supply.css`; sitemap entry in `SitemapService::getMainPageUrls()`.
+- City card: `SeoContractsList::defaultSupplyCard()` (built in `render()`, outside the prepared view-data cache and Livewire state) and `resources/views/partials/default-supply-city-card.blade.php`, shown on page 1 of `/sahkosopimus/paikkakunnat/{slug}` with its own condition (independent of the local contracts section). One whole match → the contract, its annual cost and torkkumaksu at 5,000 kWh; a split or partial match → the candidate areas, "riippuu osoitteesta" and a link to the lookup; no match → no card.
+- Tests: `tests/Unit/DefaultSupplyAreasTest.php`, `tests/Feature/DefaultSupplyPageTest.php`, `tests/Feature/DefaultSupplyCityCardTest.php`.
