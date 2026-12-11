@@ -135,7 +135,7 @@
                     <p class="vk-lr-text">
                         Voltikka kertoo evästeistä ensimmäisellä käynnillä. Google Adsin evästeet ovat käytössä, ellet valitse
                         Hylkää. Molemmat valinnat ovat yhtä helppoja, ja sivusto toimii samoin kummallakin valinnalla. Jos et
-                        tee valintaa, ilmoitus sulkeutuu 20 sekunnin kuluttua ja pysyy piilossa selainistunnon loppuun. Se ei
+                        tee valintaa, ilmoitus sulkeutuu 20 sekunnin kuluttua ja pysyy sen jälkeen piilossa saman välilehden istunnon ajan. Se ei
                         sulkeudu, kun hiiren osoitin tai näppäimistön kohdistus on ilmoituksessa. Evästeasetuksista avattu
                         ilmoitus ei sulkeudu itsestään.
                     </p>
@@ -155,8 +155,8 @@
                     </p>
                     <p class="vk-lr-text">
                         Valintasi tallennetaan selaimen paikalliseen tallennustilaan avaimella <code>voltikka_consent_v1</code>,
-                        ja se on voimassa 12 kuukautta. Sen jälkeen Google Adsin evästeet ovat taas käytössä, ellet valitse
-                        uudelleen Hylkää.
+                        ja se on voimassa 365 päivää. Kun avaat sivun sen jälkeen, Google Adsin evästeet ovat taas oletuksena
+                        käytössä, ellet valitse uudelleen Hylkää.
                         @if (config('services.google_tag_manager.container_id'))
                             <button type="button" data-consent-open class="vk-text-link vk-focus">Muuta evästevalintaa</button>
                         @endif
