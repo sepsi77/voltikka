@@ -161,6 +161,11 @@
         :class="pageNavigating ? 'cursor-progress' : ''"
         class="font-sans antialiased bg-ground text-ink-body min-h-screen flex flex-col"
     >
+        {{-- First in the tab order, so a keyboard user reaches the choice first; CSS fixes it to the bottom. --}}
+        @if ($gtmContainerId)
+            <x-site.consent-banner />
+        @endif
+
         {{-- Global Livewire Loading Indicator --}}
         <div
             x-data="{ show: false, timeout: null }"
@@ -209,10 +214,6 @@
         </main>
 
         <x-site.footer />
-
-        @if ($gtmContainerId)
-            <x-site.consent-banner />
-        @endif
 
         @livewireScripts
         <script>

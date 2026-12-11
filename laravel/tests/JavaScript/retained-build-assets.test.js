@@ -24,6 +24,9 @@ test('retained build asset keeps exact bytes and rejects collisions and symlinks
         // The CSS and JS served by production before the Google Tag Manager release (fetched 2026-10-30).
         ['app-DEFJPEAb.css', 311732, 'bfd9f99785376a6f3ada77386f3dfc2bbcfc7de8ddbf831a033e11c5d86b6e62'],
         ['app-D6-KcsGq.js', 47639, '3f2a80b570366602042e0da2e5d3158dfe0fadaad503ced2f7046055494743fa'],
+        // The CSS and JS served by production before the cookie consent release (fetched 2026-12-11).
+        ['app-CNHZ5Os7.css', 330969, '291220888f753bad73e339c8ab83f8a3b4f52ab9cec28151231fbd482442d4c9'],
+        ['app-NDNeBJ5h.js', 47711, '8cf0e1773e7c00304dd4c2a3bf859a21a42815e3c504f0d4769843bb2c7c3d82'],
     ].map(([file, size, hash]) => ({
         file,
         size,

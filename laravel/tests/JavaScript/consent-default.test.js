@@ -15,13 +15,20 @@ function memoryStorage(initial = {}) {
     return {
         getItem: (key) => (values.has(key) ? values.get(key) : null),
         setItem: (key, value) => values.set(key, value),
+        removeItem: (key) => values.delete(key),
         values,
     };
 }
 
 // Runs the inline script the way the layout does: as a classic script on a fresh window.
 function run({ storage = memoryStorage(), now = NOW } = {}) {
-    const window = { localStorage: storage };
+    const listeners = {};
+    const window = {
+        localStorage: storage,
+        addEventListener: (type, listener) => {
+            listeners[type] = listener;
+        },
+    };
     const FixedDate = class extends Date {
         static now() {
             return now;
@@ -34,7 +41,9 @@ function run({ storage = memoryStorage(), now = NOW } = {}) {
     // sandbox's objects into this realm so deepStrictEqual compares values, not prototypes.
     const entries = () => JSON.parse(JSON.stringify(window.dataLayer.map((entry) => (entry?.length !== undefined ? Array.from(entry) : entry))));
 
-    return { window, storage, entries };
+    const fire = (type, event) => listeners[type](event);
+
+    return { window, storage, entries, fire };
 }
 
 function stored(choice, at) {
@@ -92,6 +101,9 @@ test('blocked storage still sets the defaults and lets the visitor choose for th
         setItem() {
             throw new Error('blocked');
         },
+        removeItem() {
+            throw new Error('blocked');
+        },
     };
     const { window, entries } = run({ storage });
 
@@ -128,4 +140,52 @@ test('set() ignores anything but granted or denied', () => {
     assert.equal(entries().length, 2);
     assert.equal(storage.values.size, 0);
     assert.equal(window.voltikkaConsent.choice, null);
+});
+
+test('a choice stored by another tab is applied here as an update, with no event', () => {
+    const { window, storage, entries, fire } = run({ storage: stored('granted', NOW - DAY_MS) });
+
+    storage.values.set('voltikka_consent_v1', JSON.stringify({ choice: 'denied', at: NOW }));
+    fire('storage', { key: 'voltikka_consent_v1' });
+    fire('storage', { key: 'voltikka_consent_v1' });
+    fire('storage', { key: 'voltikka_attribution_v1' });
+
+    assert.equal(window.voltikkaConsent.choice, 'denied');
+    assert.deepEqual(entries().slice(3), [['consent', 'update', DENIED]]);
+});
+
+test('clearing storage in another tab falls back to denied', () => {
+    const { window, storage, entries, fire } = run({ storage: stored('granted', NOW - DAY_MS) });
+
+    storage.values.clear();
+    fire('storage', { key: null });
+
+    assert.equal(window.voltikkaConsent.choice, null);
+    assert.deepEqual(entries().slice(3), [['consent', 'update', DENIED]]);
+});
+
+test('a page restored from the back/forward cache re-reads the stored choice', () => {
+    const { window, storage, entries, fire } = run({ storage: stored('granted', NOW - DAY_MS) });
+
+    storage.values.set('voltikka_consent_v1', JSON.stringify({ choice: 'denied', at: NOW }));
+    fire('pageshow', { persisted: false });
+    assert.equal(window.voltikkaConsent.choice, 'granted');
+
+    fire('pageshow', { persisted: true });
+    assert.equal(window.voltikkaConsent.choice, 'denied');
+    assert.deepEqual(entries().slice(3), [['consent', 'update', DENIED]]);
+});
+
+test('a failed write removes the older stored grant, so it cannot come back on reload', () => {
+    const storage = stored('granted', NOW - DAY_MS);
+    storage.setItem = () => {
+        throw new Error('quota');
+    };
+    const { window } = run({ storage });
+
+    window.voltikkaConsent.set('denied');
+
+    assert.equal(window.voltikkaConsent.choice, 'denied');
+    assert.equal(storage.values.has('voltikka_consent_v1'), false);
+    assert.equal(run({ storage }).window.voltikkaConsent.choice, null);
 });

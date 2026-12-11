@@ -458,8 +458,18 @@ a.vk-mobile-menu-item.is-active,
 /*
  * Cookie banner (x-site.consent-banner, VOL-76): a night band fixed to the bottom of the
  * viewport, like the footer sky. Both choices share one button style: rejecting must look
- * exactly as easy as accepting.
+ * exactly as easy as accepting. While it is open, resources/js/cookie-consent.js sets
+ * --vk-consent-height on <html>: the page reserves that space at its end and for focused
+ * elements, and the contract-detail sticky bar (redesign-detail.css) sits above the banner.
  */
+html {
+    scroll-padding-bottom: var(--vk-consent-height, 0px);
+}
+
+body {
+    padding-bottom: var(--vk-consent-height, 0px);
+}
+
 .vk-consent {
     position: fixed;
     right: 0;

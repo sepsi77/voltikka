@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\PrivacyPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class GoogleTagManagerLayoutTest extends TestCase
@@ -52,9 +54,11 @@ class GoogleTagManagerLayoutTest extends TestCase
         $html = $this->get('/tietosuoja')->assertOk()->getContent();
 
         // Hidden in the shared HTML; resources/js/cookie-consent.js shows it when no choice is stored.
-        $this->assertMatchesRegularExpression('/<section data-consent-banner hidden class="vk-consent"/', $html);
-        $this->assertMatchesRegularExpression('/data-consent-choice="granted" class="vk-consent-button vk-focus">Hyväksy</', $html);
-        $this->assertMatchesRegularExpression('/data-consent-choice="denied" class="vk-consent-button vk-focus">Hylkää</', $html);
+        $this->assertMatchesRegularExpression('/<section\b[^>]*\bdata-consent-banner\b[^>]*\bhidden\b/', $html);
+        $this->assertMatchesRegularExpression('/<button\b[^>]*data-consent-choice="granted"[^>]*>\s*Hyväksy\s*</', $html);
+        $this->assertMatchesRegularExpression('/<button\b[^>]*data-consent-choice="denied"[^>]*>\s*Hylkää\s*</', $html);
+        // First in the tab order: before the page content.
+        $this->assertLessThan(strpos($html, '<main'), strpos($html, 'data-consent-banner'));
         // Footer and the privacy page both reopen the banner.
         $this->assertSame(2, substr_count($html, 'data-consent-open'));
     }
@@ -68,6 +72,20 @@ class GoogleTagManagerLayoutTest extends TestCase
         $this->assertStringNotContainsString("gtag('consent'", $html);
         $this->assertStringNotContainsString('data-consent-banner', $html);
         $this->assertStringNotContainsString('data-consent-open', $html);
+    }
+
+    public function test_privacy_policy_explains_google_consent_and_shows_the_revision_date(): void
+    {
+        config()->set('services.google_tag_manager.container_id', 'GTM-TEST123');
+
+        $response = $this->get('/tietosuoja')->assertOk();
+
+        $response->assertSee('Google Analytics')
+            ->assertSee('Google Ads')
+            ->assertSee('voltikka_consent_v1')
+            ->assertSee('_gcl_au');
+        $this->assertGreaterThanOrEqual('2026-12-11', PrivacyPolicy::LAST_UPDATED);
+        $response->assertSee(Carbon::parse(PrivacyPolicy::LAST_UPDATED)->format('j.n.Y'));
     }
 
     public function test_privacy_policy_names_google_tag_manager(): void

@@ -26,7 +26,7 @@ class PrivacyPolicy extends Component
      * "Päivitetty viimeksi" stamp and the sitemap <lastmod>. Bump only when the policy
      * text actually changes — not on every deploy.
      */
-    public const LAST_UPDATED = '2026-12-06';
+    public const LAST_UPDATED = '2026-12-11';
 
     public function render()
     {
@@ -36,7 +36,7 @@ class PrivacyPolicy extends Component
             // Painted hero: the top bar sits over it in the same tone (outside any cache).
             'heroTone' => Season::heroTone('legal-hero'),
             'title' => 'Tietosuoja ja evästeet | Voltikka',
-            'metaDescription' => 'Miten Voltikka käsittelee kävijätietoja ja evästeitä. Plausible toimii ilman evästeitä, Google Analytics ja Google Ads vain suostumuksellasi.',
+            'metaDescription' => 'Miten Voltikka käsittelee kävijätietoja ja evästeitä. Plausible toimii ilman evästeitä, Google Analytics ja Google Ads latautuvat vain suostumuksellasi.',
             'canonical' => config('app.url').'/tietosuoja',
         ]);
     }
