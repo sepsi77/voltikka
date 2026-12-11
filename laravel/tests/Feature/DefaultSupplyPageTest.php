@@ -493,7 +493,7 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringContainsString("2\u{00A0}622\u{00A0}€", html_entity_decode($response->getContent(), ENT_QUOTES | ENT_HTML5));
     }
 
-    public function test_lookup_of_a_whole_area_municipality_shows_and_highlights_that_row(): void
+    public function test_lookup_of_a_whole_area_municipality_narrows_the_list_to_that_area(): void
     {
         $this->bindFixture(comparator: true);
         $response = $this->get('/postinumerolotto?postinumero=%2065100%20')->assertOk();
@@ -536,7 +536,9 @@ class DefaultSupplyPageTest extends TestCase
         // Both candidates, in list order (dearest first).
         $rows = self::areaRows($response);
         $this->assertSame(['Gamma Verkko Oy', 'Beta Verkko Oy'], array_column($rows, 'Verkkoalue'));
-        $response->assertSee('Postinumerosi verkkoalueet</h2>', false);
+        // Candidates, not a confirmed area.
+        $response->assertSee('Mahdolliset alueesi</h2>', false);
+        $response->assertDontSee('Postinumerosi verkkoalue');
         // Gamma has no tariff on the reference date: its own validity, and the check date as such.
         $this->assertStringContainsString('14,20 c/kWh ja 5,50 €/kk, voimassa 1.7.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 11.12.2026).', $rows[0]['Myyjä ja sopimus']);
         foreach ($rows as $row) {
@@ -553,6 +555,7 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringContainsString('useampi verkkoalue', self::resultText($response));
         // Alfa (partial, 984 €) is dearer than Gamma (whole, 776 €): list order, not whole first.
         $this->assertSame(['Alfa Verkko Oy', 'Gamma Verkko Oy'], array_column(self::areaRows($response), 'Verkkoalue'));
+        $response->assertSee('Mahdolliset alueesi</h2>', false);
     }
 
     public function test_lookup_of_a_partly_covered_municipality_points_to_the_transfer_bill(): void
@@ -571,7 +574,9 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringNotContainsString('tarkistaneet', $text);
         $this->assertStringContainsString('siirtolaskussa', $text);
         $this->assertSame(['Alfa Verkko Oy'], array_column(self::areaRows($response), 'Verkkoalue'));
-        $response->assertSee('Postinumerosi verkkoalue</h2>', false);
+        // Only part of the municipality: a possible area, never "your area".
+        $response->assertSee('Mahdollinen alueesi</h2>', false);
+        $response->assertDontSee('Postinumerosi verkkoalue');
     }
 
     /** @return array<string, array{string, string, string}> */

@@ -151,7 +151,12 @@
 
         <section id="alueet" class="vk-lr-section ds-areas-section" aria-labelledby="ds-areas-title">
             <x-site.section-heading id="ds-areas-title">
-                {{ $filtered ? 'Postinumerosi verkkoalue' . (count($shown) > 1 ? 'et' : '') : 'Toimitusvelvollinen sähkö verkkoalueittain' }}
+                {{ match (true) {
+                    ! $filtered => 'Toimitusvelvollinen sähkö verkkoalueittain',
+                    $lookup['status'] === 'whole' => 'Postinumerosi verkkoalue',
+                    count($shown) > 1 => 'Mahdolliset alueesi',
+                    default => 'Mahdollinen alueesi',
+                } }}
                 <x-slot:actions>
                     @if ($filtered)
                         <a href="/postinumerolotto#alueet" class="vk-inked-link vk-focus">Kaikki {{ count($rows) }} verkkoaluetta</a>
