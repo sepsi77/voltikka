@@ -36,7 +36,8 @@ class DefaultSupplyController extends Controller
             'comparatorLinks' => $this->comparatorLinks($areas),
             'hasComparator' => $areas->comparatorCheckedOn() !== null,
             'canonical' => config('app.url').self::PATH,
-            'robots' => $request->getQueryString() !== null ? 'noindex,follow' : null,
+            // The raw query string: getQueryString() normalizes "?&&" to null, which would stay indexable.
+            'robots' => (string) $request->server('QUERY_STRING', '') !== '' ? 'noindex,follow' : null,
         ]);
     }
 

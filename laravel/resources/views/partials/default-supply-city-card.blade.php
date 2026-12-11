@@ -46,12 +46,12 @@
         @if ($preset['has_torkkumaksu'] === true)
             <p class="vk-body">
                 Torkkumaksu on summa, jonka maksat vuodessa enemmän kuin halvimmalla koko Suomessa myytävällä
-                vähintään 12 kuukauden määräaikaisella sopimuksella.
+                kotitalouksien vähintään 12 kuukauden määräaikaisella sopimuksella.
             </p>
         @elseif ($preset['has_torkkumaksu'] === false)
             <p class="vk-body">
                 {{ Table::kwh($kwh) }}&nbsp;kWh:n kulutuksella sopimus on {{ $comparison }} halvin koko Suomessa
-                myytävä vähintään 12 kuukauden määräaikainen sopimus (vertailu {{ $comparatorDate }}).
+                myytävä kotitalouksien vähintään 12 kuukauden määräaikainen sopimus (vertailu {{ $comparatorDate }}).
             </p>
         @endif
         <p class="vk-fine-print">
@@ -69,10 +69,10 @@
             @if (count($card['rows']) > 1)
                 {{ $locative }} on useampi verkkoalue, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
             @else
-                Tämä verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
+                Alla oleva verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
                 Kunnan muut verkkoalueet eivät ole vielä haussa.
             @endif
-            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa; sen rivin löydät taulukosta.
+            Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Taulukossa ovat tarkistamamme verkkoalueet.
         </p>
         <ul class="vk-rows ds-city-candidates">
             @foreach ($card['rows'] as $row)
@@ -81,6 +81,6 @@
                 </li>
             @endforeach
         </ul>
-        <p><a href="/postinumerolotto#taulukko" class="vk-inked-link vk-focus">Kaikkien verkkoalueiden hinnat: sähkön postinumerolotto →</a></p>
+        <p><a href="/postinumerolotto#taulukko" class="vk-inked-link vk-focus">Tarkistettujen verkkoalueiden hinnat: sähkön postinumerolotto →</a></p>
     @endif
 </section>

@@ -15,7 +15,7 @@
     $pendingNote = 'Vertailu halvimpaan määräaikaiseen sopimukseen lisätään, kun se on tarkistettu.';
     $place = $lookup === null ? null : trim($lookup['postcode'].' '.$lookup['place']
         .($lookup['municipality'] && $lookup['municipality'] !== $lookup['place'] ? ', '.$lookup['municipality'] : ''));
-    $priceLabel = fn (array $row) => $row['headline_covers_reference_date'] ? null : 'hinta '.Table::date($row['checked_on']);
+    $priceLabel = fn (array $row) => $row['headline_covers_reference_date'] ? null : Table::validity($row['headline_tariff'], $row, $areas->referenceDate());
     $comparatorSentence = $hasComparator ? "Torkkumaksu on laskettu halvimman määräaikaisen sopimuksen {$comparatorDate} hinnasta." : null;
     $matchLabel = ($lookup['status'] ?? null) === 'whole' ? 'Postinumerosi alue' : 'Mahdollinen alueesi';
 @endphp
@@ -95,7 +95,8 @@
                             <p class="ds-result-place">{{ $place }}</p>
                             <p class="vk-lr-text">
                                 Emme pysty kertomaan tämän postinumeron verkkoaluetta. Verkkoyhtiösi nimi lukee sähkön
-                                siirtolaskussa; etsi sen rivi alla olevasta taulukosta.
+                                siirtolaskussa; etsi sen rivi alla olevasta taulukosta. Jos verkkoyhtiötäsi ei ole
+                                taulukossa, emme ole vielä tarkistaneet sen alueen hintaa.
                             </p>
                             @break
                         @default
@@ -105,7 +106,7 @@
                                     @if (count($lookup['candidates']) > 1)
                                         Kunnassa on useampi verkkoalue, joten toimitusvelvollinen sopimuksesi riippuu osoitteesta.
                                     @else
-                                        Tämä verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu
+                                        Alla oleva verkkoalue kattaa vain osan kunnasta, joten toimitusvelvollinen sopimuksesi riippuu
                                         osoitteesta. Kunnan muut verkkoalueet eivät ole vielä haussa.
                                     @endif
                                     Verkkoyhtiösi nimi lukee sähkön siirtolaskussa.
@@ -158,7 +159,7 @@
             </x-site.section-heading>
             <p class="vk-lr-text vk-lr-text--small">
                 Kallein ensin 5&nbsp;000&nbsp;kWh:n vuosikulutuksella. Hinnat ovat voimassa {{ $referenceDate }},
-                ellei hinnan kohdalla ole muuta päivää.
+                ellei hinnan kohdalla ole muuta voimassaoloaikaa.
                 @if ($hasComparator)
                     {{ $comparatorSentence }}
                 @else
@@ -217,13 +218,13 @@
                                             <span class="ds-sub">{{ $priceLabel($row) }}</span>
                                         @endif
                                         @if ($row['tariff_at_check'])
-                                            <span class="ds-sub">{{ Table::atCheckLabel($row) }} {{ Table::cents($row['tariff_at_check']['cents_per_kwh']) }}</span>
+                                            <span class="ds-sub">{{ Table::atCheckCents($row, $areas->referenceDate()) }}</span>
                                         @endif
                                     </td>
                                     <td class="is-num" data-label="Perusmaksu">
                                         {{ Table::fee($row['headline_tariff']) }}
-                                        @if ($row['tariff_at_check'])
-                                            <span class="ds-sub">{{ Table::atCheckLabel($row) }} {{ Table::fee($row['tariff_at_check']) }}</span>
+                                        @if ($row['tariff_at_check'] && Table::atCheckFee($row, $areas->referenceDate()))
+                                            <span class="ds-sub">{{ Table::atCheckFee($row, $areas->referenceDate()) }}</span>
                                         @endif
                                     </td>
                                     @foreach ($presets as $kwh)
@@ -298,7 +299,7 @@
                 </li>
                 <li class="vk-lr-text vk-lr-text--small">Kun perusmaksu riippuu pääsulakkeen koosta, käytämme pienimmän pääsulakkeen maksua.</li>
                 <li class="vk-lr-text vk-lr-text--small">Mukana on vain yleissähkö. Aika- ja kausisähköä emme vertaa.</li>
-                <li class="vk-lr-text vk-lr-text--small">Jos myyjä ei ole vielä julkaissut {{ $referenceDate }} alkavaa hintaa, käytämme viimeisintä julkaistua hintaa ja merkitsemme sen tarkistuspäivän.</li>
+                <li class="vk-lr-text vk-lr-text--small">Jos myyjä ei ole vielä julkaissut {{ $referenceDate }} alkavaa hintaa, käytämme viimeisintä ennen {{ $referenceDate }} voimassa olevaa julkaistua hintaa ja kerromme rivillä sen voimassaoloajan.</li>
                 <li class="vk-lr-text vk-lr-text--small">
                     Vertailusopimus on halvin koko Suomessa myytävä kotitalouksien määräaikainen sopimus, jonka kesto on
                     vähintään 12 kuukautta. Sen 12 kuukauden hinnassa ovat mukana sopimuksen ilmoitetut hinnanmuutokset ja

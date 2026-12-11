@@ -102,7 +102,7 @@ class DefaultSupplyPageTest extends TestCase
      *
      * @param  list<array<string, mixed>>  $tariffs
      */
-    private function bindSingle(array $tariffs): void
+    private function bindSingle(array $tariffs, string $checkedOn = '2026-12-11'): void
     {
         $presets = [];
         foreach ([2000 => 250.0, 5000 => 500.0, 18000 => 1800.0] as $kwh => $total) {
@@ -115,7 +115,7 @@ class DefaultSupplyPageTest extends TestCase
                 'network_company' => 'Yksi Verkko Oy', 'seller' => 'Yksi Myynti Oy', 'product' => 'Toimitusvelvollinen yleissähkö',
                 'contract_id' => null, 'municipality_codes' => ['905'], 'partial_municipality_codes' => [],
                 'municipalities_source_url' => 'https://example.fi/kunnat', 'municipalities_checked_on' => '2026-12-10',
-                'tariffs' => $tariffs, 'source_url' => 'https://example.fi/yksi', 'checked_on' => '2026-12-11',
+                'tariffs' => $tariffs, 'source_url' => 'https://example.fi/yksi', 'checked_on' => $checkedOn,
             ]],
         ]));
     }
@@ -247,13 +247,15 @@ class DefaultSupplyPageTest extends TestCase
             ]);
         }
 
-        // The check-date tariff is labelled with its validity, never "nyt".
-        $this->assertSame('18,50 31.12.2026 asti 12,67', $rows[0]['Energia, c/kWh']);
-        $this->assertSame('4,90 €/kk 31.12.2026 asti 4,90 €/kk', $rows[0]['Perusmaksu']);
+        // The check-date tariff is labelled with its validity, never "nyt"; its fee line only when
+        // the fee differs from the headline fee.
+        $this->assertSame('18,50 voimassa 1.10.–31.12.2026: 12,67', $rows[0]['Energia, c/kWh']);
+        $this->assertSame('4,90 €/kk', $rows[0]['Perusmaksu']);
         foreach ($rows as $row) {
             $this->assertStringNotContainsString('nyt', $row['Energia, c/kWh'].$row['Perusmaksu']);
         }
-        $this->assertSame('14,20 hinta 11.12.2026', $rows[1]['Energia, c/kWh']);
+        // The fallback is labelled by its own validity, not by the check date.
+        $this->assertSame('14,20 voimassa 1.7.–31.12.2026', $rows[1]['Energia, c/kWh']);
         $this->assertSame('9,99', $rows[2]['Energia, c/kWh']);
         $this->assertSame('36,00 €/v', $rows[2]['Perusmaksu']);
 
@@ -296,7 +298,7 @@ class DefaultSupplyPageTest extends TestCase
         $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
         $row = self::tableRows($response)[0];
         $this->assertSame('984 €', $row['Vuodessa, 5 000 kWh']);
-        $this->assertSame('18,50 31.12.2026 asti 12,67', $row['Energia, c/kWh']);
+        $this->assertSame('18,50 voimassa 31.12.2026 asti: 12,67', $row['Energia, c/kWh']);
         $this->assertStringContainsString('voimassa 1.1.2027', self::resultText($response));
 
         $csv = $this->get('/postinumerolotto.csv')->assertOk()->streamedContent();
@@ -312,10 +314,10 @@ class DefaultSupplyPageTest extends TestCase
 
         $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
         $text = self::resultText($response);
-        $this->assertStringContainsString('hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei ole vielä julkaistu)', $text);
+        $this->assertStringContainsString('12,00 c/kWh ja 3,00 €/kk, voimassa 31.12.2026 asti (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 11.12.2026).', $text);
         $this->assertStringContainsString('hinta tiedossa 31.12.2026 asti; sen jälkeen oletamme saman hinnan', $text);
         $row = self::tableRows($response)[0];
-        $this->assertSame('12,00 hinta 11.12.2026', $row['Energia, c/kWh']);
+        $this->assertSame('12,00 voimassa 31.12.2026 asti', $row['Energia, c/kWh']);
         $this->assertSame('636 €', $row['Vuodessa, 5 000 kWh']);
 
         $record = self::csvRecords($this->get('/postinumerolotto.csv')->assertOk()->streamedContent())[0];
@@ -335,6 +337,90 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['254 €', '554 €', '1 854 €'], [$row['Vuodessa, 2 000 kWh'], $row['Vuodessa, 5 000 kWh'], $row['Vuodessa, 18 000 kWh']]);
         $this->assertSame(['4 €', '54 €', '54 €'], [$row['Torkkumaksu, 2 000 kWh'], $row['Torkkumaksu, 5 000 kWh'], $row['Torkkumaksu, 18 000 kWh']]);
         $this->assertSame('3,00 €/kk', $row['Perusmaksu']);
+    }
+
+    public function test_a_raw_query_that_normalizes_to_empty_is_still_noindex(): void
+    {
+        $this->bindFixture(comparator: false);
+        $response = $this->get('/postinumerolotto?&&')->assertOk();
+
+        $this->assertCanonicalAndRobots($response, 'noindex,follow');
+        $response->assertDontSee('data-default-supply-result', false);
+    }
+
+    public function test_a_fallback_checked_after_it_ended_is_labelled_by_its_own_dates(): void
+    {
+        // 12 c + 3 €/kk 1.6.–31.12.2026, nothing later, checked 10.1.2027: the price was not in
+        // force on the check date. Held for the window: 12 × 50 + 36 = 636 €.
+        $this->bindSingle([['cents_per_kwh' => 12.0, 'eur_per_month' => 3.0, 'valid_from' => '2026-06-01', 'valid_to' => '2026-12-31']], '2027-01-10');
+
+        $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
+        $this->assertStringContainsString('12,00 c/kWh ja 3,00 €/kk, voimassa 1.6.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 10.1.2027).', self::resultText($response));
+        $row = self::tableRows($response)[0];
+        $this->assertSame('12,00 voimassa 1.6.–31.12.2026', $row['Energia, c/kWh']);
+        $this->assertSame('3,00 €/kk', $row['Perusmaksu']);
+        $this->assertSame('Myyjän sivu tarkistettu 10.1.2027', $row['Lähde']);
+        $this->assertSame('636 €', $row['Vuodessa, 5 000 kWh']);
+
+        // No published tariff covers the check date: the tariff_at_check cells are blank.
+        $record = self::csvRecords($this->get('/postinumerolotto.csv')->assertOk()->streamedContent())[0];
+        $this->assertSame(['2026-06-01', '2026-12-31', '0', '', '', '', '', ''], [
+            $record['tariff_valid_from'], $record['tariff_valid_to'], $record['tariff_in_force_on_reference_date'],
+            $record['tariff_at_check_cents_per_kwh'], $record['tariff_at_check_eur_per_month'], $record['tariff_at_check_eur_per_year'],
+            $record['tariff_at_check_valid_from'], $record['tariff_at_check_valid_to'],
+        ]);
+    }
+
+    public function test_a_fallback_that_differs_from_the_check_date_tariff_labels_each_by_its_dates(): void
+    {
+        // 12 c + 3 €/kk through November, 18 c + 4 €/kk in December, nothing for 1.1.2027, checked
+        // 20.11.2026: the headline is December's 18 c, the check-date tariff 12 c.
+        // Held for the window: 18 × 50 + 48 = 948 €.
+        $this->bindSingle([
+            ['cents_per_kwh' => 12.0, 'eur_per_month' => 3.0, 'valid_from' => '2026-06-01', 'valid_to' => '2026-11-30'],
+            ['cents_per_kwh' => 18.0, 'eur_per_month' => 4.0, 'valid_from' => '2026-12-01', 'valid_to' => '2026-12-31'],
+        ], '2026-11-20');
+
+        $response = $this->get('/postinumerolotto?postinumero=65100')->assertOk();
+        $text = self::resultText($response);
+        $this->assertStringContainsString('18,00 c/kWh ja 4,00 €/kk, voimassa 1.12.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 20.11.2026).', $text);
+        $this->assertStringNotContainsString('hinta 20.11.2026', $text);
+        $row = self::tableRows($response)[0];
+        $this->assertSame('18,00 voimassa 1.12.–31.12.2026 voimassa 1.6.–30.11.2026: 12,00', $row['Energia, c/kWh']);
+        $this->assertSame('4,00 €/kk voimassa 1.6.–30.11.2026: 3,00 €/kk', $row['Perusmaksu']);
+        $this->assertSame('948 €', $row['Vuodessa, 5 000 kWh']);
+
+        $record = self::csvRecords($this->get('/postinumerolotto.csv')->assertOk()->streamedContent())[0];
+        $this->assertSame(['18', '2026-12-01', '2026-12-31', '0', '12', '3', '', '2026-06-01', '2026-11-30'], [
+            $record['cents_per_kwh'], $record['tariff_valid_from'], $record['tariff_valid_to'], $record['tariff_in_force_on_reference_date'],
+            $record['tariff_at_check_cents_per_kwh'], $record['tariff_at_check_eur_per_month'], $record['tariff_at_check_eur_per_year'],
+            $record['tariff_at_check_valid_from'], $record['tariff_at_check_valid_to'],
+        ]);
+    }
+
+    public function test_an_active_comparator_at_2000_kwh_links_with_its_preset(): void
+    {
+        Company::query()->create(['name' => 'Halpa Oy', 'name_slug' => 'halpa-oy']);
+        ElectricityContract::factory()->forCompany('Halpa Oy')->active()->create(['id' => 'cmp-2000']);
+        $presets = [];
+        foreach ([2000 => 'cmp-2000', 5000 => null, 18000 => null] as $kwh => $id) {
+            $presets[$kwh] = ['contract_id' => $id, 'contract_name' => "Halpa {$kwh}", 'seller' => 'Halpa Oy', 'total_eur' => 300.0, 'source' => 'https://example.fi/ehdot'];
+        }
+        $this->app->instance(DefaultSupplyAreas::class, new DefaultSupplyAreas([
+            'reference_date' => '2027-01-01',
+            'comparator' => ['checked_on' => '2026-12-14', 'presets' => $presets],
+            'areas' => [[
+                'network_company' => 'Yksi Verkko Oy', 'seller' => 'Yksi Myynti Oy', 'product' => 'Toimitusvelvollinen yleissähkö',
+                'contract_id' => null, 'municipality_codes' => ['905'], 'partial_municipality_codes' => [],
+                'municipalities_source_url' => 'https://example.fi/kunnat', 'municipalities_checked_on' => '2026-12-10',
+                'tariffs' => [['cents_per_kwh' => 10.0, 'eur_per_month' => 3.0, 'valid_from' => '2027-01-01', 'valid_to' => null]],
+                'source_url' => 'https://example.fi/yksi', 'checked_on' => '2026-12-11',
+            ]],
+        ]));
+
+        $response = $this->get('/postinumerolotto')->assertOk();
+        $response->assertSee('<a href="'.e(route('contract.detail', ['contractId' => 'cmp-2000', 'kulutus' => 2000])).'"', false);
+        $this->assertStringContainsString('cmp-2000?kulutus=2000', html_entity_decode($response->getContent()));
     }
 
     public function test_pending_comparator_shows_no_torkkumaksu_figures_and_one_pending_note(): void
@@ -425,8 +511,9 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringContainsString('riippuu osoitteesta', $text);
         $this->assertStringContainsString('siirtolaskussa', $text);
         $this->assertLessThan(strpos($text, 'Beta Verkko Oy'), strpos($text, 'Gamma Verkko Oy'));
-        // Gamma has no tariff on the reference date: its check date and the missing 1.1.2027 price.
-        $this->assertStringContainsString('hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei ole vielä julkaistu)', $text);
+        // Gamma has no tariff on the reference date: its own validity, and the check date as such.
+        $this->assertStringContainsString('14,20 c/kWh ja 5,50 €/kk, voimassa 1.7.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 11.12.2026).', $text);
+        $this->assertStringNotContainsString('hinta 11.12.2026', $text);
         $this->assertStringNotContainsString('torkkumaksu', $text);
         $this->assertSame(['no', 'yes', 'yes'], array_column(self::tableRows($response), 'match'));
         // Candidates, not a confirmed area.
@@ -455,7 +542,9 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertCanonicalAndRobots($response, 'noindex,follow');
         $response->assertSee('data-default-supply-result="split"', false);
         $text = self::resultText($response);
-        $this->assertStringContainsString('vain osan kunnasta', $text);
+        $this->assertStringContainsString('Alla oleva verkkoalue kattaa vain osan kunnasta', $text);
+        // No other network row covers Mustasaari: nothing promises a row in the table.
+        $this->assertStringNotContainsString('rivi', $text);
         // The other areas of the municipality are not in the lookup; nothing claims they are unchecked.
         $this->assertStringContainsString('Kunnan muut verkkoalueet eivät ole vielä haussa.', $text);
         $this->assertStringNotContainsString('tarkistaneet', $text);
@@ -470,7 +559,7 @@ class DefaultSupplyPageTest extends TestCase
     public static function lookupFailures(): array
     {
         return [
-            'outside the verified areas' => ['90100', 'unchecked', 'Emme pysty kertomaan tämän postinumeron verkkoaluetta.'],
+            'outside the verified areas' => ['90100', 'unchecked', 'Emme pysty kertomaan tämän postinumeron verkkoaluetta. Verkkoyhtiösi nimi lukee sähkön siirtolaskussa; etsi sen rivi alla olevasta taulukosta. Jos verkkoyhtiötäsi ei ole taulukossa, emme ole vielä tarkistaneet sen alueen hintaa.'],
             'unknown postcode' => ['99999', 'unknown', 'Postinumeroa 99999 ei löytynyt.'],
             'too short' => ['6510', 'invalid', 'Postinumerossa on viisi numeroa.'],
             'letters' => ['651a0', 'invalid', 'Postinumerossa on viisi numeroa.'],
@@ -514,7 +603,8 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, 'koko Suomessa myytävä') && str_contains($c, 'torkkumaksu_eur_<kWh> = annual_cost_eur_<kWh>')));
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, '0 = ero pyöristyy nollaan (alle 0,50 €')));
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_starts_with($c, '# tariff_at_check_*')));
-        $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, 'voimassa 2027-01-01')));
+        $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, 'voimassa 2027-01-01') && str_contains($c, 'viimeisin ennen 2027-01-01 voimassa oleva julkaistu hinta')));
+        $this->assertContains('# tariff_at_check_*: hinta, joka oli voimassa tarkistuspäivänä (checked_on); voimassaolo tariff_at_check_valid_from–tariff_at_check_valid_to. Tyhjä, kun se on sama hinta kuin yllä tai kun mikään julkaistu hinta ei ollut voimassa tarkistuspäivänä.', $comments);
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, 'arvonlisäveron 25,5 %')));
 
         $data = array_values(array_filter($lines, fn ($l) => ! str_starts_with($l[0], '#')));
@@ -541,11 +631,13 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['-64', '-65', '-788'], $torkku($records[2]));
         $this->assertSame(['18.5', '4.9', '', '2027-01-01', '2027-03-31', '1', 'Kulutusvaikutus ei ole mukana.'], [$records[0]['cents_per_kwh'], $records[0]['eur_per_month'], $records[0]['eur_per_year'], $records[0]['tariff_valid_from'], $records[0]['tariff_valid_to'], $records[0]['tariff_in_force_on_reference_date'], $records[0]['note']]);
         $this->assertSame(['2027-04-01/2027-12-31', 'hinta tiedossa 31.3.2027 asti; sen jälkeen oletamme saman hinnan'], [$records[0]['assumed_periods'], $records[0]['assumed_prices_note']]);
-        // The check-date tariff the page shows as "31.12.2026 asti 12,67".
+        // The check-date tariff the page shows as "voimassa 1.10.–31.12.2026: 12,67".
         $this->assertSame(['12.67', '4.9', '', '2026-10-01', '2026-12-31'], [$records[0]['tariff_at_check_cents_per_kwh'], $records[0]['tariff_at_check_eur_per_month'], $records[0]['tariff_at_check_eur_per_year'], $records[0]['tariff_at_check_valid_from'], $records[0]['tariff_at_check_valid_to']]);
         $this->assertSame(['', '36', '', '', '', ''], [$records[2]['eur_per_month'], $records[2]['eur_per_year'], $records[2]['tariff_valid_to'], $records[2]['assumed_periods'], $records[2]['assumed_prices_note'], $records[2]['note']]);
+        // Blank for both reasons: Gamma's check-date tariff is its headline; Beta's only tariff starts
+        // 1.1.2027, so no published tariff covers its check date 11.12.2026.
         foreach ([1, 2] as $i) {
-            $this->assertSame('', $records[$i]['tariff_at_check_cents_per_kwh']);
+            $this->assertSame(['', '', '', '', ''], [$records[$i]['tariff_at_check_cents_per_kwh'], $records[$i]['tariff_at_check_eur_per_month'], $records[$i]['tariff_at_check_eur_per_year'], $records[$i]['tariff_at_check_valid_from'], $records[$i]['tariff_at_check_valid_to']]);
         }
         $this->assertSame(['2026-07-01', '2026-12-31', '0', '2027-01-01/2027-12-31'], [$records[1]['tariff_valid_from'], $records[1]['tariff_valid_to'], $records[1]['tariff_in_force_on_reference_date'], $records[1]['assumed_periods']]);
     }
@@ -591,7 +683,7 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringContainsString('Emme pysty kertomaan tämän postinumeron verkkoaluetta.', $text);
         $this->assertStringContainsString('siirtolaskussa', $text);
         $this->assertStringContainsString('taulukosta', $text);
-        $this->assertStringNotContainsString('tarkistaneet', $text);
+        $this->assertStringContainsString('Jos verkkoyhtiötäsi ei ole taulukossa, emme ole vielä tarkistaneet sen alueen hintaa.', $text);
         $response->assertSee('Jos verkkoyhtiö ei julkaise kuntiaan, aluetta ei voi hakea postinumerolla.', false);
 
         $csv = $this->get('/postinumerolotto.csv')->assertOk()->streamedContent();

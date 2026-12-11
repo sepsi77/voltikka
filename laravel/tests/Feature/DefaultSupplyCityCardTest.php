@@ -174,7 +174,7 @@ class DefaultSupplyCityCardTest extends TestCase
             'Vuodessa 5 000 kWh:n kulutuksella 984 €',
             // 983.80 − 600 = 383.80 → 384 €.
             'Torkkumaksu, vertailu 14.12.2026 384 €',
-            'koko Suomessa myytävällä vähintään 12 kuukauden määräaikaisella',
+            'koko Suomessa myytävällä kotitalouksien vähintään 12 kuukauden määräaikaisella',
             '18,50 c/kWh', '4,90 €/kk', 'voimassa 1.1.2027',
             'hinta tiedossa 31.3.2027 asti; sen jälkeen oletamme saman hinnan',
         ] as $text) {
@@ -191,7 +191,7 @@ class DefaultSupplyCityCardTest extends TestCase
 
         $card = self::card($this->city('vaasa'));
 
-        $this->assertStringContainsString('halvempi kuin halvin koko Suomessa myytävä vähintään 12 kuukauden määräaikainen sopimus', $card);
+        $this->assertStringContainsString('halvempi kuin halvin koko Suomessa myytävä kotitalouksien vähintään 12 kuukauden määräaikainen sopimus', $card);
         $this->assertStringContainsString('14.12.2026', $card);
         $this->assertStringNotContainsString('Torkkumaksu', $card);
     }
@@ -248,10 +248,16 @@ class DefaultSupplyCityCardTest extends TestCase
         $card = self::card($this->city('espoo'));
 
         $this->assertStringStartsWith('split | ', $card);
-        $this->assertStringContainsString('vain osan kunnasta', $card);
+        $this->assertStringContainsString('Alla oleva verkkoalue kattaa vain osan kunnasta', $card);
         $this->assertStringContainsString('Kunnan muut verkkoalueet eivät ole vielä haussa.', $card);
         $this->assertStringNotContainsString('tarkistaneet', $card);
         $this->assertStringContainsString('Delta Verkko Oy', $card);
+        // No other network row covers Espoo: the card promises no row, and the link says the table
+        // holds the checked areas, not all of them.
+        $this->assertStringContainsString('Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Taulukossa ovat tarkistamamme verkkoalueet.', $card);
+        $this->assertStringNotContainsString('rivin', $card);
+        $this->assertStringContainsString('Tarkistettujen verkkoalueiden hinnat: sähkön postinumerolotto →', $card);
+        $this->assertStringNotContainsString('Kaikkien verkkoalueiden', $card);
     }
 
     public function test_city_without_a_verified_area_has_no_card(): void
@@ -276,9 +282,13 @@ class DefaultSupplyCityCardTest extends TestCase
         $this->assertNull(self::card($this->city('vaasa', '?page=2')));
     }
 
-    public function test_price_without_a_reference_date_tariff_shows_its_check_date_and_note(): void
+    /**
+     * One row, whole Vaasa (905), pending comparator.
+     *
+     * @param  list<array<string, mixed>>  $tariffs
+     */
+    private function bindOne(array $tariffs, string $checkedOn, ?string $note = null): void
     {
-        // 14.20 c + 5.50 €/kk ending 2026-12-31, held: 5,000 kWh = 710.00 + 66.00 = 776 €.
         $this->app->instance(DefaultSupplyAreas::class, new DefaultSupplyAreas([
             'reference_date' => '2027-01-01',
             'comparator' => ['checked_on' => null, 'presets' => array_fill_keys(DefaultSupplyAreas::PRESETS, [
@@ -288,27 +298,58 @@ class DefaultSupplyCityCardTest extends TestCase
                 'network_company' => 'Gamma Verkko Oy',
                 'seller' => 'Gamma Myynti Oy',
                 'product' => 'Toimitusvelvollinen yleissähkö',
-                'note' => 'Kulutusvaikutus ei ole mukana.',
+                'note' => $note,
                 'contract_id' => null,
                 'municipality_codes' => ['905'],
                 'partial_municipality_codes' => [],
                 'municipalities_source_url' => 'https://example.fi/kunnat',
                 'municipalities_checked_on' => '2026-12-10',
-                'tariffs' => [['cents_per_kwh' => 14.20, 'eur_per_month' => 5.50, 'valid_from' => '2026-07-01', 'valid_to' => '2026-12-31']],
+                'tariffs' => $tariffs,
                 'source_url' => 'https://example.fi/hinnat',
-                'checked_on' => '2026-12-11',
+                'checked_on' => $checkedOn,
             ]],
         ]));
+    }
+
+    public function test_price_without_a_reference_date_tariff_shows_its_validity_check_date_and_note(): void
+    {
+        // 14.20 c + 5.50 €/kk ending 2026-12-31, held: 5,000 kWh = 710.00 + 66.00 = 776 €.
+        $this->bindOne([['cents_per_kwh' => 14.20, 'eur_per_month' => 5.50, 'valid_from' => '2026-07-01', 'valid_to' => '2026-12-31']], '2026-12-11', 'Kulutusvaikutus ei ole mukana.');
 
         $card = self::card($this->city('vaasa'));
 
         $this->assertStringContainsString('Vuodessa 5 000 kWh:n kulutuksella 776 €', $card);
-        $this->assertStringContainsString('14,20 c/kWh', $card);
-        $this->assertStringContainsString('5,50 €/kk', $card);
-        $this->assertStringContainsString('hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei ole vielä julkaistu)', $card);
+        $this->assertStringContainsString('Energia 14,20 c/kWh ja perusmaksu 5,50 €/kk, voimassa 1.7.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 11.12.2026).', $card);
         $this->assertStringContainsString('hinta tiedossa 31.12.2026 asti; sen jälkeen oletamme saman hinnan', $card);
         $this->assertStringContainsString('Kulutusvaikutus ei ole mukana.', $card);
         $this->assertStringNotContainsString('voimassa 1.1.2027', $card);
+        $this->assertStringNotContainsString('hinta 11.12.2026', $card);
+    }
+
+    public function test_a_fallback_checked_after_it_ended_is_labelled_by_its_own_dates(): void
+    {
+        $this->bindOne([['cents_per_kwh' => 12.0, 'eur_per_month' => 3.0, 'valid_from' => '2026-06-01', 'valid_to' => '2026-12-31']], '2027-01-10');
+
+        $card = self::card($this->city('vaasa'));
+
+        $this->assertStringContainsString('Energia 12,00 c/kWh ja perusmaksu 3,00 €/kk, voimassa 1.6.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 10.1.2027).', $card);
+        $this->assertStringContainsString('Vuodessa 5 000 kWh:n kulutuksella 636 €', $card);
+    }
+
+    public function test_a_fallback_that_differs_from_the_check_date_tariff_is_labelled_by_its_own_dates(): void
+    {
+        // 12 c through November, 18 c in December, checked 20.11.2026: the card shows December's
+        // price with December's dates, never "hinta 20.11.2026". 18 × 50 + 36 = 936 €.
+        $this->bindOne([
+            ['cents_per_kwh' => 12.0, 'eur_per_month' => 3.0, 'valid_from' => '2026-06-01', 'valid_to' => '2026-11-30'],
+            ['cents_per_kwh' => 18.0, 'eur_per_month' => 3.0, 'valid_from' => '2026-12-01', 'valid_to' => '2026-12-31'],
+        ], '2026-11-20');
+
+        $card = self::card($this->city('vaasa'));
+
+        $this->assertStringContainsString('Energia 18,00 c/kWh ja perusmaksu 3,00 €/kk, voimassa 1.12.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu tarkistuspäivänä 20.11.2026).', $card);
+        $this->assertStringContainsString('Vuodessa 5 000 kWh:n kulutuksella 936 €', $card);
+        $this->assertStringNotContainsString('hinta 20.11.2026', $card);
     }
 
     public function test_card_follows_the_requested_city(): void

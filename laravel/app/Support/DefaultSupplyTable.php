@@ -127,28 +127,59 @@ final class DefaultSupplyTable
     }
 
     /**
-     * Label of the tariff in force on the check date (tariff_at_check), frozen with the release:
-     * "31.12.2026 asti" when it has an end date, else "11.12.2026:" (the check date). Never "nyt".
+     * Validity of one displayed tariff, from its own dates: "voimassa 1.1.2027" when it is in
+     * force on the reference date; otherwise "voimassa 1.10.–31.12.2026", "voimassa 1.2.2027
+     * alkaen", or for an unpublished start "voimassa 31.12.2026 asti" (open-ended: "voimassa
+     * {checked_on}", the one day it is known to be in force). Never the check date as a price date:
+     * a fallback tariff can have ended before the check, or start after it.
      */
-    public static function atCheckLabel(array $row): string
+    public static function validity(array $tariff, array $row, string $referenceDate): string
+    {
+        $from = $tariff['valid_from'];
+        $to = $tariff['valid_to'];
+
+        return 'voimassa '.match (true) {
+            ($from === null || $from <= $referenceDate) && ($to === null || $referenceDate <= $to) => self::date($referenceDate),
+            $from === null && $to !== null => self::date($to).' asti',
+            $from === null => self::date($row['checked_on']),
+            $to === null => self::date($from).' alkaen',
+            default => self::dateRange($from, $to),
+        };
+    }
+
+    /**
+     * Energy line of the tariff in force on the check date (tariff_at_check), frozen with the
+     * release: "voimassa 1.10.–31.12.2026: 12,67". Never "nyt": a "now" label turns false on the
+     * day the tariff ends.
+     */
+    public static function atCheckCents(array $row, string $referenceDate): string
+    {
+        return self::validity($row['tariff_at_check'], $row, $referenceDate).': '.self::cents($row['tariff_at_check']['cents_per_kwh']);
+    }
+
+    /** Fee line of tariff_at_check, as atCheckCents(); null when its fee equals the headline fee. */
+    public static function atCheckFee(array $row, string $referenceDate): ?string
     {
         $tariff = $row['tariff_at_check'];
 
-        return $tariff['valid_to'] !== null
-            ? self::date($tariff['valid_to']).' asti'
-            : self::date($row['checked_on']).':';
+        return self::fee($tariff) === self::fee($row['headline_tariff'])
+            ? null
+            : self::validity($tariff, $row, $referenceDate).': '.self::fee($tariff);
     }
 
     /**
      * Validity of the headline price, for the lookup result and the city card: "voimassa 1.1.2027",
-     * or, when no tariff covers the reference date, "hinta 11.12.2026 (1.1.2027 alkavaa hintaa ei
-     * ole vielä julkaistu)".
+     * or, when no tariff covers the reference date, the fallback's own validity and the check date
+     * labelled as such: "voimassa 1.7.–31.12.2026 (1.1.2027 alkavaa hintaa ei ollut julkaistu
+     * tarkistuspäivänä 11.12.2026)".
      */
     public static function priceValidity(array $row, string $referenceDate): string
     {
+        $validity = self::validity($row['headline_tariff'], $row, $referenceDate);
+
         return $row['headline_covers_reference_date']
-            ? 'voimassa '.self::date($referenceDate)
-            : 'hinta '.self::date($row['checked_on']).' ('.self::date($referenceDate).' alkavaa hintaa ei ole vielä julkaistu)';
+            ? $validity
+            : $validity.' ('.self::date($referenceDate).' alkavaa hintaa ei ollut julkaistu tarkistuspäivänä '.self::date($row['checked_on']).')';
     }
 
     /**
