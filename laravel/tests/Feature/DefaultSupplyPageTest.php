@@ -743,6 +743,23 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame([], self::areaRows($response));
     }
 
+    public function test_the_page_is_linked_as_postinumerolotto_under_sahkodata(): void
+    {
+        $this->bindFixture(comparator: false);
+        $xpath = self::xpath($this->get('/postinumerolotto')->assertOk());
+
+        // Desktop menu: the link sits in the Sähködata dropdown, which is the active item here.
+        $menu = '//nav[@id="site-desktop-nav"]/div[a[contains(normalize-space(.), "%s")]]';
+        $link = $xpath->query(sprintf($menu, 'Sähködata').'//a[@href="/postinumerolotto"]');
+        $this->assertSame(1, $link->length);
+        $this->assertSame('Postinumerolotto', self::clean($link->item(0)->textContent));
+        $this->assertSame('page', $link->item(0)->getAttribute('aria-current'));
+        $this->assertStringContainsString('is-active', $xpath->query(sprintf($menu, 'Sähködata').'/a')->item(0)->getAttribute('class'));
+        $this->assertSame(0, $xpath->query(sprintf($menu, 'Sähkösopimukset').'//a[@href="/postinumerolotto"]')->length);
+        $this->assertStringNotContainsString('is-active', $xpath->query(sprintf($menu, 'Sähkösopimukset').'/a')->item(0)->getAttribute('class'));
+        $this->assertSame(0, $xpath->query('//a[normalize-space(.)="Toimitusvelvollinen sähkö"]')->length);
+    }
+
     public function test_page_renders_with_the_released_data_file(): void
     {
         $page = $this->get('/postinumerolotto')->assertOk()->assertSee('Sähkön postinumerolotto');

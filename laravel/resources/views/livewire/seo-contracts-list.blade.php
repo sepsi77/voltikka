@@ -373,7 +373,7 @@
                 ['heading' => 'Muut palvelut', 'links' => [
                     ['/sahkosopimus', 'Vertaile sopimuksia'],
                     ['/sahkosopimus/halvin-sahkosopimus', 'Halvimmat sopimukset'],
-                    ['/postinumerolotto', 'Toimitusvelvollinen sähkö'],
+                    ['/postinumerolotto', 'Sähkön postinumerolotto'],
                     ['/spot-price', 'Pörssisähkön hinta'],
                     [route('locations'), 'Paikkakunnat'],
                 ]],
