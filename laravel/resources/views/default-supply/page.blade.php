@@ -233,7 +233,14 @@
                                             <td @class(['is-num', 'ds-torkku', 'is-words' => $torkku !== null && ! $row['presets'][$kwh]['has_torkkumaksu']]) data-label="Torkkumaksu, {{ Table::kwh($kwh) }} kWh">{{ $torkku ?? 'tarkistamatta' }}</td>
                                         @endforeach
                                     @endif
-                                    <td class="ds-towns" data-label="Kunnat">{{ Table::municipalitiesText($row) !== '' ? Table::municipalitiesText($row) : '–' }}</td>
+                                    <td class="ds-towns" data-label="Kunnat">
+                                        @if ($row['municipalities_source_url'] === null)
+                                            ei julkaistu
+                                        @else
+                                            {{ Table::municipalitiesText($row) }}
+                                            <span class="ds-sub"><a href="{{ $row['municipalities_source_url'] }}" rel="nofollow noopener" target="_blank" class="vk-focus underline">verkkoyhtiön sivu</a>, tarkistettu {{ Table::date($row['municipalities_checked_on']) }}</span>
+                                        @endif
+                                    </td>
                                     <td data-label="Lähde">
                                         <a href="{{ $row['source_url'] }}" rel="nofollow noopener" target="_blank" class="vk-inked-link vk-focus">Myyjän sivu</a>
                                         <span class="ds-sub">tarkistettu {{ Table::date($row['checked_on']) }}</span>
@@ -295,6 +302,7 @@
                     @endif
                 </li>
                 <li class="vk-lr-text vk-lr-text--small">Siirtomaksut eivät ole mukana: ne maksat verkkoyhtiölle, valitsitpa minkä sähkösopimuksen tahansa.</li>
+                <li class="vk-lr-text vk-lr-text--small">Alueen kunnat ovat verkkoyhtiön omalta sivulta. Jos verkkoyhtiö ei julkaise kuntiaan, aluetta ei voi hakea postinumerolla.</li>
                 <li class="vk-lr-text vk-lr-text--small">Tarkistimme jokaisen rivin hinnat myyjän omalta sivulta. Tarkistuspäivä on taulukossa lähteen vieressä.</li>
             </ul>
         </section>

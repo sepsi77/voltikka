@@ -10,6 +10,10 @@
  * - Dates are Y-m-d strings. A tariff starts on the first day of a month (valid_from) and ends on
  *   the last day of a month (valid_to); valid_to null means no announced end. A row's tariffs must
  *   not overlap. reference_date is the first day of a month.
+ * - municipalities_source_url / municipalities_checked_on: the network company's own page listing
+ *   its municipalities and its check date. Both required when either municipality list is
+ *   non-empty; both null when the network company does not publish its municipalities (the row
+ *   then stays in the table but cannot be found by postcode).
  * - network_company is unique: one row per network area.
  * - note: optional short Finnish text shown with the row (e.g. a consumption-profile effect the
  *   figures leave out); null when there is none.
@@ -47,6 +51,8 @@ return [
             'contract_id' => 'duxuxz-vaasan-sahko-myynti-oy-toimitusvelvollinen-perussahko',
             'municipality_codes' => [],
             'partial_municipality_codes' => [],
+            'municipalities_source_url' => null,
+            'municipalities_checked_on' => null,
             'tariffs' => [
                 ['cents_per_kwh' => 12.67, 'eur_per_month' => 4.90, 'valid_from' => '2026-10-01', 'valid_to' => '2026-12-31'],
                 ['cents_per_kwh' => 18.50, 'eur_per_month' => 4.90, 'valid_from' => '2027-01-01', 'valid_to' => '2027-03-31'],

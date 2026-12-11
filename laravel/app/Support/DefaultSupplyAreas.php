@@ -16,6 +16,10 @@ use InvalidArgumentException;
  * - Dates: reference_date is the first day of a month; a tariff starts on the first day of a month
  *   and ends (valid_to) on the last day of a month; a row's tariffs do not overlap; network_company
  *   is unique. So a mid-month change can never be priced silently as a whole month.
+ * - municipalities_source_url and municipalities_checked_on (the network company's own page that
+ *   lists its municipalities): both required when either municipality list is non-empty, both
+ *   null when both are empty. A row with empty lists stays in rows() but never matches
+ *   forMunicipality() (its network company does not publish its municipalities).
  * - A tariff has exactly one of eur_per_month or eur_per_year; both keys stay in the tariff array
  *   (one null) and monthly_fee_eur (eur_per_month, or eur_per_year / 12) is used in the sums.
  * - Headline tariff (shown in the table): the tariff in force on reference_date. When no tariff
@@ -193,6 +197,21 @@ final class DefaultSupplyAreas
         if (array_intersect($whole, $partial) !== []) {
             throw new InvalidArgumentException("Default-supply data: {$label} lists a municipality both whole and partial.");
         }
+        $listed = $whole !== [] || $partial !== [];
+        $municipalitiesSource = $area['municipalities_source_url'] ?? null;
+        $municipalitiesCheckedOn = $area['municipalities_checked_on'] ?? null;
+        if ($listed) {
+            if (! is_string($municipalitiesSource) || ! preg_match('#^https?://\S+$#', $municipalitiesSource)) {
+                throw new InvalidArgumentException("Default-supply data: {$label} field municipalities_source_url must be a URL when municipalities are listed.");
+            }
+            $municipalitiesCheckedOn = self::requireDate($municipalitiesCheckedOn, "{$label} field municipalities_checked_on");
+        } else {
+            foreach (['municipalities_source_url' => $municipalitiesSource, 'municipalities_checked_on' => $municipalitiesCheckedOn] as $field => $value) {
+                if ($value !== null) {
+                    throw new InvalidArgumentException("Default-supply data: {$label} field {$field} must be null when no municipality is listed.");
+                }
+            }
+        }
 
         $tariffs = $area['tariffs'] ?? null;
         if (! is_array($tariffs) || ! array_is_list($tariffs) || $tariffs === []) {
@@ -258,6 +277,8 @@ final class DefaultSupplyAreas
             'contract_id' => $contractId,
             'municipality_codes' => $whole,
             'partial_municipality_codes' => $partial,
+            'municipalities_source_url' => $municipalitiesSource,
+            'municipalities_checked_on' => $municipalitiesCheckedOn,
             'source_url' => $area['source_url'],
             'checked_on' => $checkedOn,
             'tariffs' => $tariffs,

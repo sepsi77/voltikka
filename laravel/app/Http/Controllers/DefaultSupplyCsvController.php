@@ -32,6 +32,7 @@ class DefaultSupplyCsvController extends Controller
             fputcsv($out, ["# Lähde: {$source}"]);
             fputcsv($out, ["# Hinnat: voimassa {$referenceDate} (reference_date). Jos myyjä ei ole julkaissut sitä, viimeisin julkaistu hinta (tariff_in_force_on_reference_date=0)."]);
             fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'vertailu odottaa tarkistusta')]);
+            fputcsv($out, ['# municipalities: verkkoyhtiön omalta sivulta (municipalities_source_url); tyhjä, kun verkkoyhtiö ei julkaise kuntiaan.']);
             fputcsv($out, ['# Hinnat sisältävät arvonlisäveron 25,5 %. Siirtomaksut eivät ole mukana.']);
             fputcsv($out, ["# annual_cost_eur = summa 12 kuukaudelta {$referenceDate} alkaen: kWh / 12 × kuukauden c/kWh / 100 + kuukauden perusmaksu (eur_per_year / 12). Myyjän ilmoittamat hinnanmuutokset mukana; price_known_until-päivän jälkeen viimeinen hinta oletettu. Kokonaisina euroina."]);
             fputcsv($out, ['# torkkumaksu_eur = annual_cost − halvimman vähintään 12 kk määräaikaisen sopimuksen 12 kk hinta, laskettu ennen pyöristystä. 0 tai negatiivinen: toimitusvelvollinen ei ole kalliimpi. Tyhjä: vertailu odottaa tarkistusta.']);
@@ -42,6 +43,8 @@ class DefaultSupplyCsvController extends Controller
                 'seller',
                 'product',
                 'municipalities',
+                'municipalities_source_url',
+                'municipalities_checked_on',
                 'cents_per_kwh',
                 'eur_per_month',
                 'eur_per_year',
@@ -65,6 +68,8 @@ class DefaultSupplyCsvController extends Controller
                     $row['seller'],
                     $row['product'],
                     DefaultSupplyTable::municipalitiesText($row),
+                    $row['municipalities_source_url'],
+                    $row['municipalities_checked_on'],
                     $tariff['cents_per_kwh'],
                     $tariff['eur_per_month'],
                     $tariff['eur_per_year'],

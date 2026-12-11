@@ -9,9 +9,18 @@ use Tests\TestCase;
 
 class DefaultSupplyAreasTest extends TestCase
 {
-    /** @param array<string, mixed> $overrides */
+    /**
+     * A row with listed municipalities gets a municipality source unless the overrides set one.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
     private static function area(string $network, array $overrides = []): array
     {
+        $listed = ($overrides['municipality_codes'] ?? []) !== [] || ($overrides['partial_municipality_codes'] ?? []) !== [];
+        if ($listed && ! array_key_exists('municipalities_source_url', $overrides) && ! array_key_exists('municipalities_checked_on', $overrides)) {
+            $overrides += ['municipalities_source_url' => 'https://example.fi/kunnat', 'municipalities_checked_on' => '2026-12-11'];
+        }
+
         return [
             'network_company' => $network,
             'seller' => "{$network} Myynti Oy",
@@ -224,6 +233,17 @@ class DefaultSupplyAreasTest extends TestCase
         $this->assertEqualsWithDelta(36.44 / 12, $row['headline_tariff']['monthly_fee_eur'], 1e-12);
     }
 
+    public function test_municipality_source_is_exposed_and_null_for_empty_lists(): void
+    {
+        $rows = array_column((new DefaultSupplyAreas(self::data([
+            self::area('L Verkko', ['municipality_codes' => ['905']]),
+            self::area('E Verkko'),
+        ])))->rows(), null, 'network_company');
+
+        $this->assertSame(['https://example.fi/kunnat', '2026-12-11'], [$rows['L Verkko']['municipalities_source_url'], $rows['L Verkko']['municipalities_checked_on']]);
+        $this->assertSame([null, null], [$rows['E Verkko']['municipalities_source_url'], $rows['E Verkko']['municipalities_checked_on']]);
+    }
+
     public function test_note_is_trimmed_and_optional(): void
     {
         $areas = new DefaultSupplyAreas(self::data([
@@ -313,6 +333,10 @@ class DefaultSupplyAreasTest extends TestCase
             $this->assertLessThanOrEqual($areas->referenceDate(), $row['headline_tariff']['valid_from'], $row['network_company']);
             $this->assertNotSame('', $row['seller']);
             $this->assertNotSame('', $row['product']);
+            if ($row['municipality_codes'] !== [] || $row['partial_municipality_codes'] !== []) {
+                $this->assertMatchesRegularExpression('#^https://#', $row['municipalities_source_url'], $row['network_company']);
+                $this->assertNotNull($row['municipalities_checked_on'], $row['network_company']);
+            }
         }
         $vaasa = array_column($areas->rows(), null, 'network_company')['Vaasan Sähköverkko Oy'] ?? null;
         if ($vaasa !== null && $vaasa['tariffs'][count($vaasa['tariffs']) - 1]['valid_to'] === '2027-03-31') {
@@ -360,6 +384,10 @@ class DefaultSupplyAreasTest extends TestCase
                 self::tariff(11.0, 5.0, '2027-01-01', null),
             ]])]), 'areas[0] (M Verkko) has overlapping tariffs'],
             'duplicate network company' => [self::data([self::area('M Verkko'), self::area('M Verkko')]), 'areas[1] (M Verkko) repeats a network_company'],
+            'list without source url' => [self::data([self::area('M Verkko', ['municipality_codes' => ['905'], 'municipalities_source_url' => null, 'municipalities_checked_on' => '2026-12-11'])]), 'areas[0] (M Verkko) field municipalities_source_url must be a URL'],
+            'list without check date' => [self::data([self::area('M Verkko', ['partial_municipality_codes' => ['905'], 'municipalities_source_url' => 'https://example.fi/kunnat'])]), 'areas[0] (M Verkko) field municipalities_checked_on'],
+            'source with empty lists' => [self::data([self::area('M Verkko', ['municipalities_source_url' => 'https://example.fi/kunnat', 'municipalities_checked_on' => '2026-12-11'])]), 'areas[0] (M Verkko) field municipalities_source_url must be null'],
+            'check date with empty lists' => [self::data([self::area('M Verkko', ['municipalities_checked_on' => '2026-12-11'])]), 'areas[0] (M Verkko) field municipalities_checked_on must be null'],
             'empty note' => [self::data([self::area('M Verkko', ['note' => ' '])]), 'areas[0] (M Verkko) field note'],
             'second row named' => [self::data([self::area('Ok Verkko'), self::area('M Verkko', ['seller' => null])]), 'areas[1] (M Verkko) field seller'],
         ];
