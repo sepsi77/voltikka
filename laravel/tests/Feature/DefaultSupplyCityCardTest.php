@@ -224,7 +224,7 @@ class DefaultSupplyCityCardTest extends TestCase
         $this->assertStringNotContainsString('Alfa', $card);
         $this->assertStringNotContainsString('€', $card);
         // The lookup is by municipality too, so the card links to the table and promises no postcode answer.
-        $response->assertSee('href="/postinumerolotto#taulukko"', false);
+        $response->assertSee('href="/postinumerolotto#alueet"', false);
         $response->assertDontSee('href="/postinumerolotto#hae"', false);
         $this->assertStringNotContainsString('postinumerolla', $card);
     }
@@ -254,7 +254,7 @@ class DefaultSupplyCityCardTest extends TestCase
         $this->assertStringContainsString('Delta Verkko Oy', $card);
         // No other network row covers Espoo: the card promises no row, and the link says the table
         // holds the checked areas, not all of them.
-        $this->assertStringContainsString('Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Taulukossa ovat tarkistamamme verkkoalueet.', $card);
+        $this->assertStringContainsString('Verkkoyhtiösi nimi lukee sähkön siirtolaskussa. Listassa ovat tarkistamamme verkkoalueet.', $card);
         $this->assertStringNotContainsString('rivin', $card);
         $this->assertStringContainsString('Tarkistettujen verkkoalueiden hinnat: sähkön postinumerolotto →', $card);
         $this->assertStringNotContainsString('Kaikkien verkkoalueiden', $card);

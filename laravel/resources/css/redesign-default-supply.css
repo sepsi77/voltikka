@@ -1,9 +1,10 @@
 /*
  * /postinumerolotto (VOL-77, resources/views/default-supply/page.blade.php). The page uses the
  * long-read shell (redesign-longread.css: hero, page column, .vk-lr-table); this file holds only
- * what those styles lack: the two-part H1, the GET lookup form and its result, the matched-row
- * mark, a stacked table on phones, and the city listing card (partials/default-supply-city-card).
- * No cards, panels or pills (design spec §5).
+ * what those styles lack: the two-part H1, the explainer columns, the GET lookup form, the grid of
+ * network-area blocks (default-supply/area.blade.php; it replaced a wide table in 2026-12, user
+ * decision: the table hid the figures behind a horizontal scroll) and the city listing card
+ * (partials/default-supply-city-card). Blocks are ruled text, not framed cards (design spec §5).
  */
 
 /* H1 = kicker line + display title, both inside the heading. */
@@ -118,118 +119,63 @@
     color: var(--color-price-low);
 }
 
-/* ---------- Table ---------- */
+/* ---------- Explainer ---------- */
 
-.ds-table thead th.ds-group {
-    text-align: center;
-    border-bottom: 1px solid var(--color-edge);
+.ds-explainer-grid {
+    display: grid;
+    gap: 20px 40px;
 }
 
-.ds-table td,
-.ds-table tbody th {
-    vertical-align: top;
+@media (min-width: 900px) {
+    .ds-explainer-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
-.ds-sub {
-    display: block;
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
+.ds-explainer-head {
+    margin-bottom: 6px;
+    font-size: 17px;
+    line-height: 22px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+/* ---------- Network-area blocks (default-supply/area.blade.php) ---------- */
+
+.ds-areas {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 8px 40px;
+}
+
+.ds-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 0 18px;
+    border-top: 2px solid var(--color-ink);
+}
+
+.ds-area-name {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+.ds-area-towns {
+    margin-top: -4px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
     color: var(--color-ink-muted);
 }
 
-.ds-torkku {
-    font-weight: 800;
-    color: var(--color-price-high);
-}
-
-.ds-torkku.is-words {
-    font-weight: 600;
-    color: var(--color-price-low);
-    white-space: normal;
-    min-width: 9em;
-}
-
-.ds-towns {
-    white-space: normal !important;
-    min-width: 14em;
-}
-
-/* The row (or rows) of the looked-up postcode: an inked fox rule at the left. */
-.ds-table tr.is-match {
-    box-shadow: inset 4px 0 0 var(--color-fox);
-}
-
-.ds-table tr.is-match th:first-child {
-    padding-left: 14px;
-}
-
-.ds-match-label {
-    display: block;
+.ds-area-sub {
     font-size: 12px;
-    line-height: 16px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--color-fox-deep);
-}
-
-/* Phones: one block per network area, each cell with its label. */
-@media (max-width: 767px) {
-    .ds-table,
-    .ds-table tbody,
-    .ds-table tr,
-    .ds-table th,
-    .ds-table td {
-        display: block;
-        width: 100%;
-    }
-
-    .ds-table thead {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
-        white-space: nowrap;
-    }
-
-    .ds-table tbody tr {
-        padding: 12px 0;
-    }
-
-    .ds-table tbody th {
-        padding: 0 0 6px;
-        font-size: 17px;
-        line-height: 22px;
-        white-space: normal;
-    }
-
-    .ds-table tr.is-match {
-        padding-left: 14px;
-    }
-
-    .ds-table td {
-        display: flow-root;
-        padding: 4px 0;
-        white-space: normal;
-        text-align: right;
-        min-width: 0;
-    }
-
-    .ds-table td::before {
-        content: attr(data-label);
-        float: left;
-        max-width: 55%;
-        padding-right: 16px;
-        text-align: left;
-        font-weight: 600;
-        color: var(--color-ink-muted);
-    }
-
-    .ds-table td:first-child {
-        padding-left: 0;
-    }
+    line-height: 17px;
+    font-weight: 500;
+    color: var(--color-ink-muted);
 }
 
 /* ---------- City listing card (partials/default-supply-city-card.blade.php) ---------- */
