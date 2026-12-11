@@ -19,7 +19,9 @@ use InvalidArgumentException;
  *   reference date is a data error.
  * - Annual cost per preset = c/kWh × kWh / 100 + 12 × €/month (published prices, VAT included).
  * - Torkkumaksu per preset = annual cost − comparator total, before rounding; null while that
- *   preset's comparator is pending (total_eur null).
+ *   preset's comparator is pending (total_eur null). has_torkkumaksu is true only when the
+ *   rounded torkkumaksu is at least 1 €, so the page never shows a "0 €" torkkumaksu; otherwise the
+ *   default is cheaper than (or level with) the cheapest fixed-term contract.
  */
 final class DefaultSupplyAreas
 {
@@ -53,6 +55,10 @@ final class DefaultSupplyAreas
             : self::requireDate($comparator['checked_on'], 'comparator.checked_on');
         foreach (self::PRESETS as $preset) {
             $this->comparators[$preset] = self::comparatorPreset($comparator['presets'][$preset] ?? null, $preset);
+        }
+        $anyTotal = array_filter($this->comparators, fn (array $c) => $c['total_eur'] !== null) !== [];
+        if ($anyTotal && $this->comparatorCheckedOn === null) {
+            throw new InvalidArgumentException('Default-supply data: comparator.checked_on is required when a preset has total_eur.');
         }
 
         $areas = $data['areas'] ?? null;
@@ -194,7 +200,7 @@ final class DefaultSupplyAreas
                 'annual_cost_display' => self::euros($annual),
                 'torkkumaksu_eur' => $torkkumaksu,
                 'torkkumaksu_display' => $torkkumaksu === null ? null : self::euros($torkkumaksu),
-                'has_torkkumaksu' => $torkkumaksu === null ? null : $torkkumaksu > 0,
+                'has_torkkumaksu' => $torkkumaksu === null ? null : self::euros($torkkumaksu) >= 1,
             ];
         }
 

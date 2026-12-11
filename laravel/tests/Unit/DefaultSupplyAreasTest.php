@@ -183,6 +183,19 @@ class DefaultSupplyAreasTest extends TestCase
         $this->assertFalse($row['presets'][5000]['has_torkkumaksu']);
     }
 
+    public function test_torkkumaksu_under_half_a_euro_is_no_torkkumaksu_and_half_a_euro_is(): void
+    {
+        // 10 c × 2000 / 100 + 60 = 260 → 260 − 259.7 = 0.3 (rounds to 0); 5000: 560 − 559.5 = 0.5 (rounds to 1)
+        $presets = (new DefaultSupplyAreas(self::data([self::area('R Verkko')], [2000 => 259.7, 5000 => 559.5, 18000 => 2000.0])))->rows()[0]['presets'];
+
+        $this->assertEqualsWithDelta(0.3, $presets[2000]['torkkumaksu_eur'], 1e-9);
+        $this->assertSame(0, $presets[2000]['torkkumaksu_display']);
+        $this->assertFalse($presets[2000]['has_torkkumaksu']);
+        $this->assertEqualsWithDelta(0.5, $presets[5000]['torkkumaksu_eur'], 1e-9);
+        $this->assertSame(1, $presets[5000]['torkkumaksu_display']);
+        $this->assertTrue($presets[5000]['has_torkkumaksu']);
+    }
+
     public function test_for_municipality_whole_split_partial_and_none(): void
     {
         $areas = new DefaultSupplyAreas(self::data([
@@ -250,6 +263,7 @@ class DefaultSupplyAreasTest extends TestCase
             'integer municipality code' => [self::data([self::area('M Verkko', ['municipality_codes' => [91]])]), 'field municipality_codes'],
             'short municipality code' => [self::data([self::area('M Verkko', ['partial_municipality_codes' => ['91']])]), 'field partial_municipality_codes'],
             'only future tariffs' => [self::data([self::area('M Verkko', ['tariffs' => [self::tariff(10.0, 5.0, '2027-02-01', null)]])]), 'areas[0] (M Verkko) has no tariff starting on or before'],
+            'comparator total without check date' => [['comparator' => ['checked_on' => null] + self::data([self::area('Ok Verkko')])['comparator']] + self::data([self::area('Ok Verkko')]), 'comparator.checked_on is required'],
             'second row named' => [self::data([self::area('Ok Verkko'), self::area('M Verkko', ['seller' => null])]), 'areas[1] (M Verkko) field seller'],
         ];
     }
