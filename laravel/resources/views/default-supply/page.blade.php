@@ -20,8 +20,9 @@
     $filtered = in_array($lookup['status'] ?? null, ['whole', 'split'], true);
     $shown = $filtered ? array_values(array_filter($rows, fn (array $row) => in_array($row['network_company'], $matched, true))) : $rows;
     $annual5000 = array_map(fn (array $row) => $row['presets'][5000]['annual_cost_display'], $rows);
-    $cheapest = $annual5000 === [] ? 0 : min($annual5000);
-    $dearest = $annual5000 === [] ? 0 : max($annual5000);
+    // Used only when there are rows; the explainer leaves the range out otherwise.
+    $cheapest = $annual5000 === [] ? null : min($annual5000);
+    $dearest = $annual5000 === [] ? null : max($annual5000);
 @endphp
 @component('layouts.app', [
     'title' => 'Sähkön postinumerolotto: toimitusvelvollinen sähkö verkkoalueittain | Voltikka',
@@ -38,7 +39,7 @@
         </h1>
         <x-ink.wave width="560" stroke="5" class="vk-lr-title-wave" />
         <p class="vk-lr-hero-lead">
-            Toimitusvelvollinen sähkö on sopimus, jonka saat alueellasi, jos et ole valinnut sopimusta itse.
+            Toimitusvelvollinen sähkö on alueen sähkönmyyjän perussopimus, johon moni päätyy vertailematta.
             Sen hinta riippuu verkkoalueesta eli siitä, missä asut. Torkkumaksu on summa, jonka
             maksat sillä vuodessa enemmän kuin halvimmalla vähintään 12 kuukauden määräaikaisella sopimuksella.
         </p>
@@ -66,16 +67,20 @@
                     <p class="vk-lr-text vk-lr-text--small">
                         Jokaisella sähköverkkoalueella on yksi toimitusvelvollinen myyjä, yleensä alueen suurin
                         sähkönmyyjä. Sen on myytävä sähköä alueen kotitalouksille julkisella hinnalla. Myyjä päättää
-                        hinnan itse, ja hinnat eroavat paljon: {{ Table::kwh(5000) }}&nbsp;kWh:n vuosikulutuksella
-                        {{ Table::euros($cheapest) }}&nbsp;eurosta {{ Table::euros($dearest) }}&nbsp;euroon vuodessa.
+                        hinnan itse.
+                        @if ($rows !== [])
+                            Hinnat eroavat paljon: {{ Table::kwh(5000) }}&nbsp;kWh:n vuosikulutuksella
+                            {{ Table::euros($cheapest) }}&nbsp;eurosta {{ Table::euros($dearest) }}&nbsp;euroon vuodessa.
+                        @endif
                     </p>
                 </div>
                 <div>
                     <h3 class="ds-explainer-head">Näin sille päätyy</h3>
                     <p class="vk-lr-text vk-lr-text--small">
-                        Saat toimitusvelvollista sähköä, kun et ole itse valinnut sähkösopimusta, esimerkiksi kun muutat
-                        etkä vertaile sopimuksia. Sopimus jatkuu, kunnes vaihdat sen, eikä lasku kerro, että sama sähkö
-                        olisi saatavilla halvemmalla.
+                        Uuteen asuntoon tarvitset aina sähkösopimuksen; ilman sitä verkkoyhtiö voi katkaista sähköt.
+                        Moni tilaa sähkön muuttaessaan alueen tutulta sähköyhtiöltä vertailematta ja päätyy sen
+                        toimitusvelvolliseen sopimukseen. Sopimus jatkuu, kunnes vaihdat sen, eikä lasku kerro, että
+                        sama sähkö olisi saatavilla halvemmalla.
                     </p>
                 </div>
                 <div>

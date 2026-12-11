@@ -725,6 +725,24 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['', '', ''], [$record['municipalities'], $record['municipalities_source_url'], $record['municipalities_checked_on']]);
     }
 
+    public function test_an_empty_area_list_shows_no_price_range(): void
+    {
+        $this->app->instance(DefaultSupplyAreas::class, new DefaultSupplyAreas([
+            'reference_date' => '2027-01-01',
+            'comparator' => ['checked_on' => null, 'presets' => array_fill_keys(DefaultSupplyAreas::PRESETS, [
+                'contract_id' => null, 'contract_name' => null, 'seller' => null, 'total_eur' => null, 'source' => null,
+            ])],
+            'areas' => [],
+        ]));
+
+        $response = $this->get('/postinumerolotto')->assertOk();
+        $text = self::clean(html_entity_decode($response->getContent()));
+        $this->assertStringContainsString('Myyjä päättää hinnan itse.', $text);
+        $this->assertStringNotContainsString('eurosta', $text);
+        $this->assertStringContainsString('Tarkistettuja verkkoalueita ei vielä ole.', $text);
+        $this->assertSame([], self::areaRows($response));
+    }
+
     public function test_page_renders_with_the_released_data_file(): void
     {
         $page = $this->get('/postinumerolotto')->assertOk()->assertSee('Sähkön postinumerolotto');
