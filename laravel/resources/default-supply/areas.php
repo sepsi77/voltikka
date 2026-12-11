@@ -4,9 +4,17 @@
  * Default-supply (toimitusvelvollinen) electricity by network area, for /postinumerolotto (VOL-77).
  * App\Support\DefaultSupplyAreas reads and validates this file; a malformed row stops the app.
  *
- * - Prices are published household prices with VAT 25.5 % included: cents_per_kwh in c/kWh,
- *   eur_per_month in €/month (the fee for the smallest main fuse when it depends on fuse size).
- * - Dates are Y-m-d strings. valid_to null means the tariff has no announced end.
+ * - Prices are published household prices with VAT 25.5 % included: cents_per_kwh in c/kWh and
+ *   exactly one of eur_per_month (€/month) or eur_per_year (€/year), as the seller publishes it
+ *   (the fee for the smallest main fuse when it depends on fuse size). The other key is null or absent.
+ * - Dates are Y-m-d strings. A tariff starts on the first day of a month (valid_from) and ends on
+ *   the last day of a month (valid_to); valid_to null means no announced end. A row's tariffs must
+ *   not overlap. reference_date is the first day of a month.
+ * - network_company is unique: one row per network area.
+ * - note: optional short Finnish text shown with the row (e.g. a consumption-profile effect the
+ *   figures leave out); null when there is none.
+ * - Annual cost = month by month over the 12 months from reference_date, each month at the tariff
+ *   in force on its first day; after the last valid_to the last tariff is held (and labelled).
  * - Municipality codes are 3-digit strings with leading zeros ('091', '905'), equal to
  *   postcodes.municipal_code. municipality_codes: the network area covers the whole municipality;
  *   partial_municipality_codes: it covers only part of it.

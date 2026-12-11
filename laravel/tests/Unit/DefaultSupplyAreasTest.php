@@ -156,6 +156,84 @@ class DefaultSupplyAreasTest extends TestCase
         $this->assertEqualsWithDelta(642.0, $row['presets'][5000]['annual_cost_eur'], 1e-9);
     }
 
+    public function test_annual_cost_sums_the_price_schedule_month_by_month(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('S Verkko', ['tariffs' => [
+            self::tariff(14.21, 3.90, '2027-01-01', '2027-03-31'),
+            self::tariff(10.79, 3.90, '2027-04-01', null),
+        ]])])))->rows()[0];
+
+        // Σ c over the 12 months = 3 × 14.21 + 9 × 10.79 = 139.74; fees 12 × 3.90 = 46.8.
+        // 2000: 2000/12 × 1.3974 = 232.9 + 46.8 = 279.7; 5000: 582.25 + 46.8 = 629.05; 18000: 2096.1 + 46.8 = 2142.9
+        $this->assertEqualsWithDelta(279.7, $row['presets'][2000]['annual_cost_eur'], 1e-9);
+        $this->assertEqualsWithDelta(629.05, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertEqualsWithDelta(2142.9, $row['presets'][18000]['annual_cost_eur'], 1e-9);
+        $this->assertSame([280, 629, 2143], array_map(fn (int $kwh) => $row['presets'][$kwh]['annual_cost_display'], DefaultSupplyAreas::PRESETS));
+        $this->assertNull($row['price_known_until']);
+        $this->assertSame(14.21, $row['headline_tariff']['cents_per_kwh']);
+    }
+
+    public function test_a_tariff_ending_inside_the_window_is_held_and_flagged(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('H Verkko', [
+            'tariffs' => [self::tariff(18.50, 4.90, '2027-01-01', '2027-03-31')],
+        ])])))->rows()[0];
+
+        // Held for all 12 months: 18.50 × 50 + 58.8 = 983.8
+        $this->assertEqualsWithDelta(983.8, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertSame('2027-03-31', $row['price_known_until']);
+    }
+
+    public function test_a_gap_between_tariffs_holds_the_earlier_tariff(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('G Verkko', [
+            'tariffs' => [
+                self::tariff(12.0, 3.0, '2027-01-01', '2027-01-31'),
+                self::tariff(8.0, 3.0, '2027-04-01', null),
+            ],
+        ])])))->rows()[0];
+
+        // January, February and March at 12 c (Feb and Mar held), then 9 months at 8 c: Σ c = 108.
+        // 5000 × 108 / 1200 = 450 + 36 = 486
+        $this->assertEqualsWithDelta(486.0, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertNull($row['price_known_until']);
+    }
+
+    public function test_one_open_ended_tariff_gives_the_single_rate_formula(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('O Verkko', [
+            'tariffs' => [self::tariff(9.99, 3.00, '2026-10-01', null)],
+        ])])))->rows()[0];
+
+        // 9.99 × 50 + 36 = 535.5 exactly, so euros() rounds it up to 536.
+        $this->assertSame(535.5, $row['presets'][5000]['annual_cost_eur']);
+        $this->assertSame(536, $row['presets'][5000]['annual_cost_display']);
+        $this->assertNull($row['price_known_until']);
+    }
+
+    public function test_a_per_year_fee_counts_one_twelfth_a_month(): void
+    {
+        $row = (new DefaultSupplyAreas(self::data([self::area('Y Verkko', [
+            'tariffs' => [['cents_per_kwh' => 10.0, 'eur_per_year' => 36.44, 'valid_from' => '2026-10-01', 'valid_to' => null]],
+        ])])))->rows()[0];
+
+        // 10 × 50 + 36.44 = 536.44
+        $this->assertEqualsWithDelta(536.44, $row['presets'][5000]['annual_cost_eur'], 1e-9);
+        $this->assertNull($row['headline_tariff']['eur_per_month']);
+        $this->assertSame(36.44, $row['headline_tariff']['eur_per_year']);
+        $this->assertEqualsWithDelta(36.44 / 12, $row['headline_tariff']['monthly_fee_eur'], 1e-12);
+    }
+
+    public function test_note_is_trimmed_and_optional(): void
+    {
+        $areas = new DefaultSupplyAreas(self::data([
+            self::area('N Verkko', ['note' => '  Kulutusvaikutus ei ole mukana. ']),
+            self::area('M Verkko'),
+        ]));
+
+        $this->assertSame(['M Verkko' => null, 'N Verkko' => 'Kulutusvaikutus ei ole mukana.'], array_column($areas->rows(), 'note', 'network_company'));
+    }
+
     public function test_pending_comparator_preset_gives_no_torkkumaksu(): void
     {
         $areas = new DefaultSupplyAreas(self::data([self::area('P Verkko')], [2000 => 100.0, 5000 => null, 18000 => null]));
@@ -236,6 +314,10 @@ class DefaultSupplyAreasTest extends TestCase
             $this->assertNotSame('', $row['seller']);
             $this->assertNotSame('', $row['product']);
         }
+        $vaasa = array_column($areas->rows(), null, 'network_company')['Vaasan Sähköverkko Oy'] ?? null;
+        if ($vaasa !== null && $vaasa['tariffs'][count($vaasa['tariffs']) - 1]['valid_to'] === '2027-03-31') {
+            $this->assertSame('2027-03-31', $vaasa['price_known_until']);
+        }
         foreach (DefaultSupplyAreas::PRESETS as $kwh) {
             $comparator = $areas->comparator($kwh);
             if ($comparator['total_eur'] !== null) {
@@ -264,6 +346,21 @@ class DefaultSupplyAreasTest extends TestCase
             'short municipality code' => [self::data([self::area('M Verkko', ['partial_municipality_codes' => ['91']])]), 'field partial_municipality_codes'],
             'only future tariffs' => [self::data([self::area('M Verkko', ['tariffs' => [self::tariff(10.0, 5.0, '2027-02-01', null)]])]), 'areas[0] (M Verkko) has no tariff starting on or before'],
             'comparator total without check date' => [['comparator' => ['checked_on' => null] + self::data([self::area('Ok Verkko')])['comparator']] + self::data([self::area('Ok Verkko')]), 'comparator.checked_on is required'],
+            'both fees' => [self::data([self::area('M Verkko', ['tariffs' => [['eur_per_year' => 36.0] + $tariff]])]), 'tariffs[0] field eur_per_month or eur_per_year: exactly one'],
+            'negative year fee' => [self::data([self::area('M Verkko', ['tariffs' => [['eur_per_year' => -1.0, 'eur_per_month' => null] + $tariff]])]), 'tariffs[0] field eur_per_year must not be negative'],
+            'mid-month valid_from' => [self::data([self::area('M Verkko', ['tariffs' => [self::tariff(10.0, 5.0, '2026-10-15', null)]])]), 'tariffs[0] field valid_from must be the first day of a month'],
+            'mid-month valid_to' => [self::data([self::area('M Verkko', ['tariffs' => [self::tariff(10.0, 5.0, '2026-10-01', '2027-03-30')]])]), 'tariffs[0] field valid_to must be the last day of a month'],
+            'reference date mid-month' => [['reference_date' => '2027-01-02'] + self::data([self::area('M Verkko')]), 'reference_date must be the first day of a month'],
+            'overlapping tariffs' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, '2026-10-01', '2027-01-31'),
+                self::tariff(11.0, 5.0, '2027-01-01', null),
+            ]])]), 'areas[0] (M Verkko) has overlapping tariffs'],
+            'open tariff before a later one' => [self::data([self::area('M Verkko', ['tariffs' => [
+                self::tariff(10.0, 5.0, '2026-10-01', null),
+                self::tariff(11.0, 5.0, '2027-01-01', null),
+            ]])]), 'areas[0] (M Verkko) has overlapping tariffs'],
+            'duplicate network company' => [self::data([self::area('M Verkko'), self::area('M Verkko')]), 'areas[1] (M Verkko) repeats a network_company'],
+            'empty note' => [self::data([self::area('M Verkko', ['note' => ' '])]), 'areas[0] (M Verkko) field note'],
             'second row named' => [self::data([self::area('Ok Verkko'), self::area('M Verkko', ['seller' => null])]), 'areas[1] (M Verkko) field seller'],
         ];
     }

@@ -33,7 +33,7 @@ class DefaultSupplyCsvController extends Controller
             fputcsv($out, ["# Hinnat: voimassa {$referenceDate} (reference_date). Jos myyjä ei ole julkaissut sitä, viimeisin julkaistu hinta (tariff_in_force_on_reference_date=0)."]);
             fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'vertailu odottaa tarkistusta')]);
             fputcsv($out, ['# Hinnat sisältävät arvonlisäveron 25,5 %. Siirtomaksut eivät ole mukana.']);
-            fputcsv($out, ['# annual_cost_eur = cents_per_kwh × kWh / 100 + 12 × eur_per_month, kokonaisina euroina.']);
+            fputcsv($out, ["# annual_cost_eur = summa 12 kuukaudelta {$referenceDate} alkaen: kWh / 12 × kuukauden c/kWh / 100 + kuukauden perusmaksu (eur_per_year / 12). Myyjän ilmoittamat hinnanmuutokset mukana; price_known_until-päivän jälkeen viimeinen hinta oletettu. Kokonaisina euroina."]);
             fputcsv($out, ['# torkkumaksu_eur = annual_cost − halvimman vähintään 12 kk määräaikaisen sopimuksen 12 kk hinta, laskettu ennen pyöristystä. 0 tai negatiivinen: toimitusvelvollinen ei ole kalliimpi. Tyhjä: vertailu odottaa tarkistusta.']);
             fputcsv($out, []);
 
@@ -44,9 +44,11 @@ class DefaultSupplyCsvController extends Controller
                 'municipalities',
                 'cents_per_kwh',
                 'eur_per_month',
+                'eur_per_year',
                 'tariff_valid_from',
                 'tariff_valid_to',
                 'tariff_in_force_on_reference_date',
+                'price_known_until',
             ];
             foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                 $header[] = "annual_cost_eur_{$kwh}";
@@ -54,7 +56,7 @@ class DefaultSupplyCsvController extends Controller
             foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                 $header[] = "torkkumaksu_eur_{$kwh}";
             }
-            fputcsv($out, [...$header, 'source_url', 'checked_on', 'comparator_checked_on']);
+            fputcsv($out, [...$header, 'note', 'source_url', 'checked_on', 'comparator_checked_on']);
 
             foreach ($rows as $row) {
                 $tariff = $row['headline_tariff'];
@@ -65,9 +67,11 @@ class DefaultSupplyCsvController extends Controller
                     DefaultSupplyTable::municipalitiesText($row),
                     $tariff['cents_per_kwh'],
                     $tariff['eur_per_month'],
+                    $tariff['eur_per_year'],
                     $tariff['valid_from'],
                     $tariff['valid_to'],
                     $row['headline_covers_reference_date'] ? 1 : 0,
+                    $row['price_known_until'],
                 ];
                 foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                     $line[] = $row['presets'][$kwh]['annual_cost_display'];
@@ -75,7 +79,7 @@ class DefaultSupplyCsvController extends Controller
                 foreach (DefaultSupplyAreas::PRESETS as $kwh) {
                     $line[] = $row['presets'][$kwh]['torkkumaksu_display'];
                 }
-                fputcsv($out, [...$line, $row['source_url'], $row['checked_on'], $comparatorDate]);
+                fputcsv($out, [...$line, $row['note'], $row['source_url'], $row['checked_on'], $comparatorDate]);
             }
 
             fclose($out);

@@ -50,16 +50,17 @@ class DefaultSupplyPageTest extends TestCase
 
     /**
      * Alfa (A): 18.50 c + 4.90 €/kk on the reference date, current 12.67 c; whole 905, partial 499.
-     * Beta (B): 9.99 c + 3.00 €/kk; whole 091 and 853.
+     * Beta (B): 9.99 c + 36.00 €/v (3.00 a month); whole 091 and 853.
      * Gamma (C): 14.20 c + 5.50 €/kk ending 2026-12-31, so the latest earlier tariff; whole 837 and 853.
      * 853 is claimed whole by B and C: a split municipality.
      */
     private function bindFixture(bool $comparator): void
     {
-        $area = fn (string $network, array $whole, array $partial, array $tariffs) => [
+        $area = fn (string $network, array $whole, array $partial, array $tariffs, ?string $note = null) => [
             'network_company' => $network,
             'seller' => "{$network} Myynti Oy",
             'product' => 'Toimitusvelvollinen yleissähkö',
+            'note' => $note,
             'contract_id' => null,
             'municipality_codes' => $whole,
             'partial_municipality_codes' => $partial,
@@ -82,11 +83,11 @@ class DefaultSupplyPageTest extends TestCase
             'reference_date' => '2027-01-01',
             'comparator' => ['checked_on' => $comparator ? '2026-12-14' : null, 'presets' => $presets],
             'areas' => [
-                $area('Beta Verkko Oy', ['091', '853'], [], [$tariff(9.99, 3.00, '2027-01-01', null)]),
+                $area('Beta Verkko Oy', ['091', '853'], [], [['cents_per_kwh' => 9.99, 'eur_per_year' => 36.00, 'valid_from' => '2027-01-01', 'valid_to' => null]]),
                 $area('Alfa Verkko Oy', ['905'], ['499'], [
                     $tariff(12.67, 4.90, '2026-10-01', '2026-12-31'),
                     $tariff(18.50, 4.90, '2027-01-01', '2027-03-31'),
-                ]),
+                ], 'Kulutusvaikutus ei ole mukana.'),
                 $area('Gamma Verkko Oy', ['837', '853'], [], [$tariff(14.20, 5.50, '2026-07-01', '2026-12-31')]),
             ],
         ]));
@@ -190,10 +191,14 @@ class DefaultSupplyPageTest extends TestCase
         }
 
         $this->assertSame('18,50 nyt 12,67', $rows[0]['Energia, c/kWh']);
-        $this->assertSame('4,90 nyt 4,90', $rows[0]['Perusmaksu, €/kk']);
+        $this->assertSame('4,90 €/kk nyt 4,90 €/kk', $rows[0]['Perusmaksu']);
         $this->assertSame('14,20 hinta 11.12.2026', $rows[1]['Energia, c/kWh']);
         $this->assertSame('9,99', $rows[2]['Energia, c/kWh']);
-        $this->assertSame('3,00', $rows[2]['Perusmaksu, €/kk']);
+        $this->assertSame('36,00 €/v', $rows[2]['Perusmaksu']);
+
+        // Alfa's last tariff ends 31.3.2027 and Gamma's 31.12.2026: both held, with the label and the note.
+        $this->assertSame('Alfa Verkko Oy Myynti Oy Toimitusvelvollinen yleissähkö hinta tiedossa 31.3.2027 asti; sen jälkeen sama hinta oletettu Kulutusvaikutus ei ole mukana.', $rows[0]['Myyjä ja sopimus']);
+        $this->assertSame('Gamma Verkko Oy Myynti Oy Toimitusvelvollinen yleissähkö hinta tiedossa 31.12.2026 asti; sen jälkeen sama hinta oletettu', $rows[1]['Myyjä ja sopimus']);
     }
 
     public function test_pending_comparator_shows_no_torkkumaksu_figures_and_one_pending_note(): void
@@ -249,7 +254,7 @@ class DefaultSupplyPageTest extends TestCase
         $text = self::clean(self::xpath($response)->query('//*[@data-default-supply-result]')->item(0)->textContent);
         $this->assertStringContainsString('65100 Vaasa', $text);
         $this->assertStringContainsString('Alfa Verkko Oy', $text);
-        $this->assertStringContainsString('Toimitusvelvollinen myyjä on Alfa Verkko Oy Myynti Oy ja sopimus Toimitusvelvollinen yleissähkö: 18,50 c/kWh ja 4,90 €/kk.', $text);
+        $this->assertStringContainsString('Toimitusvelvollinen myyjä on Alfa Verkko Oy Myynti Oy ja sopimus Toimitusvelvollinen yleissähkö: 18,50 c/kWh ja 4,90 €/kk. Vuosikustannus: hinta tiedossa 31.3.2027 asti; sen jälkeen sama hinta oletettu. Kulutusvaikutus ei ole mukana.', $text);
         $this->assertStringContainsString('5 000 kWh vuodessa 984 € torkkumaksu 384 €', $text);
         $this->assertStringContainsString('Torkkumaksun vertailu 14.12.2026.', $text);
         $this->assertStringNotContainsString('siirtolaskussa', $text);
@@ -350,7 +355,8 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['129', '384', '767'], [$records[0]['torkkumaksu_eur_2000'], $records[0]['torkkumaksu_eur_5000'], $records[0]['torkkumaksu_eur_18000']]);
         $this->assertSame('0', $records[1]['torkkumaksu_eur_18000']);
         $this->assertSame('-64', $records[2]['torkkumaksu_eur_2000']);
-        $this->assertSame(['18.5', '4.9', '2027-01-01', '2027-03-31', '1'], [$records[0]['cents_per_kwh'], $records[0]['eur_per_month'], $records[0]['tariff_valid_from'], $records[0]['tariff_valid_to'], $records[0]['tariff_in_force_on_reference_date']]);
+        $this->assertSame(['18.5', '4.9', '', '2027-01-01', '2027-03-31', '1', '2027-03-31', 'Kulutusvaikutus ei ole mukana.'], [$records[0]['cents_per_kwh'], $records[0]['eur_per_month'], $records[0]['eur_per_year'], $records[0]['tariff_valid_from'], $records[0]['tariff_valid_to'], $records[0]['tariff_in_force_on_reference_date'], $records[0]['price_known_until'], $records[0]['note']]);
+        $this->assertSame(['', '36', '', '', ''], [$records[2]['eur_per_month'], $records[2]['eur_per_year'], $records[2]['tariff_valid_to'], $records[2]['price_known_until'], $records[2]['note']]);
         $this->assertSame(['2026-07-01', '2026-12-31', '0'], [$records[1]['tariff_valid_from'], $records[1]['tariff_valid_to'], $records[1]['tariff_in_force_on_reference_date']]);
     }
 

@@ -91,6 +91,22 @@ final class DefaultSupplyTable
         };
     }
 
+    /** The fee as published: "4,90 €/kk" or "36,44 €/v". */
+    public static function fee(array $tariff): string
+    {
+        return $tariff['eur_per_year'] !== null
+            ? self::cents($tariff['eur_per_year'])."\u{00A0}€/v"
+            : self::cents($tariff['eur_per_month'])."\u{00A0}€/kk";
+    }
+
+    /** "hinta tiedossa 31.3.2027 asti; sen jälkeen sama hinta oletettu", null when the price is known for the whole window. */
+    public static function heldText(array $row): ?string
+    {
+        return $row['price_known_until'] === null
+            ? null
+            : 'hinta tiedossa '.self::date($row['price_known_until']).' asti; sen jälkeen sama hinta oletettu';
+    }
+
     /** c/kWh with a decimal comma and two decimals: 18,50. */
     public static function cents(float $value): string
     {

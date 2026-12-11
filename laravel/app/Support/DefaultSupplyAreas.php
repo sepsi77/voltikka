@@ -13,11 +13,22 @@ use InvalidArgumentException;
  * field named. rows() is the one projection that the HTML table, the CSV and the location card
  * use, so they cannot show different figures.
  *
- * - Headline tariff: the tariff in force on reference_date. When no tariff covers that date, the
- *   latest tariff starting on or before it, flagged with headline_covers_reference_date = false
- *   (the page labels it with the row's check date). A row whose tariffs all start after the
- *   reference date is a data error.
- * - Annual cost per preset = c/kWh × kWh / 100 + 12 × €/month (published prices, VAT included).
+ * - Dates: reference_date is the first day of a month; a tariff starts on the first day of a month
+ *   and ends (valid_to) on the last day of a month; a row's tariffs do not overlap; network_company
+ *   is unique. So a mid-month change can never be priced silently as a whole month.
+ * - A tariff has exactly one of eur_per_month or eur_per_year; both keys stay in the tariff array
+ *   (one null) and monthly_fee_eur (eur_per_month, or eur_per_year / 12) is used in the sums.
+ * - Headline tariff (shown in the table): the tariff in force on reference_date. When no tariff
+ *   covers that date, the latest tariff starting on or before it, flagged with
+ *   headline_covers_reference_date = false (the page labels it with the row's check date). A row
+ *   whose tariffs all start after the reference date is a data error.
+ * - Annual cost per preset, month by month over the 12 calendar months from reference_date:
+ *   Σ (kWh / 12 × c/kWh of the month's tariff / 100 + monthly fee of that tariff), a flat monthly
+ *   profile. The month's tariff is the one in force on its first day; when none is (after the last
+ *   valid_to, or a gap), the latest tariff that started before that day is held. price_known_until
+ *   is the last tariff's valid_to when it ends inside the window, else null ("hinta tiedossa … asti;
+ *   sen jälkeen sama hinta oletettu"). One open-ended tariff gives c/kWh × kWh / 100 + 12 × €/month.
+ *   The sum is rounded to 6 decimals to drop float noise before euros() (a .5 € value stays .5).
  * - Torkkumaksu per preset = annual cost − comparator total, before rounding; null while that
  *   preset's comparator is pending (total_eur null). has_torkkumaksu is true only when the
  *   rounded torkkumaksu is at least 1 €, so the page never shows a "0 €" torkkumaksu; otherwise the
@@ -45,6 +56,9 @@ final class DefaultSupplyAreas
     public function __construct(array $data)
     {
         $this->referenceDate = self::requireDate($data['reference_date'] ?? null, 'reference_date');
+        if (! str_ends_with($this->referenceDate, '-01')) {
+            throw new InvalidArgumentException('Default-supply data: reference_date must be the first day of a month.');
+        }
 
         $comparator = $data['comparator'] ?? null;
         if (! is_array($comparator)) {
@@ -66,7 +80,11 @@ final class DefaultSupplyAreas
             throw new InvalidArgumentException('Default-supply data: field areas must be a list.');
         }
         foreach ($areas as $index => $area) {
-            $this->rows[] = $this->buildRow($area, $index);
+            $row = $this->buildRow($area, $index);
+            if (in_array($row['network_company'], array_column($this->rows, 'network_company'), true)) {
+                throw new InvalidArgumentException("Default-supply data: areas[{$index}] ({$row['network_company']}) repeats a network_company; each network area has one row.");
+            }
+            $this->rows[] = $row;
         }
 
         usort($this->rows, fn (array $a, array $b) => [
@@ -161,6 +179,10 @@ final class DefaultSupplyAreas
             throw new InvalidArgumentException("Default-supply data: {$label} field source_url is not a URL.");
         }
         $checkedOn = self::requireDate($area['checked_on'] ?? null, "{$label} field checked_on");
+        $note = $area['note'] ?? null;
+        if ($note !== null && (! is_string($note) || trim($note) === '')) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field note must be a non-empty string or null.");
+        }
         $contractId = $area['contract_id'] ?? null;
         if ($contractId !== null && (! is_string($contractId) || $contractId === '')) {
             throw new InvalidArgumentException("Default-supply data: {$label} field contract_id must be a non-empty string or null.");
@@ -178,6 +200,12 @@ final class DefaultSupplyAreas
         }
         $tariffs = array_map(fn ($tariff, $i) => self::tariff($tariff, "{$label} tariffs[{$i}]"), $tariffs, array_keys($tariffs));
         usort($tariffs, fn (array $a, array $b) => $a['valid_from'] <=> $b['valid_from']);
+        for ($i = 1; $i < count($tariffs); $i++) {
+            $previousEnd = $tariffs[$i - 1]['valid_to'];
+            if ($previousEnd === null || $previousEnd >= $tariffs[$i]['valid_from']) {
+                throw new InvalidArgumentException("Default-supply data: {$label} has overlapping tariffs (starting {$tariffs[$i - 1]['valid_from']} and {$tariffs[$i]['valid_from']}).");
+            }
+        }
 
         $headline = self::inForceOn($tariffs, $this->referenceDate);
         $covers = $headline !== null;
@@ -190,9 +218,27 @@ final class DefaultSupplyAreas
         }
         $current = self::inForceOn($tariffs, $checkedOn);
 
+        // The 12 calendar months from reference_date: each month's tariff, held when none is in force.
+        $monthStart = new DateTimeImmutable($this->referenceDate);
+        $windowEnd = $monthStart->modify('+12 months -1 day')->format('Y-m-d');
+        $centsSum = 0.0;
+        $feeSum = 0.0;
+        for ($month = 0; $month < 12; $month++) {
+            $day = $monthStart->modify("+{$month} months")->format('Y-m-d');
+            $tariff = self::inForceOn($tariffs, $day);
+            if ($tariff === null) {
+                $started = array_values(array_filter($tariffs, fn (array $t) => $t['valid_from'] < $day));
+                $tariff = end($started);
+            }
+            $centsSum += $tariff['cents_per_kwh'];
+            $feeSum += $tariff['monthly_fee_eur'];
+        }
+        $lastEnd = end($tariffs)['valid_to'];
+        $priceKnownUntil = $lastEnd !== null && $lastEnd < $windowEnd ? $lastEnd : null;
+
         $presets = [];
         foreach (self::PRESETS as $preset) {
-            $annual = $headline['cents_per_kwh'] * $preset / 100 + 12 * $headline['eur_per_month'];
+            $annual = round($preset * $centsSum / 1200 + $feeSum, 6);
             $comparatorTotal = $this->comparators[$preset]['total_eur'];
             $torkkumaksu = $comparatorTotal === null ? null : $annual - $comparatorTotal;
             $presets[$preset] = [
@@ -208,6 +254,7 @@ final class DefaultSupplyAreas
             'network_company' => $area['network_company'],
             'seller' => $area['seller'],
             'product' => $area['product'],
+            'note' => $note === null ? null : trim($note),
             'contract_id' => $contractId,
             'municipality_codes' => $whole,
             'partial_municipality_codes' => $partial,
@@ -217,13 +264,14 @@ final class DefaultSupplyAreas
             'headline_tariff' => $headline,
             'headline_covers_reference_date' => $covers,
             'current_tariff' => $current !== null && $current !== $headline ? $current : null,
+            'price_known_until' => $priceKnownUntil,
             'presets' => $presets,
         ];
     }
 
     /**
-     * @param  list<array{cents_per_kwh: float, eur_per_month: float, valid_from: string, valid_to: ?string}>  $tariffs
-     * @return array{cents_per_kwh: float, eur_per_month: float, valid_from: string, valid_to: ?string}|null
+     * @param  list<array<string, mixed>>  $tariffs
+     * @return array<string, mixed>|null
      */
     private static function inForceOn(array $tariffs, string $date): ?array
     {
@@ -237,13 +285,20 @@ final class DefaultSupplyAreas
         return $match;
     }
 
-    /** @return array{cents_per_kwh: float, eur_per_month: float, valid_from: string, valid_to: ?string} */
+    /**
+     * @return array{cents_per_kwh: float, eur_per_month: ?float, eur_per_year: ?float, monthly_fee_eur: float, valid_from: string, valid_to: ?string}
+     */
     private static function tariff(mixed $tariff, string $label): array
     {
         if (! is_array($tariff)) {
             throw new InvalidArgumentException("Default-supply data: {$label} is not an array.");
         }
-        foreach (['cents_per_kwh', 'eur_per_month'] as $field) {
+        $fees = array_filter(['eur_per_month', 'eur_per_year'], fn (string $f) => ($tariff[$f] ?? null) !== null);
+        if (count($fees) !== 1) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field eur_per_month or eur_per_year: exactly one must be set.");
+        }
+        $feeField = reset($fees);
+        foreach (['cents_per_kwh', $feeField] as $field) {
             if (! is_int($tariff[$field] ?? null) && ! is_float($tariff[$field] ?? null)) {
                 throw new InvalidArgumentException("Default-supply data: {$label} field {$field} must be a number.");
             }
@@ -252,14 +307,24 @@ final class DefaultSupplyAreas
             }
         }
         $from = self::requireDate($tariff['valid_from'] ?? null, "{$label} field valid_from");
+        if (! str_ends_with($from, '-01')) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field valid_from must be the first day of a month.");
+        }
         $to = ($tariff['valid_to'] ?? null) === null ? null : self::requireDate($tariff['valid_to'], "{$label} field valid_to");
+        if ($to !== null && $to !== (new DateTimeImmutable($to))->format('Y-m-t')) {
+            throw new InvalidArgumentException("Default-supply data: {$label} field valid_to must be the last day of a month.");
+        }
         if ($to !== null && $to < $from) {
             throw new InvalidArgumentException("Default-supply data: {$label} field valid_to is before valid_from.");
         }
+        $perMonth = $feeField === 'eur_per_month' ? (float) $tariff['eur_per_month'] : null;
+        $perYear = $feeField === 'eur_per_year' ? (float) $tariff['eur_per_year'] : null;
 
         return [
             'cents_per_kwh' => (float) $tariff['cents_per_kwh'],
-            'eur_per_month' => (float) $tariff['eur_per_month'],
+            'eur_per_month' => $perMonth,
+            'eur_per_year' => $perYear,
+            'monthly_fee_eur' => $perMonth ?? $perYear / 12,
             'valid_from' => $from,
             'valid_to' => $to,
         ];

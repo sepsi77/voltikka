@@ -115,8 +115,14 @@
                                     <p class="vk-lr-text vk-lr-text--small">
                                         Toimitusvelvollinen myyjä on {{ $row['seller'] }} ja sopimus {{ $row['product'] }}:
                                         {{ Table::cents($row['headline_tariff']['cents_per_kwh']) }}&nbsp;c/kWh ja
-                                        {{ Table::cents($row['headline_tariff']['eur_per_month']) }}&nbsp;€/kk{{ $priceLabel($row) ? ' ('.$priceLabel($row).')' : '' }}.
+                                        {{ Table::fee($row['headline_tariff']) }}{{ $priceLabel($row) ? ' ('.$priceLabel($row).')' : '' }}.
+                                        @if (Table::heldText($row))
+                                            Vuosikustannus: {{ Table::heldText($row) }}.
+                                        @endif
                                     </p>
+                                    @if ($row['note'])
+                                        <p class="vk-lr-note">{{ $row['note'] }}</p>
+                                    @endif
                                     <dl class="ds-result-figures">
                                         @foreach ($presets as $kwh)
                                             @php($preset = $row['presets'][$kwh])
@@ -169,7 +175,7 @@
                                 <th scope="col" rowspan="2">Verkkoalue</th>
                                 <th scope="col" rowspan="2">Myyjä ja sopimus</th>
                                 <th scope="col" rowspan="2" class="is-num">Energia c/kWh</th>
-                                <th scope="col" rowspan="2" class="is-num">Perusmaksu €/kk</th>
+                                <th scope="col" rowspan="2" class="is-num">Perusmaksu</th>
                                 <th scope="colgroup" colspan="{{ count($presets) }}" class="ds-group">Vuodessa</th>
                                 @if ($hasComparator)
                                     <th scope="colgroup" colspan="{{ count($presets) }}" class="ds-group">Torkkumaksu, vertailu {{ $comparatorDate }}</th>
@@ -196,6 +202,12 @@
                                     <td data-label="Myyjä ja sopimus">
                                         {{ $row['seller'] }}
                                         <span class="ds-sub">{{ $row['product'] }}</span>
+                                        @if (Table::heldText($row))
+                                            <span class="ds-sub ds-held">{{ Table::heldText($row) }}</span>
+                                        @endif
+                                        @if ($row['note'])
+                                            <span class="ds-sub ds-note">{{ $row['note'] }}</span>
+                                        @endif
                                     </td>
                                     <td class="is-num" data-label="Energia, c/kWh">
                                         {{ Table::cents($row['headline_tariff']['cents_per_kwh']) }}
@@ -206,10 +218,10 @@
                                             <span class="ds-sub">nyt {{ Table::cents($row['current_tariff']['cents_per_kwh']) }}</span>
                                         @endif
                                     </td>
-                                    <td class="is-num" data-label="Perusmaksu, €/kk">
-                                        {{ Table::cents($row['headline_tariff']['eur_per_month']) }}
+                                    <td class="is-num" data-label="Perusmaksu">
+                                        {{ Table::fee($row['headline_tariff']) }}
                                         @if ($row['current_tariff'])
-                                            <span class="ds-sub">nyt {{ Table::cents($row['current_tariff']['eur_per_month']) }}</span>
+                                            <span class="ds-sub">nyt {{ Table::fee($row['current_tariff']) }}</span>
                                         @endif
                                     </td>
                                     @foreach ($presets as $kwh)
@@ -264,10 +276,16 @@
             <x-site.section-heading id="ds-method-title" size="sub">Näin laskimme</x-site.section-heading>
             <ul class="vk-lr-list">
                 <li class="vk-lr-text vk-lr-text--small">Hinnat ovat myyjien julkaisemia kuluttajahintoja, ja niissä on mukana arvonlisävero 25,5&nbsp;%.</li>
-                <li class="vk-lr-text vk-lr-text--small">Vuosikustannus = energian hinta (c/kWh) × kulutus (kWh) / 100 + 12 × perusmaksu (€/kk). Se on vuoden hinta tällä hinnalla, ei laskuennuste.</li>
+                <li class="vk-lr-text vk-lr-text--small">
+                    Vuosikustannus lasketaan kuukausittain 12 kuukaudelta {{ $referenceDate }} alkaen: kuukauden kulutus
+                    (vuosikulutus / 12) kertaa sinä kuukautena voimassa oleva energian hinta plus kuukauden perusmaksu.
+                    Mukana ovat myyjän ilmoittamat hinnanmuutokset. Kun tiedossa olevat hinnat loppuvat, oletamme viimeisen
+                    hinnan jatkuvan. Vuodessa ilmoitettu perusmaksu jaetaan kahdelletoista kuukaudelle. Luku on vuoden hinta
+                    näillä hinnoilla, ei laskuennuste.
+                </li>
                 <li class="vk-lr-text vk-lr-text--small">Kun perusmaksu riippuu pääsulakkeen koosta, käytämme pienimmän pääsulakkeen maksua.</li>
                 <li class="vk-lr-text vk-lr-text--small">Mukana on vain yleissähkö. Aika- ja kausisähköä emme vertaa.</li>
-                <li class="vk-lr-text vk-lr-text--small">Hinta on se, joka on voimassa {{ $referenceDate }}. Jos myyjä ei ole vielä julkaissut sitä, käytämme viimeisintä julkaistua hintaa ja merkitsemme sen tarkistuspäivän.</li>
+                <li class="vk-lr-text vk-lr-text--small">Taulukon energian hinta ja perusmaksu ovat ne, jotka ovat voimassa {{ $referenceDate }}. Jos myyjä ei ole vielä julkaissut sitä, käytämme viimeisintä julkaistua hintaa ja merkitsemme sen tarkistuspäivän.</li>
                 <li class="vk-lr-text vk-lr-text--small">
                     Vertailusopimus on halvin koko Suomessa myytävä kotitalouksien määräaikainen sopimus, jonka kesto on
                     vähintään 12 kuukautta. Sen 12 kuukauden hinnassa ovat mukana sopimuksen ilmoitetut hinnanmuutokset ja
