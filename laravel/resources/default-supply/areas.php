@@ -148,6 +148,22 @@ return [
             'note' => null,
         ],
         [
+            'network_company' => 'Elenia Verkko Oyj',
+            'seller' => 'Vattenfall Oy',
+            'product' => 'Kesto, yleissähkö',
+            'contract_id' => 'h4lz8l-vattenfall-oy-kesto',
+            'municipality_codes' => ['020', '069', '071', '072', '082', '177', '216', '226', '256', '265', '317', '483', '500', '536', '563', '576', '584', '599', '601', '625', '626', '635', '748', '892'],
+            'partial_municipality_codes' => ['005', '009', '016', '052', '061', '077', '081', '086', '098', '103', '108', '109', '111', '142', '143', '145', '152', '165', '169', '172', '179', '182', '208', '211', '224', '233', '239', '249', '263', '275', '288', '291', '300', '312', '316', '398', '403', '408', '410', '418', '421', '425', '433', '436', '444', '495', '508', '535', '562', '592', '604', '619', '678', '691', '702', '729', '743', '759', '761', '781', '790', '791', '834', '837', '887', '908', '922', '924', '927', '931', '934', '936', '946', '977', '980', '981', '989', '992'],
+            'municipalities_source_url' => 'https://www.elenia.fi/en/elenia/company/operational-area',
+            'municipalities_checked_on' => '2026-12-11',
+            'tariffs' => [
+                ['cents_per_kwh' => 13.96, 'eur_per_month' => 4.55, 'valid_from' => '2025-05-01', 'valid_to' => null],
+            ],
+            'source_url' => 'https://www.vattenfall.fi/sahkosopimukset/kesto/',
+            'checked_on' => '2026-12-12',
+            'note' => null,
+        ],
+        [
             'network_company' => 'Enontekiön Sähkö Oy',
             'seller' => 'Oomi Oy',
             'product' => 'Toimitusvelvollinen Sähkö',
