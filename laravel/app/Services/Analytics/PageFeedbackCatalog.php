@@ -104,6 +104,12 @@ final class PageFeedbackCatalog
             'old_data' => 'Tieto näytti vanhalta',
             'hard_to_use' => 'Sivua oli vaikea käyttää',
         ],
+        'default_supply' => [
+            'area_not_checked' => 'Alueeni puuttui tai jäi epäselväksi',
+            'hard_to_understand' => 'Tietoa oli vaikea ymmärtää',
+            'wrong_or_old_data' => 'Tieto näytti väärältä tai vanhalta',
+            'hard_to_use' => 'Sivua oli vaikea käyttää',
+        ],
         'locations' => [
             'location_missing' => 'Paikkakuntaani ei löytynyt',
             'wrong_or_old_data' => 'Tieto näytti väärältä tai vanhalta',
@@ -130,6 +136,7 @@ final class PageFeedbackCatalog
         'heat_pump_calculator' => ['reasons' => 'heat_pump_calculator', 'goals' => ['heat_pump', 'estimate_consumption', 'solar', 'follow_prices', 'research']],
         'article' => ['reasons' => 'reading', 'goals' => ['choose_type', 'find_contract', 'follow_prices', 'check_spot', 'research']],
         'about' => ['reasons' => 'reading', 'goals' => ['find_contract', 'choose_type', 'follow_prices', 'compare_current', 'research']],
+        'default_supply' => ['reasons' => 'default_supply', 'goals' => ['compare_current', 'find_contract', 'check_bill', 'follow_prices', 'research']],
         'locations' => ['reasons' => 'locations', 'goals' => ['find_contract', 'compare_current', 'choose_type', 'follow_prices', 'research']],
         'not_found' => ['reasons' => null, 'goals' => ['find_contract', 'check_spot', 'compare_current', 'follow_prices', 'research']],
     ];

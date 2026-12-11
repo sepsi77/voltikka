@@ -16,6 +16,7 @@ use App\Services\ContractPricing\CanonicalContractMetric;
 use App\Services\ContractPricing\ContractPricingViewData;
 use App\Services\DTO\EnergyUsage;
 use App\Services\LocalContractsService;
+use App\Support\DefaultSupplyAreas;
 use App\Support\Season;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
@@ -1441,11 +1442,43 @@ class SeoContractsList extends ContractsList
         return view('livewire.seo-contracts-list', $data['view'] + [
             'heroArt' => $heroArt,
             'resultsGlyph' => $this->resultsGlyph(),
+            'defaultSupplyCard' => $this->defaultSupplyCard(),
         ])
             ->layout('layouts.app', $data['layout'] + ['heroTone' => Season::heroTone($heroArt), 'ogArt' => $heroArt])
             ->response(function ($response) {
                 app(SetPublicCacheHeaders::class)->applyCacheHeaders($response);
             });
+    }
+
+    /**
+     * Default-supply card of a city page (VOL-77, /postinumerolotto), or null when no verified
+     * network area covers the municipality. Status and rows (table order) come from the shared
+     * matcher DefaultSupplyAreas::forMunicipality(): `whole`: one network area covers it; `split`:
+     * the candidate areas, so the answer depends on the address. Built in render() from the frozen repo data, outside the
+     * prepared view-data cache and outside Livewire state, so it follows this request's city.
+     * The view shows it on page 1 only.
+     *
+     * @return array{status: string, rows: list<array<string, mixed>>, reference_date: string, comparator_checked_on: ?string}|null
+     */
+    protected function defaultSupplyCard(): ?array
+    {
+        $municipality = $this->city !== null ? $this->getMunicipality($this->city) : null;
+        if ($municipality === null) {
+            return null;
+        }
+
+        $areas = app(DefaultSupplyAreas::class);
+        $match = $areas->forMunicipality((string) $municipality->code);
+        if ($match['status'] === 'none') {
+            return null;
+        }
+
+        return [
+            'status' => $match['status'],
+            'rows' => $match['rows'],
+            'reference_date' => $areas->referenceDate(),
+            'comparator_checked_on' => $areas->comparatorCheckedOn(),
+        ];
     }
 
     /**

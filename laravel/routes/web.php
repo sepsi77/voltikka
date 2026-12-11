@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\ContractPriceStatisticsCsvController;
+use App\Http\Controllers\DefaultSupplyController;
+use App\Http\Controllers\DefaultSupplyCsvController;
 use App\Http\Controllers\MarketReviewCsvController;
 use App\Http\Controllers\SpotPriceCsvController;
 use App\Livewire\AboutPage;
@@ -262,6 +264,16 @@ Route::get('/markkinakatsaus/{month}.csv', MarketReviewCsvController::class)
 Route::get('/markkinakatsaus/{month}', MarketReview::class)
     ->where('month', '\d{4}-\d{2}')
     ->name('market-review.show');
+
+// Sähkön postinumerolotto (VOL-77): default-supply electricity by network area, from the frozen
+// data file resources/default-supply/areas.php. Plain GET controllers; any query is noindex.
+// Stateless like the public listings: no session cookie on the page or the cacheable CSV.
+Route::get('/postinumerolotto.csv', DefaultSupplyCsvController::class)
+    ->withoutMiddleware($publicListingWithoutMiddleware)
+    ->name('default-supply.csv');
+Route::get(DefaultSupplyController::PATH, DefaultSupplyController::class)
+    ->withoutMiddleware($publicListingWithoutMiddleware)
+    ->name('default-supply');
 
 // Main comparison index page (must come BEFORE city catch-all)
 Route::get('/sahkosopimus', SahkosopimusIndex::class)

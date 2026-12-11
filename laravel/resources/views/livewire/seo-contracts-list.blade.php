@@ -125,6 +125,13 @@
         </div>
     </div>
 
+    {{-- Default-supply card (VOL-77; city pages, page 1 only). Its own condition: it shows even
+         when the local contracts section has nothing, and before it, because that section ends
+         with the heading of the main list. --}}
+    @if($isCityPage && $contracts->currentPage() === 1 && ($defaultSupplyCard ?? null))
+        @include('partials.default-supply-city-card', ['card' => $defaultSupplyCard, 'locative' => $cityInfo['locative']])
+    @endif
+
     {{-- Local Contracts Section (for city pages, page 1 only) --}}
     @if($isCityPage && $citySlug && $contracts->currentPage() === 1 && $localContractsData['has_content'])
         <livewire:local-contracts-section

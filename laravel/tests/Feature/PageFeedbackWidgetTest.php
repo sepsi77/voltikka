@@ -99,6 +99,7 @@ class PageFeedbackWidgetTest extends TestCase
             'livewire/vartti-kerrallaan-page' => 'article',
             'livewire/about-page' => 'about',
             'livewire/locations-list' => 'locations',
+            'default-supply/page' => 'default_supply',
             'components/site/longread-404' => 'not_found',
         ];
 

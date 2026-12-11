@@ -7,13 +7,14 @@ use App\Livewire\TermsOfService;
 use App\Models\Company;
 use App\Models\ElectricityContract;
 use App\Models\Postcode;
+use App\Support\DefaultSupplyAreas;
 use App\Support\MarketReviews;
 use Carbon\Carbon;
 
 class SitemapService
 {
-    // v4: the song page /vartti-kerrallaan (VOL-61), so a sitemap cached before that deploy is not served.
-    public const CACHE_KEY = 'sitemap_xml_v4';
+    // v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
+    public const CACHE_KEY = 'sitemap_xml_v5';
 
     /**
      * Housing types for SEO pages.
@@ -130,6 +131,14 @@ class SitemapService
                 'lastmod' => $today,
                 'changefreq' => 'monthly',
                 'priority' => 0.7,
+            ],
+            [
+                // Default supply by network area (VOL-77): frozen data, so lastmod is the data's latest
+                // check date, not the generation day.
+                'loc' => $baseUrl.'/postinumerolotto',
+                'lastmod' => app(DefaultSupplyAreas::class)->lastCheckedOn() ?? $today,
+                'changefreq' => 'monthly',
+                'priority' => 0.8,
             ],
             [
                 'loc' => $baseUrl.'/sahkosopimus',

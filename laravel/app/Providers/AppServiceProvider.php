@@ -14,6 +14,7 @@ use App\Services\CanonicalPricing\SpotForward\SpotForwardPriceEstimator;
 use App\Services\CanonicalPricing\SupplierAdjusted\CurrentPriceEpisodeResolver;
 use App\Services\CanonicalPricing\SupplierAdjusted\SupplierAdjustedPriceEstimator;
 use App\Services\ContractListCacheService;
+use App\Support\DefaultSupplyAreas;
 use App\Support\LocalSqliteDatabaseGuard;
 use DateTimeZone;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -79,6 +80,11 @@ class AppServiceProvider extends ServiceProvider
             priceEpisodeResolver: $app->make(CurrentPriceEpisodeResolver::class),
             spotEstimator: $app->make(SpotForwardPriceEstimator::class),
             marketReference: $app->make(MarketReferenceCurveProvider::class),
+        ));
+
+        // Frozen, versioned data in the repository: load and validate it once per process.
+        $this->app->singleton(DefaultSupplyAreas::class, fn () => new DefaultSupplyAreas(
+            require resource_path('default-supply/areas.php'),
         ));
     }
 

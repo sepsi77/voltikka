@@ -478,6 +478,11 @@ Every scheduled command that reads an external API and writes the database runs 
 - The same comparison is also available **in-listing** on the contract comparison pages (`/sahkosopimus` and all household SEO listing pages + cheapest): an optional, collapsed bill entry reranks the listed contracts by their exact billing-period cost and shows EUR savings vs the user's current contract directly on the cards, without leaving the listing. Period basis only (facts); gated behind `ContractsList::$showBillComparison` (on by default for `SeoContractsList`/`SahkosopimusIndex`, off on the homepage and on business pages). Listing cards deep-link the visitor's consumption to the contract detail page via `?kulutus=` (clean self-canonical keeps it non-indexable). Comparison pages use a compact layout (slim hero, consumption chip row, collapsed bill/calculator disclosures) so contracts sit high on the page. See `laravel/app/Livewire/AGENTS.md`
 - A third surface is the **contract detail page** module "Vertaa nykyiseen sähkölaskuusi" (`ContractDetail`, always open, the first section under the header, drawn as the torn-paper bill of `/maksatko-liikaa`): the same bill priced against that one contract through `BillComparisonService::periodRowsForContracts()`, with the save/pay-more delta and honest unavailability states. Period basis only, per-user compute, never cached. The two period-basis surfaces share their inputs (`app/Livewire/Concerns/BillComparisonInputs.php`) and their form (`resources/views/partials/bill-comparison-form.blade.php`) so they cannot drift
 
+### 8. Sähkön postinumerolotto (default supply by network area, VOL-77)
+- **Routes**: `/postinumerolotto` (plain GET controller `DefaultSupplyController`, no Livewire, no session; optional `?postinumero=` lookup; any non-empty raw query string, even `?&&`, renders `noindex,follow`), `/postinumerolotto.csv` (`DefaultSupplyCsvController`)
+- What a household pays on the toimitusvelvollinen (default-supply) contract of each network area, and its **torkkumaksu**: the annual cost above the cheapest nationally sold fixed-term contract of at least 12 months. Also a card on city listing pages, page 1 (`partials/default-supply-city-card.blade.php`)
+- Data: the frozen repo file `laravel/resources/default-supply/areas.php`, read and validated by `App\Support\DefaultSupplyAreas`; one projection (`DefaultSupplyTable`) for the page, CSV and card. Published seller prices only (VAT included), never Voltikka's annualised estimate; the comparator is a dated snapshot in the same file, not live. Update procedure (one PR per tariff release): `laravel/resources/default-supply/AGENTS.md`
+
 ## Laravel Architecture
 
 ### Key Models (`app/Models/`)
@@ -574,6 +579,7 @@ unknown values instead of dropping the component.
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
 | `/vartti-kerrallaan` | VarttiKerrallaanPage | Song page of the music video (VOL-61): click-to-load YouTube embed, lyrics, what the lines refer to; root-level URL is temporary until a shared article path (VOL-62) |
 | `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local |
+| `/postinumerolotto`, `/postinumerolotto.csv` | DefaultSupplyController, DefaultSupplyCsvController | Default-supply price and torkkumaksu by network area (VOL-77); self-canonical, any query string is noindex |
 
 ### SEO Routes
 | Route Pattern | Type |
