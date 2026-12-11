@@ -441,6 +441,26 @@ class DefaultSupplyAreasTest extends TestCase
         $this->assertSame(['Kallis Verkko', 'Halpa Verkko'], array_column($match['rows'], 'network_company'));
     }
 
+    public function test_last_checked_on_is_the_latest_check_date_in_the_data(): void
+    {
+        // Rows checked 11.12. and 20.12., municipalities 22.12.; comparator 14.12.
+        $areas = new DefaultSupplyAreas(self::data([
+            self::area('Alfa Verkko Oy'),
+            self::area('Beta Verkko Oy', ['checked_on' => '2026-12-20', 'municipality_codes' => ['905'], 'municipalities_source_url' => 'https://example.fi/kunnat', 'municipalities_checked_on' => '2026-12-22']),
+        ]));
+        $this->assertSame('2026-12-22', $areas->lastCheckedOn());
+
+        // A comparator checked after every row wins; the reference date is not a check date.
+        $data = self::data([self::area('Alfa Verkko Oy')]);
+        $data['comparator']['checked_on'] = '2026-12-30';
+        $this->assertSame('2026-12-30', (new DefaultSupplyAreas($data))->lastCheckedOn());
+
+        // No rows and a pending comparator: no check date.
+        $empty = self::data([], [2000 => null, 5000 => null, 18000 => null]);
+        $empty['comparator']['checked_on'] = null;
+        $this->assertNull((new DefaultSupplyAreas($empty))->lastCheckedOn());
+    }
+
     public function test_production_data_file_is_complete(): void
     {
         $areas = $this->app->make(DefaultSupplyAreas::class);

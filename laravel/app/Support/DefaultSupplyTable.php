@@ -193,6 +193,22 @@ final class DefaultSupplyTable
             : route('contract.detail', $contractId);
     }
 
+    /**
+     * A comparator's saved source: a URL is linked with its host as the text ("vattenfall.fi"),
+     * any other text is shown as it is.
+     *
+     * @return array{url: ?string, label: string}
+     */
+    public static function source(string $source): array
+    {
+        $source = trim($source);
+        if (preg_match('#\Ahttps?://\S+\z#', $source) && ($host = parse_url($source, PHP_URL_HOST))) {
+            return ['url' => $source, 'label' => preg_replace('/\Awww\./', '', $host)];
+        }
+
+        return ['url' => null, 'label' => $source];
+    }
+
     /** c/kWh with a decimal comma and two decimals: 18,50. */
     public static function cents(float $value): string
     {

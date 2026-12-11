@@ -176,6 +176,24 @@ final class DefaultSupplyAreas
         return $this->comparatorCheckedOn;
     }
 
+    /**
+     * Y-m-d of the latest check in the data (row checked_on, municipalities_checked_on, comparator
+     * checked_on): the page's real update date, used as the sitemap lastmod. Null for a file with no
+     * rows and a pending comparator.
+     */
+    public function lastCheckedOn(): ?string
+    {
+        $dates = [$this->comparatorCheckedOn];
+        foreach ($this->rows as $row) {
+            $dates[] = $row['checked_on'];
+            $dates[] = $row['municipalities_checked_on'];
+        }
+        $dates = array_filter($dates);
+
+        // Y-m-d strings sort as dates.
+        return $dates === [] ? null : max($dates);
+    }
+
     /** @return array{contract_id: ?string, contract_name: ?string, seller: ?string, total_eur: ?float, source: ?string} */
     public function comparator(int $preset): array
     {

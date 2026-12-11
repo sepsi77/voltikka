@@ -24,7 +24,9 @@ class DefaultSupplyCsvController extends Controller
         $comparatorDate = $areas->comparatorCheckedOn();
         $source = config('app.url').DefaultSupplyController::PATH;
 
-        return response()->streamDownload(function () use ($rows, $referenceDate, $comparatorDate, $source) {
+        $comparators = $areas->comparators();
+
+        return response()->streamDownload(function () use ($rows, $referenceDate, $comparatorDate, $comparators, $source) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
@@ -34,6 +36,13 @@ class DefaultSupplyCsvController extends Controller
             fputcsv($out, ['# tariff_at_check_*: hinta, joka oli voimassa tarkistuspäivänä (checked_on); voimassaolo tariff_at_check_valid_from–tariff_at_check_valid_to. Tyhjä, kun se on sama hinta kuin yllä tai kun mikään julkaistu hinta ei ollut voimassa tarkistuspäivänä.']);
             fputcsv($out, ['# tariff_valid_from ja tariff_at_check_valid_from: tyhjä = myyjä ei ole julkaissut hinnan alkamispäivää; hinta oli voimassa tarkistuspäivänä (checked_on).']);
             fputcsv($out, ['# Vertailu: '.($comparatorDate ?? 'odottaa tarkistusta')]);
+            if ($comparatorDate !== null) {
+                foreach ($comparators as $kwh => $comparator) {
+                    fputcsv($out, ["# Vertailu {$kwh} kWh: ".($comparator['total_eur'] === null
+                        ? 'tarkistamatta'
+                        : "{$comparator['contract_name']}, {$comparator['seller']}, 12 kuukauden hinta {$comparator['total_eur']} €, tarkistettu {$comparatorDate}, lähde: {$comparator['source']}")]);
+                }
+            }
             fputcsv($out, ['# municipalities: verkkoyhtiön omalta sivulta (municipalities_source_url); tyhjä, kun verkkoyhtiö ei julkaise kuntiaan.']);
             fputcsv($out, ['# Hinnat sisältävät arvonlisäveron 25,5 %. Siirtomaksut eivät ole mukana.']);
             fputcsv($out, ["# annual_cost_eur_<kWh> = summa 12 kuukaudelta {$referenceDate} alkaen: kWh / 12 × kuukauden c/kWh / 100 + kuukauden perusmaksu (eur_per_year / 12). Myyjän ilmoittamat hinnanmuutokset mukana. Kokonaisina euroina."]);

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Postcode;
 use App\Services\SitemapService;
+use App\Support\DefaultSupplyAreas;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -145,6 +146,28 @@ class SitemapTest extends TestCase
 
         // Default supply by network area (VOL-77)
         $this->assertStringContainsString("<loc>{$baseUrl}/postinumerolotto</loc>", $content);
+    }
+
+    public function test_default_supply_lastmod_is_the_latest_check_date_in_the_data(): void
+    {
+        // A frozen page: its lastmod is the data's latest check date, not the generation day.
+        $this->app->instance(DefaultSupplyAreas::class, new DefaultSupplyAreas([
+            'reference_date' => '2027-01-01',
+            'comparator' => ['checked_on' => '2026-12-14', 'presets' => array_fill_keys(DefaultSupplyAreas::PRESETS, [
+                'contract_id' => null, 'contract_name' => 'Halpa', 'seller' => 'Halpa Oy', 'total_eur' => 300.0, 'source' => 'https://example.fi/ehdot',
+            ])],
+            'areas' => [[
+                'network_company' => 'Yksi Verkko Oy', 'seller' => 'Yksi Myynti Oy', 'product' => 'Toimitusvelvollinen yleissähkö',
+                'contract_id' => null, 'municipality_codes' => [], 'partial_municipality_codes' => [],
+                'municipalities_source_url' => null, 'municipalities_checked_on' => null,
+                'tariffs' => [['cents_per_kwh' => 10.0, 'eur_per_month' => 3.0, 'valid_from' => '2027-01-01', 'valid_to' => null]],
+                'source_url' => 'https://example.fi/yksi', 'checked_on' => '2026-12-11',
+            ]],
+        ]));
+
+        $content = $this->get('/sitemap.xml')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('#<loc>'.preg_quote(config('app.url'), '#').'/postinumerolotto</loc>\s*<lastmod>2026-12-14</lastmod>#', $content);
     }
 
     public function test_a_sitemap_cached_under_the_previous_key_is_not_served(): void
@@ -364,7 +387,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_can_get_all_urls(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getAllUrls();
 
@@ -381,7 +404,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_returns_main_page_urls(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getMainPageUrls();
 
@@ -394,7 +417,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_returns_housing_type_urls(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getHousingTypeUrls();
 
@@ -408,7 +431,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_returns_energy_source_urls(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getEnergySourceUrls();
 
@@ -422,7 +445,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_returns_city_urls(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getCityUrls();
 
@@ -436,7 +459,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_service_generates_valid_xml(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $xml = $service->generateXml();
 
@@ -456,7 +479,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_homepage_has_highest_priority(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $urls = $service->getAllUrls();
 
@@ -468,7 +491,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_seo_pages_have_appropriate_priority(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $housingUrls = $service->getHousingTypeUrls();
         $energyUrls = $service->getEnergySourceUrls();
@@ -485,7 +508,7 @@ class SitemapTest extends TestCase
 
     public function test_sitemap_city_pages_have_medium_priority(): void
     {
-        $service = app(\App\Services\SitemapService::class);
+        $service = app(SitemapService::class);
 
         $cityUrls = $service->getCityUrls();
 

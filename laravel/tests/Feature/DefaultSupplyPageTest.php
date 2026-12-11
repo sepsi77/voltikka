@@ -7,6 +7,7 @@ use App\Models\ElectricityContract;
 use App\Models\Municipality;
 use App\Models\Postcode;
 use App\Support\DefaultSupplyAreas;
+use App\Support\DefaultSupplyTable;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -466,6 +467,8 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertStringContainsString('cmp-active?kulutus=18000', $content);
         $response->assertDontSee('/sahkosopimus/sopimus/cmp-inactive', false);
         $this->assertStringContainsString('Halpa 2000,', $content);
+        // Every filled preset shows its saved source, the inactive 2,000 kWh contract included.
+        $this->assertSame(3, substr_count($content, '<a href="https://example.fi/ehdot" class="vk-inked-link vk-focus" rel="noopener">example.fi</a>)'));
         $this->assertStringContainsString('koko Suomessa myytävät', $content);
         $this->assertStringContainsString("2\u{00A0}622\u{00A0}€", html_entity_decode($response->getContent(), ENT_QUOTES | ENT_HTML5));
     }
@@ -600,6 +603,8 @@ class DefaultSupplyPageTest extends TestCase
         $lines = array_map('str_getcsv', array_values(array_filter(explode("\n", substr($csv, 3)), fn ($l) => $l !== '')));
         $comments = array_column(array_filter($lines, fn ($l) => str_starts_with($l[0], '#')), 0);
         $this->assertContains('# Vertailu: 2026-12-14', $comments);
+        $this->assertContains('# Vertailu 2000 kWh: Halpa 2000, Halpa Oy, 12 kuukauden hinta 300 €, tarkistettu 2026-12-14, lähde: https://example.fi/ehdot', $comments);
+        $this->assertContains('# Vertailu 18000 kWh: Halpa 18000, Halpa Oy, 12 kuukauden hinta 2622.2 €, tarkistettu 2026-12-14, lähde: https://example.fi/ehdot', $comments);
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, 'koko Suomessa myytävä') && str_contains($c, 'torkkumaksu_eur_<kWh> = annual_cost_eur_<kWh>')));
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_contains($c, '0 = ero pyöristyy nollaan (alle 0,50 €')));
         $this->assertTrue((bool) array_filter($comments, fn ($c) => str_starts_with($c, '# tariff_at_check_*')));
@@ -642,12 +647,19 @@ class DefaultSupplyPageTest extends TestCase
         $this->assertSame(['2026-07-01', '2026-12-31', '0', '2027-01-01/2027-12-31'], [$records[1]['tariff_valid_from'], $records[1]['tariff_valid_to'], $records[1]['tariff_in_force_on_reference_date'], $records[1]['assumed_periods']]);
     }
 
+    public function test_comparator_source_links_a_url_by_host_and_shows_other_text_as_it_is(): void
+    {
+        $this->assertSame(['url' => 'https://www.vattenfall.fi/hinnasto', 'label' => 'vattenfall.fi'], DefaultSupplyTable::source('https://www.vattenfall.fi/hinnasto'));
+        $this->assertSame(['url' => null, 'label' => 'Myyjän hinnasto 12/2026'], DefaultSupplyTable::source(' Myyjän hinnasto 12/2026 '));
+    }
+
     public function test_csv_marks_a_pending_comparator(): void
     {
         $this->bindFixture(comparator: false);
         $csv = $this->get('/postinumerolotto.csv')->assertOk()->streamedContent();
 
         $this->assertStringContainsString('# Vertailu: odottaa tarkistusta', $csv);
+        $this->assertStringNotContainsString('# Vertailu 2000 kWh', $csv);
         $lines = array_map('str_getcsv', array_values(array_filter(explode("\n", substr($csv, 3)), fn ($l) => $l !== '' && ! str_starts_with($l, '"#') && ! str_starts_with($l, '#'))));
         $header = array_shift($lines);
         $this->assertCount(3, $lines);

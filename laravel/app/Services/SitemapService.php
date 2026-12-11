@@ -7,6 +7,7 @@ use App\Livewire\TermsOfService;
 use App\Models\Company;
 use App\Models\ElectricityContract;
 use App\Models\Postcode;
+use App\Support\DefaultSupplyAreas;
 use App\Support\MarketReviews;
 use Carbon\Carbon;
 
@@ -132,9 +133,10 @@ class SitemapService
                 'priority' => 0.7,
             ],
             [
-                // Default supply by network area (VOL-77): frozen data, updated with each tariff release.
+                // Default supply by network area (VOL-77): frozen data, so lastmod is the data's latest
+                // check date, not the generation day.
                 'loc' => $baseUrl.'/postinumerolotto',
-                'lastmod' => $today,
+                'lastmod' => app(DefaultSupplyAreas::class)->lastCheckedOn() ?? $today,
                 'changefreq' => 'monthly',
                 'priority' => 0.8,
             ],

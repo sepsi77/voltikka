@@ -279,6 +279,13 @@
                                 @endif
                                 {{ $comparator['seller'] }},
                                 {{ Table::euros(DefaultSupplyAreas::euros($comparator['total_eur'])) }}&nbsp;€
+                                @php($source = Table::source($comparator['source']))
+                                (lähde:
+                                @if ($source['url'] !== null)
+                                    <a href="{{ $source['url'] }}" class="vk-inked-link vk-focus" rel="noopener">{{ $source['label'] }}</a>)
+                                @else
+                                    {{ $source['label'] }})
+                                @endif
                             @endif
                         </li>
                     @endforeach
