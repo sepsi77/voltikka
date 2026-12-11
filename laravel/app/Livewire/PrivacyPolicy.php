@@ -11,7 +11,7 @@ use Livewire\Component;
  *
  * The public site has no user registration, contact form, or purchase processing.
  * Analytics uses cookieless Plausible (loaded through Google Tag Manager) and first-party seller-link events without visitor
- * or session IDs. Ordinary server and error logs can also exist.
+ * or session IDs. Google Analytics and Google Ads set cookies only after consent (VOL-76, x-site.consent-banner). Ordinary server and error logs can also exist.
  *
  * Section #toimittajat (VOL-58) covers the journalist data in press-db and the outreach email;
  * its facts come from press-db/README.md and press-db/AGENTS.md. Keep it in step with them.
@@ -26,7 +26,7 @@ class PrivacyPolicy extends Component
      * "Päivitetty viimeksi" stamp and the sitemap <lastmod>. Bump only when the policy
      * text actually changes — not on every deploy.
      */
-    public const LAST_UPDATED = '2026-12-06';
+    public const LAST_UPDATED = '2026-12-11';
 
     public function render()
     {
@@ -36,7 +36,7 @@ class PrivacyPolicy extends Component
             // Painted hero: the top bar sits over it in the same tone (outside any cache).
             'heroTone' => Season::heroTone('legal-hero'),
             'title' => 'Tietosuoja ja evästeet | Voltikka',
-            'metaDescription' => 'Miten Voltikka käsittelee kävijätietoja. Käytämme evästeetöntä Plausible-analytiikkaa ja mittaamme sähköyhtiön tilaussivulle siirtymisiä ilman kävijätunnistetta.',
+            'metaDescription' => 'Miten Voltikka käsittelee kävijätietoja ja evästeitä. Plausible toimii ilman evästeitä, Google Analytics ja Google Ads latautuvat vain suostumuksellasi.',
             'canonical' => config('app.url').'/tietosuoja',
         ]);
     }

@@ -81,6 +81,9 @@
                         <li><a href="/tietoa" class="vk-footer-link vk-focus">Tietoa Voltikasta</a></li>
                         <li><a href="/tietoa#menetelma" class="vk-footer-link vk-focus">Näin laskemme kustannukset</a></li>
                         <li><a href="/tietosuoja" class="vk-footer-link vk-focus">Tietosuoja ja evästeet</a></li>
+                        @if (config('services.google_tag_manager.container_id'))
+                            <li><button type="button" data-consent-open class="vk-footer-link vk-focus">Evästeasetukset</button></li>
+                        @endif
                         <li><a href="/kayttoehdot" class="vk-footer-link vk-focus">Käyttöehdot</a></li>
                     </ul>
                 </div>
