@@ -22,16 +22,15 @@
         || request()->is('sahkosopimus/kannattaako-maaraaikainen')
         || request()->is('maksatko-liikaa')
         || request()->is('spot-price')
-        || request()->is('markkinakatsaus*');
-    // The consumption calculator lives under /sahkosopimus but has its own top-level item.
-    $isContractsNavActive = (request()->is('sahkosopimus*') && ! $isDataNavActive && ! request()->is('sahkosopimus/laskuri'))
+        || request()->is('markkinakatsaus*')
         || request()->is('postinumerolotto');
+    // The consumption calculator lives under /sahkosopimus but has its own top-level item.
+    $isContractsNavActive = request()->is('sahkosopimus*') && ! $isDataNavActive && ! request()->is('sahkosopimus/laskuri');
 
     $contractLinks = [
         ['label' => 'Vertaa sopimuksia', 'href' => '/sahkosopimus', 'active' => request()->is('sahkosopimus') && ! request()->is('sahkosopimus/*')],
         ['label' => 'Halvimmat sopimukset', 'href' => '/sahkosopimus/halvin-sahkosopimus', 'active' => request()->is('sahkosopimus/halvin-sahkosopimus')],
         ['label' => 'Tarjoukset', 'href' => '/sahkosopimus/sahkotarjous', 'active' => request()->is('sahkosopimus/sahkotarjous')],
-        ['label' => 'Toimitusvelvollinen sähkö', 'href' => '/postinumerolotto', 'active' => request()->is('postinumerolotto')],
         ['label' => 'Pörssisähkö', 'href' => '/sahkosopimus/porssisahko', 'active' => request()->is('sahkosopimus/porssisahko')],
         ['label' => 'Määräaikainen', 'href' => '/sahkosopimus/maaraaikainen', 'active' => request()->is('sahkosopimus/maaraaikainen')],
         ['label' => 'Toistaiseksi voimassa', 'href' => '/sahkosopimus/toistaiseksi', 'active' => request()->is('sahkosopimus/toistaiseksi')],
@@ -49,6 +48,7 @@
         ['label' => 'Kannattaako pörssisähkö?', 'href' => '/sahkosopimus/kannattaako-porssisahko', 'active' => request()->is('sahkosopimus/kannattaako-porssisahko')],
         ['label' => 'Kannattaako määräaikainen?', 'href' => '/sahkosopimus/kannattaako-maaraaikainen', 'active' => request()->is('sahkosopimus/kannattaako-maaraaikainen')],
         ['label' => 'Pörssisähkön hinta', 'href' => '/spot-price', 'active' => request()->is('spot-price')],
+        ['label' => 'Postinumerolotto', 'href' => '/postinumerolotto', 'active' => request()->is('postinumerolotto')],
     ];
     // The monthly market review link appears only while a review is visible (a draft is
     // visible only with market_reviews.show_drafts), so production never links to a 404.

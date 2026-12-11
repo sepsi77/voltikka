@@ -15,7 +15,6 @@
             ['Vertaa sopimuksia', '/sahkosopimus'],
             ['Halvimmat sopimukset', '/sahkosopimus/halvin-sahkosopimus'],
             ['Tarjoukset', '/sahkosopimus/sahkotarjous'],
-            ['Toimitusvelvollinen sähkö', '/postinumerolotto'],
             ['Yrityksille', '/sahkosopimus/yritykselle'],
             ['Sähköyhtiöt', '/sahkosopimus/sahkoyhtiot'],
         ],
@@ -31,6 +30,7 @@
             ['Kannattaako pörssisähkö?', '/sahkosopimus/kannattaako-porssisahko'],
             ['Kannattaako määräaikainen?', '/sahkosopimus/kannattaako-maaraaikainen'],
             ['Pörssisähkön hinta', '/spot-price'],
+            ['Postinumerolotto', '/postinumerolotto'],
             ['Vartti kerrallaan (laulu)', '/vartti-kerrallaan'],
         ],
         'Paikkakunnat' => [
