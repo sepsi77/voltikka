@@ -80,7 +80,7 @@ class GoogleTagManagerLayoutTest extends TestCase
 
         $response = $this->get('/tietosuoja')->assertOk();
 
-        $response->assertSee('Google Analytics')
+        $response->assertDontSee('Google Analytics')
             ->assertSee('Google Ads')
             ->assertSee('voltikka_consent_v1')
             ->assertSee('_gcl_au');

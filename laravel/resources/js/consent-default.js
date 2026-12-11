@@ -2,16 +2,17 @@
 // before the GTM snippet, because the consent default must reach the data layer before gtm.js
 // loads. It is a plain script, not a Vite module (Vite modules run after the parser).
 //
-// Everything starts denied. A stored choice younger than CHOICE_MAX_AGE_DAYS is applied at
-// once with a consent update, still before gtm.js. The banner (resources/js/cookie-consent.js)
+// Everything starts granted (user decision 2026-12-11): a visitor who never answers the banner
+// counts as granted, and only Hylkää denies. A stored choice younger than CHOICE_MAX_AGE_DAYS is
+// applied at once with a consent update, still before gtm.js. The banner (resources/js/cookie-consent.js)
 // calls window.voltikkaConsent.set() when the visitor chooses; that stores the choice, sends
 // the update and pushes one `voltikka_consent` event that GTM can use as a trigger. A choice made
 // in another tab (`storage`) or a page restored from the back/forward cache (`pageshow`) is
-// applied with an update only, so an earlier grant never outlives a later rejection.
+// applied with an update only, so a later rejection reaches every open page.
 //
-// Every state change also pushes `voltikka_consent_state` ('granted' or 'denied'). GA4 and Ads
-// triggers in GTM require it to equal 'granted': HTML from before this script never sets it, so
-// those tags cannot fire there, whatever GTM does with an unset consent signal.
+// Every state change also pushes `voltikka_consent_state` ('granted' or 'denied'). Ads triggers
+// in GTM require it to equal 'granted', so a rejected visitor's later pages never fire them, and
+// cached HTML from before this script (which never sets it) fires none either.
 // See app/Services/Analytics/AGENTS.md ("Cookie consent").
 (function (w) {
     var STORAGE_KEY = 'voltikka_consent_v1';
@@ -25,7 +26,8 @@
     };
 
     function signals(choice) {
-        var value = choice === 'granted' ? 'granted' : 'denied';
+        // Only an explicit rejection denies; no choice means the granted default.
+        var value = choice === 'denied' ? 'denied' : 'granted';
 
         return {
             ad_storage: value,
@@ -53,14 +55,15 @@
     // Sends the consent update and the state variable GTM triggers check.
     function apply(choice) {
         w.gtag('consent', 'update', signals(choice));
-        w.dataLayer.push({ voltikka_consent_state: choice === 'granted' ? 'granted' : 'denied' });
+        w.dataLayer.push({ voltikka_consent_state: signals(choice).ad_storage });
     }
 
-    var defaults = signals('denied');
+    var defaults = signals(null);
     defaults.security_storage = 'granted';
     w.gtag('consent', 'default', defaults);
+    // Takes effect only while ad_storage is denied, that is after a rejection.
     w.gtag('set', 'ads_data_redaction', true);
-    w.dataLayer.push({ voltikka_consent_state: 'denied' });
+    w.dataLayer.push({ voltikka_consent_state: 'granted' });
 
     var consent = {
         choice: storedChoice(),
@@ -74,8 +77,9 @@
             try {
                 w.localStorage.setItem(STORAGE_KEY, JSON.stringify({ choice: choice, at: Date.now() }));
             } catch (error) {
-                // The choice still applies to this page. Remove any older stored choice, so a
-                // stale grant cannot come back on the next page; the banner then asks again.
+                // The choice still applies to this page. Remove any older stored choice, so the
+                // next page shows the banner again instead of reading a stale answer. Without
+                // working storage a rejection cannot outlive the page.
                 try {
                     w.localStorage.removeItem(STORAGE_KEY);
                 } catch (removeError) {
@@ -93,7 +97,7 @@
     }
 
     // Follow a choice stored by another tab, or a change made while this page sat in the
-    // back/forward cache. A missing or expired choice falls back to denied. The banner listens
+    // back/forward cache. A missing or expired choice falls back to the granted default. The banner listens
     // to `voltikka-consent-change` to show or hide itself; GTM gets no `voltikka_consent` event,
     // because the visitor made no choice on this page.
     function sync() {

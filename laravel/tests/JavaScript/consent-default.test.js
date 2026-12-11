@@ -10,7 +10,7 @@ const DENIED = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalizatio
 const GRANTED = { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' };
 const STATE_DENIED = { voltikka_consent_state: 'denied' };
 const STATE_GRANTED = { voltikka_consent_state: 'granted' };
-// Entries before any update: consent default, ads_data_redaction, state 'denied'.
+// Entries before any update: consent default, ads_data_redaction, state 'granted'.
 const BASE = 3;
 
 function memoryStorage(initial = {}) {
@@ -63,13 +63,13 @@ function stored(choice, at) {
     return memoryStorage({ voltikka_consent_v1: JSON.stringify({ choice, at }) });
 }
 
-test('a first visit sends denied defaults and the denied state, with no update and no stored choice', () => {
+test('a first visit sends granted defaults and the granted state, with no update and no stored choice', () => {
     const { window, entries } = run();
 
     assert.deepEqual(entries(), [
-        ['consent', 'default', { ...DENIED, security_storage: 'granted' }],
+        ['consent', 'default', { ...GRANTED, security_storage: 'granted' }],
         ['set', 'ads_data_redaction', true],
-        STATE_DENIED,
+        STATE_GRANTED,
     ]);
     assert.equal(window.voltikkaConsent.choice, null);
 });
@@ -174,14 +174,14 @@ test('a choice stored by another tab is applied here as an update, with no GTM e
     assert.deepEqual(window.dispatched, ['voltikka-consent-change']);
 });
 
-test('clearing storage in another tab falls back to denied', () => {
-    const { window, storage, entries, fire } = run({ storage: stored('granted', NOW - DAY_MS) });
+test('clearing a stored rejection in another tab falls back to the granted default', () => {
+    const { window, storage, entries, fire } = run({ storage: stored('denied', NOW - DAY_MS) });
 
     storage.values.clear();
     fire('storage', { key: null });
 
     assert.equal(window.voltikkaConsent.choice, null);
-    assert.deepEqual(entries().slice(BASE + 2), [['consent', 'update', DENIED], STATE_DENIED]);
+    assert.deepEqual(entries().slice(BASE + 2), [['consent', 'update', GRANTED], STATE_GRANTED]);
     assert.deepEqual(window.dispatched, ['voltikka-consent-change']);
 });
 
@@ -197,7 +197,7 @@ test('a page restored from the back/forward cache re-reads the stored choice', (
     assert.deepEqual(entries().slice(BASE + 2), [['consent', 'update', DENIED], STATE_DENIED]);
 });
 
-test('a failed write removes the older stored grant, so it cannot come back on reload', () => {
+test('a failed write removes the older stored choice, so the banner asks again on reload', () => {
     const storage = stored('granted', NOW - DAY_MS);
     storage.setItem = () => {
         throw new Error('quota');
