@@ -1,5 +1,6 @@
 """VOL-58 U2 + U3: outreach tables, the Gmail and Task Buddy clients, against the fake servers."""
 
+import base64
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from email import policy
@@ -221,6 +222,28 @@ def test_gmail_reads_auto_replies_bounces_and_html(gmail, fake_gmail):
 
     hand = gmail.get(fake_gmail.send_by_hand(sent["threadId"], "maija@yle.fi", "Vastasin käsin."))
     assert hand.label_ids == ["SENT"] and hand.thread_id == sent["threadId"] and hand.text == "Vastasin käsin."
+
+
+def test_gmail_reads_a_windows_1252_reply_as_gmail_serves_it(gmail, fake_gmail):
+    # Outlook sends Windows-1252; Gmail serves the text as UTF-8 and keeps the charset header.
+    reply = EmailMessage()
+    reply["From"], reply["To"], reply["Subject"] = "Toimitus <toimitus@lehti.fi>", fake_gmail.mailbox, "VS: Vinkki"
+    reply.set_content("Pöytä on täällä. Hyvää yötä!", charset="windows-1252")
+    reply.add_alternative("<p>Pöytä on täällä.</p>", subtype="html", charset="windows-1252")
+    msg = gmail.get(fake_gmail.deliver(reply))
+    assert "Pöytä on täällä." in msg.text and "Hyvää yötä" in msg.text and "Ã" not in msg.text
+
+
+def test_parse_message_falls_back_to_the_declared_charset_for_bytes_that_are_not_utf8():
+    from press_db.mail import parse_message
+
+    data = base64.urlsafe_b64encode("Äiti söi jäätelöä.".encode("windows-1252")).decode()
+    msg = parse_message({"id": "m1", "threadId": "t1", "labelIds": ["INBOX"], "internalDate": "0", "payload": {
+        "mimeType": "text/plain", "filename": "",
+        "headers": [{"name": "From", "value": "desk@example.invalid"},
+                    {"name": "Content-Type", "value": 'text/plain; charset="Windows-1252"'}],
+        "body": {"data": data}}})
+    assert msg.text == "Äiti söi jäätelöä."
 
 
 def test_gmail_send_is_never_repeated_after_gmail_may_have_sent(gmail, fake_gmail):

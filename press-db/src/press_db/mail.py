@@ -336,14 +336,22 @@ def _walk(part: dict, plain: list[str], html: list[str], status: list[str], atta
     if not data:
         return
     content = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
-    charset = "utf-8"
-    for h in part.get("headers") or []:
-        if h["name"].lower() == "content-type" and "charset=" in h["value"].lower():
-            charset = h["value"].lower().split("charset=", 1)[1].split(";")[0].strip().strip('"') or "utf-8"
+    # Gmail's format=full serves text parts already converted to UTF-8 but keeps the original
+    # Content-Type charset (verified 2026-12-18 on an Outlook reply: raw MIME `=E4` for ä under
+    # charset="Windows-1252", body.data the UTF-8 bytes `\xc3\xa4`). Decoding by the header
+    # garbled every non-UTF-8 reply (ä read as "Ã¤"). So UTF-8 first; the declared charset only
+    # for bytes that are not valid UTF-8 (unconfirmed whether Gmail ever serves those).
     try:
-        value = content.decode(charset, errors="replace")
-    except LookupError:
-        value = content.decode("utf-8", errors="replace")
+        value = content.decode("utf-8")
+    except UnicodeDecodeError:
+        charset = "utf-8"
+        for h in part.get("headers") or []:
+            if h["name"].lower() == "content-type" and "charset=" in h["value"].lower():
+                charset = h["value"].lower().split("charset=", 1)[1].split(";")[0].strip().strip('"') or "utf-8"
+        try:
+            value = content.decode(charset, errors="replace")
+        except LookupError:
+            value = content.decode("utf-8", errors="replace")
     value = value.replace("\r\n", "\n")
     if mime in ("text/plain", "text/rfc822-headers"):
         plain.append(value)
