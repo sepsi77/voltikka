@@ -237,13 +237,13 @@ def test_gmail_reads_a_windows_1252_reply_as_gmail_serves_it(gmail, fake_gmail):
 def test_parse_message_falls_back_to_the_declared_charset_for_bytes_that_are_not_utf8():
     from press_db.mail import parse_message
 
-    data = base64.urlsafe_b64encode("Kiitos, hyvää joulua!".encode("windows-1252")).decode()
+    data = base64.urlsafe_b64encode("Äiti söi jäätelöä.".encode("windows-1252")).decode()
     msg = parse_message({"id": "m1", "threadId": "t1", "labelIds": ["INBOX"], "internalDate": "0", "payload": {
         "mimeType": "text/plain", "filename": "",
-        "headers": [{"name": "From", "value": "jan@lehti.fi"},
+        "headers": [{"name": "From", "value": "desk@example.invalid"},
                     {"name": "Content-Type", "value": 'text/plain; charset="Windows-1252"'}],
         "body": {"data": data}}})
-    assert msg.text == "Kiitos, hyvää joulua!"
+    assert msg.text == "Äiti söi jäätelöä."
 
 
 def test_gmail_send_is_never_repeated_after_gmail_may_have_sent(gmail, fake_gmail):
