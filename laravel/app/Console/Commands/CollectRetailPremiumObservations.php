@@ -456,7 +456,11 @@ class CollectRetailPremiumObservations extends Command
             }
             $stored = $existing->getAttribute($field);
             $incoming = $comparison->getAttribute($field);
-            if (is_float($stored) && is_float($incoming) && round($stored, 4) === round($incoming, 4)) {
+            // Every decimal column here has four decimals. Laravel binds a float as a 14-digit string,
+            // so the stored value can round the other way from round($incoming, 4): 6.01 × 1.255 =
+            // 7.542549999999999 is stored as 7.5426 (production, 2026-12-18). Accept any difference
+            // that storage rounding can produce, at most half a unit in the fourth decimal.
+            if (is_float($stored) && is_float($incoming) && abs($stored - $incoming) <= 0.00005 + 1e-9) {
                 continue;
             }
             if (is_array($stored) && is_array($incoming) && $stored == $incoming) {
