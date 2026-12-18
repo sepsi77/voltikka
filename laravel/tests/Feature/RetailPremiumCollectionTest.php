@@ -15,6 +15,7 @@ use App\Services\MorningFreshness\MorningJobFreshnessService;
 use App\Services\RetailPremium\RetailPremiumObservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class RetailPremiumCollectionTest extends TestCase
@@ -175,6 +176,53 @@ class RetailPremiumCollectionTest extends TestCase
             $this->assertDatabaseCount('retail_premium_observations', 1);
             $this->assertTrue(DataFreshnessCheckpoint::where('key', 'morning_retail')
                 ->whereDate('effective_date', '2026-08-01')->sole()->metadata['scheduled_complete']);
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
+    public function test_scheduled_collection_accepts_the_mysql_four_decimal_read_back_of_a_midpoint_value(): void
+    {
+        // Production 2026-12-18: 6.01 × 1.255 = 7.542549999999999 is bound as the string "7.54255"
+        // and MySQL's decimal(9,4) stores 7.5426, while round(…, 4) of the computed value is 7.5425.
+        // The check read the new row back, saw a difference and failed the whole morning collection.
+        // SQLite does not round decimal columns, so a test-only trigger stores what MySQL stores.
+        CarbonImmutable::setTestNow('2026-07-26 08:00 Europe/Helsinki');
+        try {
+            $this->publishedSpotContract('rounding-edge-spot', margin: 6.01 * 1.255, monthlyFee: 3.00);
+            DB::statement("CREATE TRIGGER simulate_mysql_decimal_read_back AFTER INSERT ON retail_premium_observations
+                WHEN NEW.contract_id = 'rounding-edge-spot'
+                BEGIN UPDATE retail_premium_observations SET retail_premium_cents_per_kwh = 7.5426 WHERE id = NEW.id; END");
+            $freshness = $this->createMock(MorningJobFreshnessService::class);
+            $freshness->method('checkRetailPremium')->willReturn(new MorningFreshnessResult([]));
+            $this->app->instance(MorningJobFreshnessService::class, $freshness);
+
+            $this->artisan('retail-premiums:collect --scheduled')->assertSuccessful();
+
+            $checkpoint = DataFreshnessCheckpoint::where('key', 'morning_retail')->whereDate('effective_date', '2026-07-26')->sole();
+            $this->assertSame('ready', $checkpoint->status);
+            $this->assertSame(7.5426, RetailPremiumObservation::sole()->retail_premium_cents_per_kwh);
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
+    public function test_scheduled_collection_still_rejects_a_stored_value_one_unit_off_in_the_fourth_decimal(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-01 08:00 Europe/Helsinki');
+        try {
+            $this->publishedSpotContract('fourth-decimal-spot', margin: 0.50, monthlyFee: 3.00);
+            $this->artisan('retail-premiums:collect --as-of=2026-07-31')->assertSuccessful();
+            RetailPremiumObservation::sole()->update(['retail_premium_cents_per_kwh' => 0.5001]);
+            $freshness = $this->createMock(MorningJobFreshnessService::class);
+            $freshness->method('checkRetailPremium')->willReturn(new MorningFreshnessResult([]));
+            $this->app->instance(MorningJobFreshnessService::class, $freshness);
+
+            $this->artisan('retail-premiums:collect --scheduled')
+                ->expectsOutputToContain('differs in retail_premium_cents_per_kwh')
+                ->assertSuccessful();
+
+            $this->assertDatabaseHas('data_freshness_checkpoints', ['key' => 'morning_retail', 'effective_date' => '2026-08-01', 'status' => 'failed']);
         } finally {
             CarbonImmutable::setTestNow();
         }
