@@ -337,9 +337,9 @@ def _walk(part: dict, plain: list[str], html: list[str], status: list[str], atta
         return
     content = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
     # Gmail's format=full serves text parts already converted to UTF-8 but keeps the original
-    # Content-Type charset (checked 2026-12-18 on an Outlook reply: raw MIME `l=E4hett=E4m=E4si`
-    # with charset="Windows-1252", body.data UTF-8 `l\xc3\xa4hett...`). Decoding by the header
-    # garbled every non-UTF-8 reply ("lÃ¤hettÃ¤mÃ¤si"). So UTF-8 first; the declared charset only
+    # Content-Type charset (verified 2026-12-18 on an Outlook reply: raw MIME `=E4` for ä under
+    # charset="Windows-1252", body.data the UTF-8 bytes `\xc3\xa4`). Decoding by the header
+    # garbled every non-UTF-8 reply (ä read as "Ã¤"). So UTF-8 first; the declared charset only
     # for bytes that are not valid UTF-8 (unconfirmed whether Gmail ever serves those).
     try:
         value = content.decode("utf-8")

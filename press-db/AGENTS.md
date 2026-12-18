@@ -128,8 +128,9 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `mail.py` (Gmail REST client for the outreach mailbox: OAuth refresh token, `send`, `list_ids`,
   `get` → `Message`, `find_by_rfc_message_id`, `trash_thread`; `compose` builds the MIME;
   `_walk` decodes text parts as UTF-8 first, because Gmail's format=full serves them converted to
-  UTF-8 while keeping the original charset header, so decoding by the header garbled every Outlook
-  Windows-1252 reply until 2026-12-18; the fake Gmail in `tests/fakes.py` converts the same way),
+  UTF-8 while keeping the original charset header (verified on 2026-12-18 on an Outlook reply
+  declaring Windows-1252), so decoding by the header garbled such replies; the fake Gmail in
+  `tests/fakes.py` converts the same way),
   `taskbuddy.py` (Task Buddy RPC client, `find_by_marker`, draft documents), migration
   `007_outreach.sql` (`outreach_threads`, `outreach_messages`, `articles.links_voltikka`).
   `tests/fakes.py` holds HTTP fakes of both services (fixtures in `tests/conftest.py`).

@@ -227,11 +227,11 @@ def test_gmail_reads_auto_replies_bounces_and_html(gmail, fake_gmail):
 def test_gmail_reads_a_windows_1252_reply_as_gmail_serves_it(gmail, fake_gmail):
     # Outlook sends Windows-1252; Gmail serves the text as UTF-8 and keeps the charset header.
     reply = EmailMessage()
-    reply["From"], reply["To"], reply["Subject"] = "Jan <jan@lehti.fi>", fake_gmail.mailbox, "VS: Juttuvinkki"
-    reply.set_content("Laitan lähettämäsi materiaalin talteen. Hyvää joulua!", charset="windows-1252")
-    reply.add_alternative("<p>Laitan lähettämäsi materiaalin talteen.</p>", subtype="html", charset="windows-1252")
+    reply["From"], reply["To"], reply["Subject"] = "Toimitus <toimitus@lehti.fi>", fake_gmail.mailbox, "VS: Vinkki"
+    reply.set_content("Pöytä on täällä. Hyvää yötä!", charset="windows-1252")
+    reply.add_alternative("<p>Pöytä on täällä.</p>", subtype="html", charset="windows-1252")
     msg = gmail.get(fake_gmail.deliver(reply))
-    assert "lähettämäsi" in msg.text and "Hyvää joulua" in msg.text and "Ã" not in msg.text
+    assert "Pöytä on täällä." in msg.text and "Hyvää yötä" in msg.text and "Ã" not in msg.text
 
 
 def test_parse_message_falls_back_to_the_declared_charset_for_bytes_that_are_not_utf8():

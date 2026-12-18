@@ -487,7 +487,10 @@ def _payload(part, part_id: str) -> dict:
     elif part.get_content_maintype() == "text":
         # Gmail serves text parts converted to UTF-8 and keeps the declared charset header.
         raw = part.get_payload(decode=True) or b""
-        content = raw.decode(part.get_content_charset() or "utf-8", errors="replace").encode()
+        try:
+            content = raw.decode(part.get_content_charset() or "utf-8", errors="replace").encode()
+        except LookupError:  # an unknown charset label: read the bytes as UTF-8, as the parser does
+            content = raw.decode("utf-8", errors="replace").encode()
     else:
         content = part.get_payload(decode=True) or b""
     node["body"] = {"size": len(content), "data": base64.urlsafe_b64encode(content).decode()}
