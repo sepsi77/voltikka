@@ -20,6 +20,8 @@ from temporalio.client import Client
 # A poll waits up to about a minute on the server, so a live poller is never much older. The server
 # lists a dead poller for five minutes.
 MAX_AGE_SECONDS = 120
+# A poll further in the future means that the clocks disagree, so its age is unknown.
+CLOCK_TOLERANCE_SECONDS = 5
 KINDS = {
     "workflow": TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
     "activity": TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY,
@@ -33,7 +35,7 @@ def poll_age(pollers, hostname, now):
         for poller in pollers
         if poller.identity.partition("@")[2] == hostname
     ]
-    return max(0, round(min(ages))) if ages else None
+    return min(ages, default=None)
 
 
 async def poll_ages():
@@ -57,9 +59,9 @@ def main():
     except Exception as error:
         sys.exit(f"The Temporal pollers could not be read: {type(error).__name__}")
     for kind, age in ages.items():
-        if age is None or age > MAX_AGE_SECONDS:
-            sys.exit(f"This worker has no recent {kind} poller (last poll: {'never' if age is None else f'{age} s ago'})")
-    print(" ".join(f"{kind}={age}s" for kind, age in ages.items()))
+        if age is None or not -CLOCK_TOLERANCE_SECONDS <= age <= MAX_AGE_SECONDS:
+            sys.exit(f"This worker has no recent {kind} poller (last poll: {'never' if age is None else f'{age:.1f} s ago'})")
+    print(" ".join(f"{kind}={max(0, round(age))}s" for kind, age in ages.items()))
 
 
 if __name__ == "__main__":
