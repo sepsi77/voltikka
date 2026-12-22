@@ -9,7 +9,7 @@ readonly class SellerSetEnergyPriceIndexDateSummary
      * @param  array<string, int>  $exclusionCounts
      * @param  array<string, int>  $provenanceCounts
      * @param  list<array<string, mixed>>  $rows
-     * @param  array<string, mixed>  $sourceEvidence  Evidence row IDs per contract and the rates taken from them
+     * @param  array<string, mixed>  $sourceEvidence  Evidence row IDs and eligibility per contract, and the rates with their contract IDs
      */
     public function __construct(
         public string $date,

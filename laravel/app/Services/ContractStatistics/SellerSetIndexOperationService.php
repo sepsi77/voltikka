@@ -3,9 +3,8 @@
 namespace App\Services\ContractStatistics;
 
 use App\Models\ContractPriceDailyStatistic;
-use App\Services\ContractMarketInsights\ContractMarketInsightService;
 use App\Services\ContractStatistics\DTO\SellerSetEnergyPriceIndexDateSummary;
-use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,19 +22,55 @@ class SellerSetIndexOperationService
 
     private const OPERATIONS_TABLE = 'seller_set_index_operations';
 
-    private const ROWS_TABLE = 'contract_price_daily_statistics';
-
     private const DATE_INDEX = 'contract_price_daily_statistics_stat_date_index';
 
-    public function __construct(
-        private readonly SellerSetEnergyPriceIndexService $index,
-        private readonly ContractMarketInsightService $insights,
-    ) {}
+    public function __construct(private readonly SellerSetEnergyPriceIndexService $index) {}
 
-    /** Digest of a preview together with the rows that are stored for its date now. */
-    public function previewDigest(SellerSetEnergyPriceIndexDateSummary $summary): string
+    /**
+     * A part of public cache keys that changes with each committed apply and undo and never goes back.
+     * An undo restores the old IDs and times, so a key built only from the rows would come back and
+     * could serve a payload that was built from the applied rows.
+     */
+    public static function revision(): string
     {
-        return $this->digest($summary, $this->storedRows($summary->date));
+        $counts = DB::table(self::OPERATIONS_TABLE)
+            ->selectRaw('COUNT(*) as applied, COUNT(undone_at) as undone')
+            ->first();
+
+        return $counts->applied.'.'.$counts->undone;
+    }
+
+    /**
+     * What an apply of this preview would change, and the digest that approves exactly this change.
+     * Both come from one read of the stored rows.
+     *
+     * @return array{digest: string, stored_rows: int, new_rows: int, changes: list<array{segment: string, action: string, old: string, new: string}>}
+     */
+    public function describe(SellerSetEnergyPriceIndexDateSummary $summary): array
+    {
+        $stored = $this->storedRows($summary->date);
+        $old = collect($stored)->groupBy('segment_key');
+        $new = collect($summary->rows)->groupBy('segment_key');
+        $values = fn ($rows): string => $rows?->map(fn (array $row): string => sprintf('%.4f', $row['avg_value']))->implode('/') ?? 'none';
+
+        return [
+            'digest' => $this->digest($summary, $stored),
+            'stored_rows' => count($stored),
+            'new_rows' => count($summary->rows),
+            'changes' => $old->keys()->merge($new->keys())->unique()->sort()->values()
+                ->map(fn (string $segment): array => [
+                    'segment' => $segment,
+                    'action' => match (true) {
+                        ! $old->has($segment) => 'added',
+                        ! $new->has($segment) => 'removed',
+                        $this->economicFields($old[$segment]->all()) === $this->economicFields($new[$segment]->all()) => 'unchanged',
+                        default => 'replaced',
+                    },
+                    'old' => $values($old->get($segment)),
+                    'new' => $values($new->get($segment)),
+                ])
+                ->all(),
+        ];
     }
 
     /**
@@ -68,6 +103,9 @@ class SellerSetIndexOperationService
 
             $this->index->replaceRows($date, $summary->rows);
             $result = $this->storedRows($date, lock: true);
+            if ($this->economicFields($result) !== $this->economicFields($summary->rows)) {
+                throw new SellerSetIndexOperationRefused('The database stored other values than the approved preview.');
+            }
             DB::table(self::OPERATIONS_TABLE)->insert([
                 'operation_id' => $operationId,
                 'state' => self::STATE_APPLIED,
@@ -76,7 +114,6 @@ class SellerSetIndexOperationService
                 'annual_method_version' => ContractPriceDailyStatistic::activeAnnualMethodVersion()->value,
                 'preview_digest' => $digest,
                 'before_rows' => $this->encode($before),
-                'inserted_ids' => $this->encode(array_column($result, 'id')),
                 'result_rows' => $this->encode($result),
                 'applied_at' => now()->toDateTimeString(),
             ]);
@@ -84,7 +121,6 @@ class SellerSetIndexOperationService
 
             return $this->find($operationId);
         });
-        $this->insights->forgetFingerprint();
 
         return ['operation' => $operation, 'changed' => $changed];
     }
@@ -116,11 +152,7 @@ class SellerSetIndexOperationService
             }
             $this->assertUnchangedSinceApply($operation, $current);
 
-            DB::table(self::ROWS_TABLE)->whereIn('id', json_decode($operation->inserted_ids, true, flags: JSON_THROW_ON_ERROR))->delete();
-            $before = json_decode($operation->before_rows, true, flags: JSON_THROW_ON_ERROR);
-            if ($before !== []) {
-                DB::table(self::ROWS_TABLE)->insert($before);
-            }
+            $this->index->replaceRows($operation->stat_date, json_decode($operation->before_rows, true, flags: JSON_THROW_ON_ERROR));
             if ($this->encode($this->storedRows($operation->stat_date, lock: true)) !== $operation->before_rows) {
                 throw new SellerSetIndexOperationRefused('The restored rows are not equal to the recorded rows.');
             }
@@ -132,7 +164,6 @@ class SellerSetIndexOperationService
 
             return $this->find($operationId);
         });
-        $this->insights->forgetFingerprint();
 
         return ['operation' => $operation, 'changed' => $changed];
     }
@@ -146,9 +177,8 @@ class SellerSetIndexOperationService
     }
 
     /**
-     * This metric's stored rows for one date, with all columns.
+     * This metric's stored rows of one date, with all columns.
      *
-     * The half-open range matches both SQLite text forms of the date (with and without a time).
      * With $lock, the forced date index makes MySQL lock every index record and gap of the date,
      * so another session cannot insert into an empty date either.
      *
@@ -156,11 +186,8 @@ class SellerSetIndexOperationService
      */
     private function storedRows(string $date, bool $lock = false): array
     {
-        return DB::table(self::ROWS_TABLE)
+        return SellerSetEnergyPriceIndexService::rowsOfDate($date)
             ->when($lock, fn ($query) => $query->forceIndex(self::DATE_INDEX)->lockForUpdate())
-            ->where('stat_date', '>=', $date)
-            ->where('stat_date', '<', CarbonImmutable::parse($date)->addDay()->toDateString())
-            ->where('metric_key', SellerSetEnergyPriceIndexService::METRIC_KEY)
             ->orderBy('id')
             ->get()
             ->map(fn (object $row): array => (array) $row)
@@ -199,6 +226,27 @@ class SellerSetIndexOperationService
             ],
             'stored_rows' => $storedRows,
         ]));
+    }
+
+    /**
+     * The rows without ID and times, in one form for the values of PHP, MySQL (decimal text, reordered
+     * JSON keys) and SQLite.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function economicFields(array $rows): array
+    {
+        return collect($rows)
+            ->sortBy('segment_key')
+            ->map(fn (array $row): array => Arr::sortRecursive([
+                ...array_diff_key($row, ['id' => true, 'created_at' => true, 'updated_at' => true]),
+                'stat_date' => substr((string) $row['stat_date'], 0, 10),
+                'basis_counts' => json_decode($row['basis_counts'] ?? 'null', true, flags: JSON_THROW_ON_ERROR),
+                'avg_value' => sprintf('%.4f', $row['avg_value']),
+            ]))
+            ->values()
+            ->all();
     }
 
     private function encode(array $value): string

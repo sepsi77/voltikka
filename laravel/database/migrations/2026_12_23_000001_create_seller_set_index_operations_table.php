@@ -23,7 +23,6 @@ return new class extends Migration
             // JSON text, not a JSON column: undo compares and restores the exact stored bytes,
             // and MySQL rewrites key order and number format in a JSON column.
             $table->longText('before_rows');
-            $table->longText('inserted_ids');
             $table->longText('result_rows');
             $table->dateTime('applied_at');
             $table->dateTime('undone_at')->nullable();

@@ -79,7 +79,12 @@ class BackfillSellerSetEnergyPriceIndex extends Command
                 $this->line('  provenance: '.$this->boundedCounts($summary->provenanceCounts));
                 $this->line('  exclusions: '.$this->boundedCounts($summary->exclusionCounts));
                 if (! $apply && $this->option('date') !== null) {
-                    $this->line('  digest: '.$operations->previewDigest($summary));
+                    $preview = $operations->describe($summary);
+                    $this->line(sprintf('  stored rows: %d, new rows: %d', $preview['stored_rows'], $preview['new_rows']));
+                    foreach ($preview['changes'] as $change) {
+                        $this->line(sprintf('  %s %s: %s -> %s', $change['action'], $change['segment'], $change['old'], $change['new']));
+                    }
+                    $this->line('  digest: '.$preview['digest']);
                 }
             } catch (Throwable $exception) {
                 $failed++;

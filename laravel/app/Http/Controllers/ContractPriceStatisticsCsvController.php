@@ -117,7 +117,8 @@ class ContractPriceStatisticsCsvController extends Controller
             }
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Cache-Control' => 'public, max-age=3600',
+            // A repair or undo changes past rows at the same URL, so no cache may answer without this server.
+            'Cache-Control' => 'no-cache, private',
         ]);
     }
 }

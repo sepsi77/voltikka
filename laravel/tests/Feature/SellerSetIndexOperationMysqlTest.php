@@ -102,6 +102,28 @@ class SellerSetIndexOperationMysqlTest extends TestCase
         }
     }
 
+    public function test_another_metric_of_the_date_is_independent(): void
+    {
+        $this->assertAnotherMetricIsIndependent(self::DATE, self::OPERATION);
+    }
+
+    /** The column stores 8.0449999 as 8.0450. At two decimals that is 8.05, not 8.04. */
+    public function test_the_preview_has_the_value_that_mysql_stores_at_a_rounding_boundary(): void
+    {
+        foreach (['fixed_term' => 8.0, 'open_ended' => 8.0, 'market_reset' => 8.22] as $family => $rate) {
+            foreach ([1, 2, 3] as $number) {
+                $this->seedIndexEvidence(self::DATE, $family.$number, $family, $rate);
+            }
+        }
+        $previewed = collect(app(SellerSetEnergyPriceIndexService::class)->previewHistoricalForDate(self::DATE)->rows)
+            ->pluck('avg_value', 'segment_key');
+        $this->assertSame(0, $this->applyOperation(self::DATE, self::OPERATION, $this->previewDigest(self::DATE)), Artisan::output());
+        $stored = collect($this->statisticsRows())->pluck('avg_value', 'segment_key');
+
+        $this->assertSame('8.0450', $stored['seller_set_overall']);
+        $this->assertEquals($stored->map(floatval(...))->sortKeys(), $previewed->sortKeys());
+    }
+
     /** @return array<string, array{bool}> */
     public static function dateRanges(): array
     {

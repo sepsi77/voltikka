@@ -3,15 +3,19 @@
 namespace Tests\Feature;
 
 use App\Livewire\ContractPriceStatistics;
-use App\Services\ContractMarketInsights\ContractMarketInsightService;
+use App\Services\CompanyListCacheService;
+use App\Services\ContractListCacheService;
 use App\Services\ContractStatistics\SellerSetEnergyPriceIndexService;
+use Illuminate\Cache\Events\CacheMissed;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\SeedsSellerSetIndexEvidence;
 use Tests\TestCase;
 
@@ -72,6 +76,75 @@ class SellerSetIndexOperationCommandTest extends TestCase
         $this->assertStringContainsString('Already undone', Artisan::output());
         $this->assertSame($before, $this->statisticsRows());
         $this->assertEquals($operation, DB::table('seller_set_index_operations')->sole());
+    }
+
+    public function test_the_preview_shows_what_changes_per_segment(): void
+    {
+        $this->seedMixedIndexChange(self::DATE);
+        $this->previewDigest(self::DATE);
+        $this->assertSame([
+            'stored rows: 2, new rows: 2',
+            'replaced seller_set_fixed_term: 5.1234 -> 9.0000',
+            'added seller_set_hybrid_base: none -> 7.0000',
+            'removed seller_set_open_ended: 6.5000 -> none',
+        ], $this->previewedChanges());
+
+        $this->assertSame(0, $this->indexCommand(['--date' => self::DATE, '--apply' => true]));
+        $this->previewDigest(self::DATE);
+        $this->assertSame([
+            'stored rows: 2, new rows: 2',
+            'unchanged seller_set_fixed_term: 9.0000 -> 9.0000',
+            'unchanged seller_set_hybrid_base: 7.0000 -> 7.0000',
+        ], $this->previewedChanges());
+    }
+
+    public function test_the_preview_shows_a_change_that_only_removes_rows(): void
+    {
+        $this->seedIndexEvidence(self::DATE, 'f1', 'fixed_term', 8.0); // One supplier is too few for a family.
+        $this->storeIndexRow(self::DATE, SellerSetEnergyPriceIndexService::SEGMENT_OVERALL, 5.5);
+        $this->storeIndexRow(self::DATE, SellerSetEnergyPriceIndexService::SEGMENT_FIXED_TERM, 5.0);
+        $digest = $this->previewDigest(self::DATE);
+        $this->assertSame([
+            'stored rows: 2, new rows: 0',
+            'removed seller_set_fixed_term: 5.0000 -> none',
+            'removed seller_set_overall: 5.5000 -> none',
+        ], $this->previewedChanges());
+        $this->assertSame(0, $this->applyOperation(self::DATE, self::OPERATION, $digest));
+        $this->assertSame([], $this->statisticsRows());
+    }
+
+    public function test_apply_rolls_back_when_the_database_stores_other_values_than_the_preview(): void
+    {
+        $this->seedMixedIndexChange(self::DATE);
+        $rows = $this->statisticsRows();
+        $digest = $this->previewDigest(self::DATE);
+        DB::statement('CREATE TRIGGER change_value AFTER INSERT ON contract_price_daily_statistics BEGIN
+            UPDATE contract_price_daily_statistics SET avg_value = avg_value + 0.0001 WHERE id = NEW.id; END');
+        $this->assertSame(1, $this->applyOperation(self::DATE, self::OPERATION, $digest));
+        $this->assertStringContainsString('nothing was changed', Artisan::output());
+        $this->assertSame($rows, $this->statisticsRows());
+        $this->assertSame(0, DB::table('seller_set_index_operations')->count());
+    }
+
+    public function test_apply_refuses_when_equal_offers_of_one_supplier_swap_eligibility(): void
+    {
+        $this->seedMixedIndexChange(self::DATE);
+        $this->seedIndexEvidence(self::DATE, 'f1b', 'fixed_term', 8.0, company: 'Company f1');
+        $setNational = fn (string $id, bool $national) => DB::table('electricity_contracts')->where('id', $id)->update(['availability_is_national' => $national]);
+        $setNational('f1b', false);
+        $rows = $this->statisticsRows();
+        $digest = $this->previewDigest(self::DATE);
+
+        $setNational('f1', false);
+        $setNational('f1b', true);
+        $this->assertSame(1, $this->applyOperation(self::DATE, self::OPERATION, $digest));
+        $this->assertStringContainsString('digest does not match', Artisan::output());
+        $this->assertSame($rows, $this->statisticsRows());
+    }
+
+    public function test_another_metric_of_the_date_is_independent(): void
+    {
+        $this->assertAnotherMetricIsIndependent(self::DATE, self::OPERATION);
     }
 
     public function test_repeat_reports_the_recorded_result_and_other_parameters_are_refused(): void
@@ -224,20 +297,7 @@ class SellerSetIndexOperationCommandTest extends TestCase
      */
     public function test_statistics_page_csv_and_pill_follow_an_apply_and_an_undo(): void
     {
-        config()->set('canonical_pricing.enabled', true);
-        app()->forgetScopedInstances();
-        Cache::flush();
-        foreach (['fixed_term', 'open_ended', 'market_reset'] as $family) {
-            foreach ([1, 2, 3] as $number) {
-                $this->seedIndexEvidence(self::DATE, $family.$number, $family, 10.0);
-            }
-        }
-        foreach (['overall', 'fixed_term', 'open_ended', 'market_reset'] as $segment) {
-            $this->storeIndexRow(self::DATE, 'seller_set_'.$segment, 8.0);
-        }
-        $digest = $this->previewDigest(self::DATE);
-        $this->travelTo('2026-08-31 10:00:00');
-        $this->storeIndexRow('2026-08-31', SellerSetEnergyPriceIndexService::SEGMENT_OVERALL, 12.0);
+        $digest = $this->seedPublicIndexChange();
         $this->assertPublicIndexComparison(8.0, 50.0);
 
         $this->travel(1)->minutes();
@@ -253,21 +313,126 @@ class SellerSetIndexOperationCommandTest extends TestCase
         $this->assertPublicIndexComparison(8.0, 50.0);
     }
 
+    /** @return array<string, array{string}> */
+    public static function publicCacheKeys(): array
+    {
+        return [
+            'statistics page' => ['contract-price-statistics:view-data:'],
+            'insight fingerprint' => ['contract-market-insight:fingerprint:'],
+            'insight payload' => ['contract-market-insight:v'],
+            'listing' => ['seo-contracts-list:view-data:'],
+        ];
+    }
+
+    /** The undo restores the old IDs and times. A key made only from them would find the applied payload. */
+    #[DataProvider('publicCacheKeys')]
+    public function test_a_payload_built_across_an_apply_is_not_served_after_the_undo(string $keyPrefix): void
+    {
+        $digest = $this->seedPublicIndexChange();
+        $applied = false;
+        Event::listen(CacheMissed::class, function (CacheMissed $event) use ($keyPrefix, $digest, &$applied): void {
+            if (! $applied && str_starts_with($event->key, $keyPrefix) && ! str_ends_with($event->key, ':lock')) {
+                $applied = true;
+                $this->assertSame(0, $this->applyOperation(self::DATE, self::OPERATION, $digest), Artisan::output());
+            }
+        });
+        $this->publicIndexComparison();
+        $this->assertTrue($applied);
+
+        $this->assertSame(0, $this->indexCommand(['--undo' => self::OPERATION, '--apply' => true]));
+        $this->assertPublicIndexComparison(8.0, 50.0);
+    }
+
+    public function test_a_mounted_chart_is_replaced_only_when_its_values_changed(): void
+    {
+        $digest = $this->seedPublicIndexChange();
+        $page = Livewire::test(ContractPriceStatistics::class);
+        $chartKey = function () use ($page): string {
+            $this->assertSame(1, preg_match('/wire:key="(seller-set-index-[^"]+)"/', $page->call('$refresh')->html(), $match));
+
+            return $match[1];
+        };
+        $before = $chartKey();
+        $this->assertSame($before, $chartKey());
+        $this->assertSame(0, $this->applyOperation(self::DATE, self::OPERATION, $digest));
+        $this->assertNotSame($before, $chartKey());
+        $this->assertSame(0, $this->indexCommand(['--undo' => self::OPERATION, '--apply' => true]));
+        $this->assertSame($before, $chartKey());
+    }
+
+    /** Index 8 on the test date, 10 from its evidence, and 12 thirty days later: +50 % becomes +20 %. */
+    private function seedPublicIndexChange(): string
+    {
+        config()->set('canonical_pricing.enabled', true);
+        app()->forgetScopedInstances();
+        Cache::flush();
+        foreach (['fixed_term', 'open_ended', 'market_reset'] as $family) {
+            foreach ([1, 2, 3] as $number) {
+                $this->seedIndexEvidence(self::DATE, $family.$number, $family, 10.0);
+            }
+        }
+        foreach (['overall', 'fixed_term', 'open_ended', 'market_reset'] as $segment) {
+            $this->storeIndexRow(self::DATE, 'seller_set_'.$segment, 8.0);
+        }
+        $digest = $this->previewDigest(self::DATE);
+        $this->travelTo('2026-08-31 10:00:00');
+        $this->storeIndexRow('2026-08-31', SellerSetEnergyPriceIndexService::SEGMENT_OVERALL, 12.0);
+        app(ContractListCacheService::class)->refresh(app(CompanyListCacheService::class));
+
+        return $digest;
+    }
+
+    /** @return list<string> */
+    private function previewedChanges(): array
+    {
+        $this->indexCommand(['--date' => self::DATE]);
+
+        return array_values(array_filter(
+            array_map(trim(...), explode("\n", Artisan::output())),
+            fn (string $line): bool => str_starts_with($line, 'stored rows') || str_contains($line, ' -> '),
+        ));
+    }
+
     private function assertPublicIndexComparison(float $value, float $change): void
+    {
+        $label = '+'.number_format($change, 1, ',', '').' %';
+        $this->assertSame(
+            ['page' => [$value, $change], 'csv' => $value, 'listing' => $label],
+            $this->publicIndexComparison(),
+        );
+    }
+
+    /**
+     * What visitors get: the statistics page, its CSV, and the pill of the cached listing.
+     *
+     * @return array{page: array{float, float}, csv: float, listing: string}
+     */
+    private function publicIndexComparison(): array
     {
         app()->forgetScopedInstances();
         $page = Livewire::test(ContractPriceStatistics::class)->viewData('sellerSetEnergyPriceIndexPayload');
-        $this->assertSame([$value, $change], [$page['comparison_value'], $page['delta_30d_pct']], 'Statistics page');
 
-        $rows = array_filter(
-            explode("\n", $this->get('/sahkosopimus/tilastot.csv')->assertOk()->streamedContent()),
-            fn (string $row): bool => str_contains($row, self::DATE) && str_contains($row, 'seller_set_overall'),
-        );
-        $this->assertCount(1, $rows);
-        $this->assertContains($value, array_map(floatval(...), str_getcsv(array_values($rows)[0], escape: '')), 'CSV');
+        $response = $this->get('/sahkosopimus/tilastot.csv')->assertOk();
+        $this->assertStringContainsString('no-cache', $response->headers->get('Cache-Control'));
+        $this->assertStringNotContainsString('max-age', $response->headers->get('Cache-Control'));
+        $lines = array_map(fn (string $line): array => str_getcsv($line, escape: ''), explode("\n", $response->streamedContent()));
+        $header = collect($lines)->sole(fn (array $line): bool => $line[0] === 'date');
+        $row = collect($lines)->sole(fn (array $line): bool => $line[0] === self::DATE && $line[1] === 'seller_set_overall');
 
-        $trend = app(ContractMarketInsightService::class)->insight(null, 5000)['trend'];
-        $this->assertSame(self::DATE, $trend['previous_as_of']);
-        $this->assertEqualsWithDelta($change, $trend['change_percent'], 0.05, 'Market pill');
+        // The listing uses its prepared-data cache only outside the testing environment.
+        $environment = $this->app->environment();
+        $this->app['env'] = 'production';
+        try {
+            $listing = $this->get('/sahkosopimus')->assertOk()->getContent();
+        } finally {
+            $this->app['env'] = $environment;
+        }
+        $this->assertSame(1, preg_match('/<span class="vk-index-number">([^<]+)</', $listing, $match));
+
+        return [
+            'page' => [$page['comparison_value'], $page['delta_30d_pct']],
+            'csv' => (float) array_combine($header, $row)['avg'],
+            'listing' => $match[1],
+        ];
     }
 }

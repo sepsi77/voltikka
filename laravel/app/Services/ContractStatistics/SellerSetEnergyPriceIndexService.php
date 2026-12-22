@@ -18,6 +18,7 @@ use App\Services\ContractStatistics\Enums\AnnualCostCalculationBasis;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -180,6 +181,7 @@ class SellerSetEnergyPriceIndexService
             }
 
             $candidates[] = [
+                'contract_id' => $item->contractId,
                 'family' => $family,
                 'company_name' => $item->companyName,
                 'rate' => (float) $rate,
@@ -212,6 +214,7 @@ class SellerSetEnergyPriceIndexService
             sourceEvidence: [
                 'contracts' => array_map(fn (AsOfAnnualCostEvidence $item): array => [
                     'contract_id' => $item->contractId,
+                    'eligible' => isset($eligibleLookup[$item->contractId]),
                     // Sorted, because two observations with equal times have no defined order.
                     'ids' => array_map(fn (mixed $ids): mixed => is_array($ids) ? collect($ids)->sort()->values()->all() : $ids, $item->sourceEvidenceIds),
                     'flags' => $item->provenanceFlags,
@@ -334,7 +337,7 @@ class SellerSetEnergyPriceIndexService
     }
 
     /**
-     * @param  list<array{family:string,company_name:string,rate:float,provenance:string}>  $candidates
+     * @param  list<array{contract_id?:string,family:string,company_name:string,rate:float,provenance:string}>  $candidates
      * @return list<array<string, mixed>>
      */
     private function aggregateRows(string $dateString, array $candidates, string $evidenceMode): array
@@ -478,7 +481,8 @@ class SellerSetEnergyPriceIndexService
             'consumption_kwh' => null,
             'min_value' => null,
             'p20_value' => null,
-            'avg_value' => $value,
+            // The scale of the column. MySQL rounds to it; a preview must show and hash the stored value.
+            'avg_value' => round($value, 4),
             'median_value' => null,
             'p80_value' => null,
             'max_value' => null,
@@ -489,19 +493,26 @@ class SellerSetEnergyPriceIndexService
     }
 
     /**
-     * Replace this metric's rows for one date. The half-open range matches the same rows as
+     * This metric's stored rows of one date. The half-open range matches the same rows as
      * DATE(stat_date) in both databases, and MySQL can use an index for it.
+     */
+    public static function rowsOfDate(string $dateString): Builder
+    {
+        return DB::table('contract_price_daily_statistics')
+            ->where('stat_date', '>=', $dateString)
+            ->where('stat_date', '<', Carbon::parse($dateString)->addDay()->toDateString())
+            ->where('metric_key', self::METRIC_KEY);
+    }
+
+    /**
+     * Replace this metric's rows of one date.
      *
-     * @param  list<array<string, mixed>>  $rows
+     * @param  list<array<string, mixed>>  $rows  New rows, or raw stored rows with their IDs to restore
      */
     public function replaceRows(string $dateString, array $rows): void
     {
         DB::transaction(function () use ($dateString, $rows): void {
-            ContractPriceDailyStatistic::query()
-                ->where('stat_date', '>=', $dateString)
-                ->where('stat_date', '<', Carbon::parse($dateString)->addDay()->toDateString())
-                ->where('metric_key', self::METRIC_KEY)
-                ->delete();
+            self::rowsOfDate($dateString)->delete();
             if ($rows !== []) {
                 ContractPriceDailyStatistic::query()->insert($rows);
             }

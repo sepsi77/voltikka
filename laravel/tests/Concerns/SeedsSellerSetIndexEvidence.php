@@ -17,15 +17,16 @@ use App\Services\ContractStatistics\SellerSetEnergyPriceIndexService;
 use Database\Factories\Support\CanonicalPricingFixture;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /** Real dated evidence and stored rows for the reversible seller-set index apply. */
 trait SeedsSellerSetIndexEvidence
 {
     /** One contract with a dated snapshot and a published source interpretation. */
-    protected function seedIndexEvidence(string $date, string $id, string $family, float $rate): void
+    protected function seedIndexEvidence(string $date, string $id, string $family, float $rate, ?string $company = null): void
     {
-        $company = 'Company '.$id;
-        Company::create(['name' => $company, 'name_slug' => 'company-'.$id]);
+        $company ??= 'Company '.$id;
+        Company::firstOrCreate(['name' => $company], ['name_slug' => Str::slug($company)]);
         [$model, $type, $segment] = match ($family) {
             'fixed_term' => ['FixedPrice', 'FixedTerm', 'fixed_term_12m'],
             'open_ended' => ['FixedPrice', 'OpenEnded', 'open_ended'],
@@ -100,6 +101,28 @@ trait SeedsSellerSetIndexEvidence
             'basis_counts' => ['supplier_count' => 9, 'contract_count' => 9, 'family_weights' => SellerSetEnergyPriceIndexService::FAMILY_WEIGHTS],
             'avg_value' => $value, 'contract_count' => 9,
         ])->id;
+    }
+
+    /** Apply and undo must neither touch, record nor depend on another metric of the same date. */
+    protected function assertAnotherMetricIsIndependent(string $date, string $operation): void
+    {
+        $this->seedMixedIndexChange($date);
+        $id = $this->storeIndexRow($date, 'fixed_term_12', 7.7);
+        $row = fn () => DB::table('contract_price_daily_statistics')->where('id', $id);
+        $row()->update(['metric_key' => 'energy_price']);
+        $original = (array) $row()->sole();
+
+        $this->assertSame(0, $this->applyOperation($date, $operation, $this->previewDigest($date)), Artisan::output());
+        $this->assertSame($original, (array) $row()->first());
+        $record = DB::table('seller_set_index_operations')->sole();
+        foreach ([$record->before_rows, $record->result_rows] as $rows) {
+            $this->assertNotContains($id, array_column(json_decode($rows, true), 'id'));
+        }
+
+        $row()->update(['avg_value' => 7.8]);
+        $edited = (array) $row()->sole();
+        $this->assertSame(0, $this->indexCommand(['--undo' => $operation, '--apply' => true]), Artisan::output());
+        $this->assertSame($edited, (array) $row()->first());
     }
 
     /** @return list<array<string, mixed>> Every column of every stored statistics row */
