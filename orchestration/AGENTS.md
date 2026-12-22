@@ -200,11 +200,11 @@ scheduler would run its `contracts:complete-import`).
 
 ## Rules for phase 2 jobs (`jobs.py`)
 
-- **No automatic retry of a failed command**, except the collector fetch retry below.
+- **Temporal does not automatically retry a failed command.**
   `run_command` raises `CommandFailed` for a non-zero exit, and every job retry policy lists it as
   non-retryable (as with the Laravel scheduler), also the S forecast input fetches and stores
-  (`s_forecast.FETCH_OPTIONS`; the gate loop fetches again, see above). Only a lost attempt is
-  retried.
+  (`s_forecast.FETCH_OPTIONS`; the gate loop fetches again, see above). Temporal retries lost attempts. The workflow can repeat acquisition for configured collectors,
+  hourly spot imports, daily forecast gates and partial weekly refit downloads.
 - **Collector fetch retry** (`../tasks/s-forecast-gates/`, requirements 10–12; scope: manager
   decision 2026-11-20 after spec review PLT-003). A staged step of a `collectors` job that starts at
   most every 6 hours (daily, weekly, monthly) carries `Step.fetch_retry_minutes = 120`
@@ -324,8 +324,8 @@ The PHP side (`StagedImport`, payload format, retention) is in
   not the command sequence, so no patch is needed.
 - **Retry rules stay** (S13): a failed fetch skips the store; a failed store never starts a new
   fetch. A failed command runs once (`CommandFailed` is non-retryable in `step_options()` and
-  `s_forecast.FETCH_OPTIONS`), except a collector fetch (`Step.fetch_retry_minutes`) and the next
-  pass of an S forecast gate (both above). A lost attempt repeats the same activity (a lost store repeats the
+  `s_forecast.FETCH_OPTIONS`), except for acquisition retries in collector and spot jobs
+  (`Step.fetch_retry_minutes`), S forecast gates and incomplete weekly refit downloads (above). A lost attempt repeats the same activity (a lost store repeats the
   store). Test fakes raise `CommandFailed` retryable, as `run_command` does, so only the workflow
   policy stops a retry. A fetch result
   without a valid reference (`status` `fetched`, `payload.path`, 64-hex `payload.sha256`) fails the

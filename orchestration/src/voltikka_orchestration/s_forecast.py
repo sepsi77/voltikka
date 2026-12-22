@@ -560,8 +560,9 @@ class SWeeklyRefit:
 
     @workflow.run
     async def run(self, params: SRefitInput) -> SRefitResult:
-        day = date.fromisoformat(params.run_date) if params.run_date else local_date(workflow.now())
         retry_partial = workflow.patched("refit-fingrid-retries")
+        started = workflow.info().workflow_start_time if retry_partial else workflow.now()
+        day = date.fromisoformat(params.run_date) if params.run_date else local_date(started)
         await sleep_until(local_instant(day, REFIT_START if retry_partial else time(10, 45)))
         deadline = local_instant(day, REFIT_DEADLINE)
 
@@ -582,6 +583,8 @@ class SWeeklyRefit:
             if not retry_partial or failure["error"] != FETCH_INCOMPLETE or attempt == 2 or retry_at >= deadline:
                 return await self._failed(failure["error"], None, failure)
             await sleep_until(retry_at)
+            if workflow.now() >= deadline:
+                return await self._failed(failure["error"], None, failure)
         as_of = None
         try:
             as_of = iso_utc(workflow.now())
