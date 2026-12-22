@@ -29,6 +29,8 @@ class SellerSetIndexOperationMysqlTest extends TestCase
 {
     use SeedsSellerSetIndexEvidence;
 
+    private const DATABASE = 'voltikka_release_tests';
+
     private const DATE = '2026-08-01';
 
     private const OPERATION = '0b5f6a52-0f0e-4d6b-9a5e-6f2f3f1c9a01';
@@ -52,11 +54,11 @@ class SellerSetIndexOperationMysqlTest extends TestCase
         }
         $this->databaseEnvironment = [
             'DB_CONNECTION' => 'mysql', 'DB_URL' => '', 'DB_SOCKET' => '', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => $port,
-            'DB_DATABASE' => 'vol101_release_paths', 'DB_USERNAME' => 'root', 'DB_PASSWORD' => $password,
+            'DB_DATABASE' => self::DATABASE, 'DB_USERNAME' => 'root', 'DB_PASSWORD' => $password,
         ];
         $connection = [
             ...config('database.connections.mysql'), 'url' => null, 'unix_socket' => '', 'host' => '127.0.0.1', 'port' => $port,
-            'database' => 'vol101_release_paths', 'username' => 'root', 'password' => $password,
+            'database' => self::DATABASE, 'username' => 'root', 'password' => $password,
         ];
         config(['database.default' => 'mysql', 'database.connections.mysql' => $connection, 'database.connections.competitor' => $connection]);
         DB::purge('mysql');
