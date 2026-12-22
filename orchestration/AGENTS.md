@@ -186,9 +186,10 @@ scheduler would run its `contracts:complete-import`).
   time is after it: retrospective) checks that gate once, with the normal 30-minute check, and never fetches: not
   ready = missed at once. With `require_cut_fetches=True`, a start
   after 11:30 ends at once (`started_after_morning_cut`).
-- `SWeeklyRefit` starts on Monday at 10:45 (`SRefitInput.run_date`, default today), runs
+- `SWeeklyRefit` starts on Monday at 10:45 (`SRefitInput.run_date`, default today), waits until 10:52 to avoid the :45 Fingrid vintage fetch, then runs
   `fingrid:fetch` itself, then train → activate. Sunday's Fingrid hours are training targets, so a
   refit before the 10:20 Fingrid fetch is not the backtest's refit (model session, 2026-11-07).
+  With patch `refit-fingrid-retries`, only `fetch_incomplete` retries twice at ten-minute intervals, always with a strict store. Older histories retain the 10:45 single attempt.
   Every step must finish before 14:15 (`REFIT_DEADLINE`): the active version must never change
   under the 14:30 predict run. After the deadline the run fails with `refit_deadline_passed` and
   the old version stays.
@@ -199,11 +200,11 @@ scheduler would run its `contracts:complete-import`).
 
 ## Rules for phase 2 jobs (`jobs.py`)
 
-- **No automatic retry of a failed command**, except the collector fetch retry below.
+- **Temporal does not automatically retry a failed command.**
   `run_command` raises `CommandFailed` for a non-zero exit, and every job retry policy lists it as
   non-retryable (as with the Laravel scheduler), also the S forecast input fetches and stores
-  (`s_forecast.FETCH_OPTIONS`; the gate loop fetches again, see above). Only a lost attempt is
-  retried.
+  (`s_forecast.FETCH_OPTIONS`; the gate loop fetches again, see above). Temporal retries lost attempts. The workflow can repeat acquisition for configured collectors,
+  hourly spot imports, daily forecast gates and partial weekly refit downloads.
 - **Collector fetch retry** (`../tasks/s-forecast-gates/`, requirements 10–12; scope: manager
   decision 2026-11-20 after spec review PLT-003). A staged step of a `collectors` job that starts at
   most every 6 hours (daily, weekly, monthly) carries `Step.fetch_retry_minutes = 120`
@@ -218,7 +219,7 @@ scheduler would run its `contracts:complete-import`).
   retrying run must not overlap its next start (overlap policy SKIP would drop it). Why: since the
   staged imports a fetch only writes a payload file, and a short API outage at 10:20 cost the S
   forecast a day. No collector step self-reports (test). Other groups keep the no-retry rule,
-  except `spot-hourly` below. The retry
+  except `spot-hourly` below and `spot-fetch-neighbours` (25-minute retry window after the :25 start, applied with the spot Schedule group). The retry
   wait is a workflow timer, so a deploy does not lose it; an interrupted fetch repeats as before. No
   patch: the field comes from the Schedule input, a run that started before `schedules.py --apply
   --group collectors` has no field (default 0) and takes no retry path
@@ -323,8 +324,8 @@ The PHP side (`StagedImport`, payload format, retention) is in
   not the command sequence, so no patch is needed.
 - **Retry rules stay** (S13): a failed fetch skips the store; a failed store never starts a new
   fetch. A failed command runs once (`CommandFailed` is non-retryable in `step_options()` and
-  `s_forecast.FETCH_OPTIONS`), except a collector fetch (`Step.fetch_retry_minutes`) and the next
-  pass of an S forecast gate (both above). A lost attempt repeats the same activity (a lost store repeats the
+  `s_forecast.FETCH_OPTIONS`), except for acquisition retries in collector and spot jobs
+  (`Step.fetch_retry_minutes`), S forecast gates and incomplete weekly refit downloads (above). A lost attempt repeats the same activity (a lost store repeats the
   store). Test fakes raise `CommandFailed` retryable, as `run_command` does, so only the workflow
   policy stops a retry. A fetch result
   without a valid reference (`status` `fetched`, `payload.path`, 64-hex `payload.sha256`) fails the

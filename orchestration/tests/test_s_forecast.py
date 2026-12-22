@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -763,15 +764,19 @@ async def test_model_failure_is_one_issue_with_its_error_key(env):
     assert unscored.reports[0].facts["error"] == "test_error"
 
 
-async def run_refit(env, fake: FakeCommands, run_date: str):
+async def run_refit(env, fake: FakeCommands, run_date: str, *, replay=False):
     async with Worker(
         env.client, task_queue=QUEUE, workflows=[SWeeklyRefit],
         activities=[fake.run_command, fake.report_issue],
         workflow_failure_exception_types=[Exception],
     ):
-        return await env.client.execute_workflow(
+        handle = await env.client.start_workflow(
             SWeeklyRefit.run, SRefitInput(run_date), id=f"r-{uuid.uuid4()}", task_queue=QUEUE
         )
+        result = await handle.result()
+    if replay:
+        await Replayer(workflows=PRODUCTION_WORKFLOWS).replay_workflow(await handle.fetch_history())
+    return result
 
 
 async def test_refit_runs_after_the_fingrid_fetch_and_keeps_the_old_version_on_failure(env):
@@ -783,7 +788,7 @@ async def test_refit_runs_after_the_fingrid_fetch_and_keeps_the_old_version_on_f
     # Strict store: training reads Sunday's Fingrid hours right after it (PR #46 review).
     assert fake.requests[1].skip_superseded is False
     assert [args[0] for _, args, _ in fake.calls[2:]] == ["train", "activate"]
-    assert fake.calls[0][2] == "10:45"
+    assert fake.calls[0][2] == "10:52"
     assert fake.names()[-1] == "activate --candidate=s-test"
 
     failed = FakeCommands(failing={"train"})
@@ -814,3 +819,85 @@ async def test_a_refit_whose_fingrid_store_fails_keeps_the_old_version(env):
         payload = {"payload_path": PAYLOAD_PATH, "payload_sha256": SHA256} if failing else {}
         assert [r.facts for r in fake.reports] == [{"as_of": None, "error": key, "command": "fingrid:fetch",
                                                     "step": "store" if failing else "fetch", **payload}]
+
+
+async def test_refit_retries_partial_fingrid_download_before_training(env):
+    replacement = PAYLOAD_PATH.replace("run-1", "run-2")
+    digest = "ab" * 32
+
+    def partial_first_payload(line, now):
+        if line == store("fingrid:fetch"):
+            fake.fetch_result = {"status": "fetched", "step": "fetch",
+                                 "payload": {"path": replacement, "sha256": digest, "size": 12}}
+            return "fetch_incomplete"
+        return None
+
+    fake = FakeCommands(errors=partial_first_payload)
+    result = await run_refit(env, fake, await tomorrow(env), replay=True)
+    assert fake.times(fetch("fingrid:fetch")) == ["10:52", "11:02"]
+    assert fake.names()[:4] == [
+        fetch("fingrid:fetch"), store("fingrid:fetch"), fetch("fingrid:fetch"),
+        f"fingrid:fetch --from-payload={replacement} --payload-sha256={digest}",
+    ]
+    assert not fake.requests[3].skip_superseded
+    assert [args[0] for _, args, _ in fake.calls[4:]] == ["train", "activate"]
+    assert result.status == "activated" and not fake.reports
+
+
+async def test_refit_reports_persistent_partial_download_once_without_training(env):
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete" if line == store("fingrid:fetch") else None)
+    result = await run_refit(env, fake, await tomorrow(env))
+    assert fake.times(fetch("fingrid:fetch")) == ["10:52", "11:02", "11:12"]
+    assert fake.names() == [fetch("fingrid:fetch"), store("fingrid:fetch")] * 3
+    assert result.status == "failed" and result.error == "fetch_incomplete"
+    assert [r.reason for r in fake.reports] == ["refit_failed"]
+    assert fake.reports[0].facts["payload_path"] == PAYLOAD_PATH
+
+
+async def test_late_partial_refit_does_not_schedule_a_retry_past_the_deadline(env):
+    day = await tomorrow(env)
+    late = local_instant(date.fromisoformat(day), time(14, 10))
+    await env.sleep(late - await env.get_current_time())
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete" if line == store("fingrid:fetch") else None)
+    result = await run_refit(env, fake, day)
+    assert result.error == "fetch_incomplete"
+    assert fake.names() == [fetch("fingrid:fetch"), store("fingrid:fetch")]
+    assert [r.reason for r in fake.reports] == ["refit_failed"]
+
+
+async def test_refit_late_retry_wake_preserves_the_partial_payload(env, monkeypatch):
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete" if line == store("fingrid:fetch") else None)
+    original = s_forecast.sleep_until
+
+    async def late_retry(instant):
+        await original(instant + timedelta(hours=4) if fake.calls else instant)
+
+    monkeypatch.setattr(s_forecast, "sleep_until", late_retry)
+    async with Worker(env.client, task_queue=QUEUE, workflows=[SWeeklyRefit],
+                      activities=[fake.run_command, fake.report_issue], workflow_runner=UnsandboxedWorkflowRunner()):
+        result = await env.client.execute_workflow(
+            SWeeklyRefit.run, SRefitInput(await tomorrow(env)), id=f"r-{uuid.uuid4()}", task_queue=QUEUE
+        )
+    assert result.error == "fetch_incomplete"
+    assert fake.names() == [fetch("fingrid:fetch"), store("fingrid:fetch")]
+    assert [r.facts["payload_path"] for r in fake.reports] == [PAYLOAD_PATH]
+    assert fake.reports[0].facts["payload_sha256"] == SHA256
+
+
+async def test_refit_first_task_delayed_overnight_keeps_original_deadline(env, monkeypatch):
+    fake = FakeCommands()
+    original = workflow.info
+
+    def started_yesterday():
+        info = original()
+        return replace(info, workflow_start_time=info.workflow_start_time - timedelta(days=1))
+
+    monkeypatch.setattr(workflow, "info", started_yesterday)
+    async with Worker(env.client, task_queue=QUEUE, workflows=[SWeeklyRefit],
+                      activities=[fake.run_command, fake.report_issue], workflow_runner=UnsandboxedWorkflowRunner(),
+                      workflow_failure_exception_types=[Exception]):
+        result = await env.client.execute_workflow(
+            SWeeklyRefit.run, SRefitInput(), id=f"r-{uuid.uuid4()}", task_queue=QUEUE
+        )
+    assert result.error == "refit_deadline_passed" and not fake.calls
+    assert [r.reason for r in fake.reports] == ["refit_failed"]

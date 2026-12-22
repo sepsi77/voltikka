@@ -682,7 +682,23 @@ EXPECTED_FETCH_RETRY_MINUTES = {
 }
 
 
-def test_only_staged_collector_steps_and_spot_hourly_retry_a_failed_fetch():
+@pytest.mark.parametrize("recover", [True, False])
+async def test_neighbour_schedule_reports_only_exhausted_partial_fetches(env, recover):
+    params = schedules(Settings.from_env())["spot-fetch-neighbours"].action.args[0]
+    command = "spot:fetch-neighbours"
+    fake = FakeArtisan(errors=lambda name, n: "fetch_incomplete"
+                       if name == store(command) and (not recover or n == 1) else None)
+    if recover:
+        result = await execute(env, fake, ArtisanJob.run, params)
+        assert result.outcomes[0].status == "succeeded" and not fake.reports
+    else:
+        with pytest.raises(WorkflowFailureError):
+            await execute(env, fake, ArtisanJob.run, params)
+        assert [r.facts["error"] for r in fake.reports] == ["fetch_incomplete"]
+    assert minutes_after_start(fake, fetch(command)) == ([0, 10] if recover else [0, 10, 20])
+
+
+def test_only_staged_collector_steps_and_hourly_spot_imports_retry_a_failed_fetch():
     wanted = schedules(Settings.from_env())
     for name, schedule in wanted.items():
         if schedule.action.workflow != "ArtisanJob":
@@ -692,6 +708,8 @@ def test_only_staged_collector_steps_and_spot_hourly_retry_a_failed_fetch():
                 # requirement 11: a self-reporting collector step would get no retry; keep none.
                 assert step.staged and not step.self_reports, name
                 assert step.fetch_retry_minutes == EXPECTED_FETCH_RETRY_MINUTES[name], name
+            elif name == "spot-fetch-neighbours":
+                assert step.staged and not step.self_reports and step.fetch_retry_minutes == 25
             elif name == "spot-hourly" and step.args == ["spot:fetch"]:
                 # FI day-ahead prices: retried within the hour (schedules.SPOT_FETCH_RETRY_MINUTES).
                 assert step.self_reports and step.fetch_retry_minutes == 45, name
@@ -919,6 +937,7 @@ async def test_a_date_bound_replay_of_today_passes_the_date_to_the_store(env):
 # at 09:16, after the old 09:15 weather gate start). Only the 09:16 one fails without the patch: the
 # replay does not compare timer durations, and only there the old code sets no weather start timer.
 
+# s_weekly_refit_partial: cbfd30bc, staged Fingrid store returned fetch_incomplete before refit retries.
 HISTORIES = Path(__file__).parent / "histories"
 # No workflow_failure_exception_types here: with [Exception], a nondeterminism error fails the
 # replayed workflow instead of raising, and replay_workflow() never returns.

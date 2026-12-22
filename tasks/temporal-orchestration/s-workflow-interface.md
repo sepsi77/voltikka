@@ -17,7 +17,7 @@ the two differ. Change either only together with both tasks.
 | 18:00 | Deadline. No run: one Sentry Issue (`deadline_missed`) that names the afternoon gates still closed. |
 | after the run | Scoring of target day D+1 (its prices are now complete). |
 
-`SWeeklyRefit`: Temporal Schedule Monday 10:45 → `fingrid:fetch` → train → activate, all before
+`SWeeklyRefit`: Temporal Schedule Monday 10:45 → 10:52 `fingrid:fetch` (up to two retries ten minutes apart on `fetch_incomplete`) → train → activate, all before
 14:15 (model session 2026-11-07: Sunday's Fingrid hours are training targets and arrive with the
 10:20 fetch; the active version must not change under the 14:30 predict run). The frozen method has no
 validation gate: `train` fails unless the refit is technically valid, and a trained candidate is
