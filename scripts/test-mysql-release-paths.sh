@@ -15,43 +15,14 @@ fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTAINER="vol101-u5-mysql-$$"
-
-db_setting() {
-  awk -v key="$1:" '/^accessories:/ {a=1; next} a && /^  db:/ {d=1; next} d && /^  [a-z]/ {exit} d && $1 == key {sub(/^ *[a-z]+: */, ""); print; exit}' \
-    "$ROOT_DIR/config/deploy.yml"
-}
-IMAGE="$(db_setting image)"
-FLAGS="$(db_setting cmd)"
-if [[ "$IMAGE" != mysql:* || "$FLAGS" != --* ]]; then
-  echo "Cannot read the db accessory image and cmd from config/deploy.yml." >&2
-  exit 1
-fi
+source "$ROOT_DIR/scripts/throwaway-mysql.sh"
 
 trap 'docker rm --force --volumes "$CONTAINER" >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 
 export MYSQL_ROOT_PASSWORD="test-$RANDOM$RANDOM$RANDOM"
-echo "Starting $IMAGE $FLAGS"
-# shellcheck disable=SC2086 # The flags are separate arguments.
-docker run --detach --name "$CONTAINER" --publish 127.0.0.1::3306 --tmpfs /var/lib/mysql \
-  --env MYSQL_ROOT_PASSWORD --env MYSQL_DATABASE=vol101_release_paths "$IMAGE" $FLAGS >/dev/null
-PORT="$(docker port "$CONTAINER" 3306/tcp | head -n 1 | sed 's/.*://')"
-
-# The image's setup server has no TCP port, so a TCP answer means that setup has ended.
-ready=0
-for _ in $(seq 1 90); do
-  if docker exec --env MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$CONTAINER" \
-    mysql --host=127.0.0.1 --user=root --execute='SELECT 1' vol101_release_paths >/dev/null 2>&1; then
-    ready=1
-    break
-  fi
-  sleep 1
-done
-if [[ "$ready" != 1 ]]; then
-  echo "MySQL did not start." >&2
-  docker logs --tail 30 "$CONTAINER" >&2
-  exit 1
-fi
+start_mysql "$CONTAINER" vol101_release_paths --publish 127.0.0.1::3306
+PORT="$(mysql_port "$CONTAINER")"
 
 cd "$ROOT_DIR/laravel"
 echo "Migrating"
