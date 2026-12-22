@@ -9,12 +9,16 @@ Are the pending migrations of a release safe to run while the previous version s
 LIVE_REF is the source commit of the version that runs now, RELEASE_REF the one to release. Web and
 worker can run different versions: check each role's own range.
 
-The script brings a throwaway MySQL server (image and flags of the `db` accessory in
+First, each pending migration must be a plain schema migration: only Schema and Blueprint calls and
+plain control flow, in the whole file. Any other migration needs manual approval, and nothing runs.
+Then the script brings a throwaway MySQL server (image and flags of the `db` accessory in
 config/deploy.yml) to the migrations of LIVE_REF, runs the pending migrations of RELEASE_REF with
 `php artisan migrate`, and reads from the server's general log what they really ran. It prints
 Markdown with each statement, its class and the reason. Exit 0: every statement is on the allow-list.
-Exit 1: at least one is not. Exit 2: the check itself did not run.
+Exit 1: at least one is not, a migration needs manual approval, or a throwaway container is left.
+Exit 2: the check itself did not run.
 
+It covers laravel/database/migrations only, not the SQLite migrations of press-db.
 It is a check, not a permission to deploy. It needs a local Docker engine and `composer install` in
 laravel/ (with the development packages). It never contacts production.
 USAGE
@@ -38,7 +42,7 @@ echo "Live \`${LIVE:0:12}\`, release \`${RELEASE:0:12}\`."
 echo
 
 if git diff --quiet "$LIVE" "$RELEASE" -- 'laravel/database/migrations/*.php'; then
-  echo "**Result: safe.** The two commits have the same migration files, so none is pending."
+  echo "**Result: safe.** The two commits have the same Laravel migration files, so none is pending."
   exit 0
 fi
 # The migrations run with the packages of this checkout, so they must be those of the release.
@@ -46,9 +50,9 @@ if ! git show "$RELEASE:laravel/composer.lock" | cmp -s - "$ROOT_DIR/laravel/com
   stop "The release has another laravel/composer.lock than this checkout. Run the check from a checkout of the release, after composer install."
 fi
 
-WORK="$(mktemp -d)"
-CONTAINER="vol101-u4-migrations-$$"
-trap 'docker rm --force --volumes "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/voltikka-migrations-XXXXXX")"
+CONTAINER="$(basename "$WORK")"
+trap 'clean_up $? "$CONTAINER" "$WORK" || exit $?' EXIT
 trap 'exit 130' INT TERM
 
 for side in live release; do

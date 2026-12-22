@@ -5,21 +5,54 @@
  *
  *   MYSQL_ROOT_PASSWORD=... php scripts/check-release-migrations.php LIVE_DIR RELEASE_DIR ENV_FILE PORT
  *
- * LIVE_DIR and RELEASE_DIR are exported laravel/ directories. The databases `voltikka` and
- * `voltikka_replay` on 127.0.0.1:PORT are dropped and made again.
+ * LIVE_DIR and RELEASE_DIR are exported laravel/ directories; their parent directories get the output
+ * files. The databases `voltikka` and `voltikka_replay` on 127.0.0.1:PORT are dropped and made again.
  *
- * 1. Both databases get the live migrations, with the live code.
- * 2. The release code runs `artisan migrate` on `voltikka` while the general log is on. The log has
- *    what the migrations really ran, also from called classes.
- * 3. Each logged statement runs again on `voltikka_replay`, where the schema before and after it
- *    shows its real effect. DDL on an existing table runs there with ALGORITHM=INSTANT, else with
- *    ALGORITHM=INPLACE, LOCK=NONE, so MySQL itself says that it does not block the old version.
- * 4. Only effects on the allow-list are safe. Everything unknown fails.
+ * 1. The source of each pending migration must be a plain schema migration (notPlain()). One run on
+ *    an empty copy cannot prove a branch that depends on rows, settings or a called service, so any
+ *    other migration needs manual approval, and nothing runs.
+ * 2. Both databases get the live migrations, with the live code.
+ * 3. The release code runs `artisan migrate` on `voltikka` while the general log is on.
+ * 4. Each logged statement runs again on `voltikka_replay`, where the schema before and after it
+ *    shows its real effect. Only effects on the allow-list are safe. DDL on an existing table runs
+ *    there with ALGORITHM=INSTANT, else with ALGORITHM=INPLACE, LOCK=NONE: MySQL must accept one of
+ *    them on the empty copy. The original statement names no option, so this shows neither the lock
+ *    that it takes in production nor how long it waits or runs.
  */
 const DATABASE = 'voltikka';
 const REPLAY = 'voltikka_replay';
 const USER = 'release_check';
-const DATA = 'data write: data changes go through a reversible data operation, not a migration';
+
+/** What a plain schema migration can use. A name that is missing here only means manual approval. */
+const IMPORTS = [
+    'Illuminate\Database\Migrations\Migration',
+    'Illuminate\Database\Schema\Blueprint',
+    'Illuminate\Support\Facades\Schema',
+];
+// Only calls that answer yes or no: getTables() returns sizes, for example.
+const SCHEMA_CALLS = ['create', 'table', 'drop', 'dropIfExists', 'hasTable', 'hasColumn', 'hasColumns', 'hasIndex'];
+// Nothing that takes an SQL expression (rawColumn, rawIndex, storedAs, virtualAs) or a model.
+const BLUEPRINT_CALLS = [
+    'id', 'increments', 'bigIncrements', 'foreignId', 'foreignUuid', 'foreignUlid', 'uuid', 'ulid',
+    'char', 'string', 'tinyText', 'text', 'mediumText', 'longText', 'binary', 'enum', 'json', 'ipAddress', 'rememberToken',
+    'tinyInteger', 'smallInteger', 'mediumInteger', 'integer', 'bigInteger', 'unsignedTinyInteger', 'unsignedSmallInteger',
+    'unsignedMediumInteger', 'unsignedInteger', 'unsignedBigInteger', 'float', 'double', 'decimal', 'boolean',
+    'date', 'dateTime', 'dateTimeTz', 'time', 'timestamp', 'timestampTz', 'timestamps', 'timestampsTz', 'softDeletes', 'year',
+    'nullable', 'default', 'after', 'comment', 'unsigned', 'autoIncrement', 'useCurrent', 'useCurrentOnUpdate', 'change',
+    'primary', 'unique', 'index', 'foreign', 'references', 'on', 'onDelete', 'onUpdate', 'constrained',
+    'cascadeOnDelete', 'nullOnDelete', 'restrictOnDelete', 'noActionOnDelete', 'cascadeOnUpdate', 'restrictOnUpdate',
+    'dropColumn', 'dropPrimary', 'dropUnique', 'dropIndex', 'dropForeign', 'dropConstrainedForeignId',
+    'dropTimestamps', 'dropSoftDeletes', 'dropRememberToken', 'renameColumn', 'renameIndex',
+];
+const PLAIN_WORDS = ['Migration', 'Blueprint', 'true', 'false', 'null', 'void', 'bool', 'int', 'float', 'string'];
+const PLAIN_TOKENS = [
+    T_OPEN_TAG, T_USE, T_RETURN, T_NEW, T_CLASS, T_EXTENDS, T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_CONST, T_FUNCTION, T_FN,
+    T_IF, T_ELSEIF, T_ELSE, T_FOREACH, T_AS, T_FOR, T_WHILE, T_SWITCH, T_CASE, T_DEFAULT, T_MATCH, T_BREAK, T_CONTINUE,
+    T_VARIABLE, T_STRING, T_ARRAY, T_LNUMBER, T_DNUMBER, T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_CURLY_OPEN,
+    T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_DOUBLE_ARROW, T_ELLIPSIS, T_COALESCE, T_BOOLEAN_AND, T_BOOLEAN_OR, T_INC, T_DEC,
+    T_IS_EQUAL, T_IS_NOT_EQUAL, T_IS_IDENTICAL, T_IS_NOT_IDENTICAL, T_IS_SMALLER_OR_EQUAL, T_IS_GREATER_OR_EQUAL,
+];
+const PLAIN_CHARACTERS = ';,(){}[]=.?:!<>+-*/%"';
 
 /** The check itself cannot run: exit 2, without a verdict. */
 function stop(string $message): never
@@ -37,6 +70,77 @@ function migrationFiles(string $directory): array
     }
 
     return $files;
+}
+
+/**
+ * Why the source is not a plain schema migration: the anonymous migration class, Schema and Blueprint
+ * calls from the lists above, calls of its own methods and plain control flow. It covers the whole
+ * file, also down(). Every token that is not known here is a reason.
+ *
+ * @return list<string>
+ */
+function notPlain(string $source): array
+{
+    try {
+        $tokens = PhpToken::tokenize($source, TOKEN_PARSE);
+    } catch (ParseError $error) {
+        return ["line {$error->getLine()}: it does not parse"];
+    }
+    $tokens = array_values(array_filter($tokens, fn (PhpToken $token): bool => ! $token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT])));
+    $end = new PhpToken(0, '');
+    $at = fn (int $index): PhpToken => $tokens[$index] ?? $end;
+
+    // The names of the file's own methods and constants, by the position of their declaration.
+    $own = [];
+    foreach ($tokens as $i => $token) {
+        if ($token->is(T_STRING) && ($at($i - 1)->is([T_FUNCTION, T_CONST]) || ($at($i - 2)->is(T_CONST) && $at($i + 1)->is('=')))) {
+            $own[$i] = $token->text;
+        }
+    }
+
+    $reasons = [];
+    for ($i = 0; $i < count($tokens); $i++) {
+        [$token, $before, $after] = [$tokens[$i], $at($i - 1), $at($i + 1)];
+        $text = $token->text;
+        if ($token->is(T_USE) && ! $before->is(')')) {
+            if (! in_array($after->text, IMPORTS, true) || ! $at($i + 2)->is(';')) {
+                $reasons[] = "line {$token->line}: imports `{$after->text}`";
+            }
+            while (! $at($i)->is([';', '{']) && $i < count($tokens)) {
+                $i++;
+            }
+
+            continue;
+        }
+        $isCall = $after->is('(');
+        $reason = match (true) {
+            $token->id < 256 ? ! str_contains(PLAIN_CHARACTERS, $text) : ! $token->is(PLAIN_TOKENS) => "uses `$text`",
+            $token->is('(') => $before->is([T_VARIABLE, T_CONSTANT_ENCAPSED_STRING, ')', ']', '}', '"']) ? 'calls a function by a computed name' : null,
+            $token->is(T_NEW) => $after->is(T_CLASS) ? null : "makes a new `{$after->text}`",
+            $token->is(T_CLASS) => $before->is(T_NEW) && $after->is(T_EXTENDS) && $at($i + 2)->is('Migration') ? null : 'has another class than the anonymous migration',
+            $token->is(T_VARIABLE) => match (true) {
+                $text === '$this' => $after->is(T_OBJECT_OPERATOR) ? null : 'uses `$this` as a value',
+                $text === '$GLOBALS' || str_starts_with($text, '$_') => "reads `$text`",
+                default => null,
+            },
+            $token->is([T_OBJECT_OPERATOR, T_DOUBLE_COLON]) => $after->is(T_STRING) ? null : "uses `$text` with `{$after->text}`",
+            ! $token->is(T_STRING) || isset($own[$i]) => null,
+            $before->is(T_OBJECT_OPERATOR) && $at($i - 2)->is('$this') => $isCall && in_array($text, $own, true) ? null : "uses `\$this->$text`, which is not a method of this file",
+            $before->is(T_OBJECT_OPERATOR) => $isCall && in_array($text, BLUEPRINT_CALLS, true) ? null : "uses `->$text`, which is not on the list of Blueprint calls",
+            $before->is(T_DOUBLE_COLON) && $at($i - 2)->is('Schema') => $isCall && in_array($text, SCHEMA_CALLS, true) ? null : "uses `Schema::$text`, which is not on the list of Schema calls",
+            $before->is(T_DOUBLE_COLON) => $at($i - 2)->is(['self', T_STATIC]) && in_array($text, $own, true) ? null : "uses `{$at($i - 2)->text}::$text`",
+            $after->is(T_DOUBLE_COLON) => in_array($text, ['Schema', 'self'], true) ? null : "uses the class `$text`",
+            $isCall => "calls `$text()`",
+            // A named argument.
+            $after->is(':') && $before->is(['(', ',']) => null,
+            default => in_array($text, PLAIN_WORDS, true) ? null : "uses the name `$text`",
+        };
+        if ($reason !== null) {
+            $reasons[] = "line {$token->line}: $reason";
+        }
+    }
+
+    return array_values(array_unique($reasons));
 }
 
 /**
@@ -58,7 +162,7 @@ function addVendor(string $directory): void
 /** @return array{resource, string} a started `artisan migrate` and its output file */
 function migrate(string $directory, array $env): array
 {
-    $output = tempnam(sys_get_temp_dir(), 'migrate');
+    $output = tempnam(dirname($directory), 'migrate');
     $process = proc_open(
         [PHP_BINARY, 'artisan', 'migrate', '--force', '--no-ansi'],
         [['file', '/dev/null', 'r'], ['file', $output, 'w'], ['file', $output, 'a']],
@@ -72,37 +176,8 @@ function migrate(string $directory, array $env): array
 function finish(array $run): array
 {
     $code = proc_close($run[0]);
-    $output = trim(file_get_contents($run[1]));
-    unlink($run[1]);
 
-    return [$code, $output];
-}
-
-/** Text with every quoted string and identifier made opaque, so that keywords in it do not count. */
-function masked(string $sql): string
-{
-    return preg_replace(
-        ["/'(?:[^'\\\\]|''|\\\\.)*'/s", '/"(?:[^"\\\\]|""|\\\\.)*"/s', '/`(?:[^`]|``)*`/'],
-        ["''", "''", '`x`'],
-        $sql,
-    );
-}
-
-/** @return list<string> the parts between top-level commas of masked text */
-function clauses(string $masked): array
-{
-    $parts = [''];
-    $depth = 0;
-    foreach (str_split($masked) as $character) {
-        $depth += ['(' => 1, ')' => -1][$character] ?? 0;
-        if ($character === ',' && $depth === 0) {
-            $parts[] = '';
-        } else {
-            $parts[array_key_last($parts)] .= $character;
-        }
-    }
-
-    return array_map(trim(...), $parts);
+    return [$code, trim(file_get_contents($run[1]))];
 }
 
 /**
@@ -120,7 +195,6 @@ function schema(PDO $root, string $database): array
             LEFT JOIN information_schema.CHECK_CONSTRAINTS k ON c.CONSTRAINT_TYPE = "CHECK" AND k.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = c.CONSTRAINT_NAME
             LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = c.CONSTRAINT_NAME AND r.TABLE_NAME = c.TABLE_NAME
             WHERE c.TABLE_SCHEMA = ? AND c.CONSTRAINT_TYPE IN ("CHECK", "FOREIGN KEY")',
-        'trigger' => 'SELECT EVENT_OBJECT_TABLE t, TRIGGER_NAME n, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?',
     ];
     $schema = [];
     foreach ($queries as $kind => $query) {
@@ -186,7 +260,6 @@ function effects(array $before, array $after, array $live): array
             $reason = match (true) {
                 $kind === 'constraint' => strtolower($row['CONSTRAINT_TYPE']).' constraint: existing rows or writes of the old version can break it',
                 $kind === 'index' && (int) $row['NON_UNIQUE'] === 0 => 'unique index: existing rows or writes of the old version can break it',
-                $kind === 'index' && $row['INDEX_TYPE'] !== 'BTREE' => "{$row['INDEX_TYPE']} index is not on the allow-list",
                 $kind === 'column' && $row['EXTRA'].$row['GENERATION_EXPRESSION'] !== '' => 'the column is generated or its default is not a constant',
                 $kind === 'column' && $row['IS_NULLABLE'] === 'NO' && $row['COLUMN_DEFAULT'] === null => 'NOT NULL without a default: writes of the old version would fail',
                 in_array($kind, ['column', 'index'], true) => null,
@@ -215,138 +288,51 @@ final class Replay
     /** @return array{bool, string, string} safe, class, reason */
     public function judge(string $sql): array
     {
-        $masked = trim(masked($sql), " \t\r\n;");
-        $is = fn (string $pattern): bool => preg_match($pattern, $masked) === 1;
-        // Comments can hold executable code or hints; Laravel writes none.
-        if (str_contains($masked, ';') || $is('~/\*|--\s|#~')) {
-            $this->run($sql);
-
-            return [false, 'unknown', 'more than one statement, or a comment, in one call'];
+        if (preg_match("/^(use `\w+`|set names '\w+' collate '\w+'(, session sql_mode='[\w,]*')?)$/i", $sql)) {
+            return [true, 'session', 'connection setting'];
         }
-        if ($is('/^(set|use)\b/i')) {
-            $safe = $is('/^use `x`$/i')
-                || $is("/^set names '' collate ''(, session sql_mode='')?$/i")
-                || $is('/^set session (lock_wait_timeout|innodb_lock_wait_timeout) ?= ?\d+$/i');
-            $is('/^use\b/i') || $this->run($sql);
-
-            return $safe ? [true, 'session', 'connection setting or lock wait limit'] : [false, 'unknown', 'setting that is not on the allow-list'];
+        // A plain schema migration has no reads of its own: only Schema's and the migrator's.
+        if (preg_match('/^select\b/i', $sql)) {
+            return [true, 'read', 'reads the schema or the ledger'];
         }
-        if ($is('/^(start transaction|commit|rollback)$/i')) {
-            return [true, 'session', 'transaction'];
-        }
-        if ($is('/^select\b/i')) {
-            return $this->read($sql, $masked);
-        }
-        if ($is('/^insert into `x` \(`x`, `x`\) values \(\'\', \d+\)$/i')
-            && preg_match("/^insert into `migrations` \(`migration`, `batch`\)/i", $sql)) {
+        if (preg_match("/^insert into `migrations` \(`migration`, `batch`\) values \('[^']+', \d+\)$/i", $sql)) {
             $this->run($sql);
 
             return [true, 'ledger', 'the migration ledger\'s own write'];
         }
-        if ($is('/^(insert|update|delete|replace|load|truncate)\b/i')) {
-            $this->run($sql);
 
-            return [false, 'data', DATA];
-        }
-        $name = '(?:`((?:[^`]|``)+)`|(\w+))';
-        if ($is('/^create table\b(?!.*\b(select|table)\b)/is') && preg_match("/^create table (?:if not exists )?$name\s*[(\s]/i", $sql, $match)) {
-            return $this->ddl($sql, null);
-        }
-        if (preg_match("/^alter table $name\s/i", $sql, $match) || preg_match("/^create (?:unique |fulltext |spatial )?index $name on $name\s*\(/i", $sql, $match)) {
-            $match = array_values(array_filter($match, fn (string $part): bool => $part !== ''));
-            $table = end($match);
-            if (! isset($this->live[$table])) {
-                return $is('/\brename\b/i') ? $this->refused($sql, 'rename') : $this->ddl($sql, null);
-            }
-            if ($is('/^alter/i')) {
-                foreach (clauses(preg_replace('/^alter table (`x`|\w+)\s+/i', '', $masked)) as $clause) {
-                    $reason = match (true) {
-                        preg_match('/^(add|algorithm|lock)\b/i', $clause) === 1 => null,
-                        preg_match('/^drop\b/i', $clause) === 1 => 'drop on an existing table',
-                        preg_match('/^rename\b/i', $clause) === 1 => 'rename on an existing table',
-                        preg_match('/^(modify|change|alter)\b/i', $clause) === 1 => 'changes the type, nullability or default of an existing column',
-                        default => 'ALTER clause that is not on the allow-list',
-                    };
-                    if ($reason !== null) {
-                        return $this->refused($sql, $reason);
-                    }
-                }
-            }
-
-            return $this->ddl($sql, $is('/^alter/i') ? ', ' : ' ');
-        }
-
-        return $this->refused($sql, match (true) {
-            $is('/^drop\b/i') => 'drop',
-            $is('/^rename\b/i') => 'rename',
-            default => 'statement that is not on the allow-list',
-        });
-    }
-
-    /** A read is safe only when the empty copy gives the same answer as production. */
-    private function read(string $sql, string $masked): array
-    {
-        if (preg_match('/^select (@@session\.\w+|version\(\)|database\(\)|schema\(\))( as `?\w+`?)?$/i', $masked)) {
-            return [true, 'read', 'server setting'];
-        }
-        preg_match_all('/\b(?:from|join)\s+(\(|[`\w.]+)\s*(?:as\s+[`\w]+\s*)?(,?)/i', preg_replace("/'(?:[^'\\\\]|''|\\\\.)*'/s", "''", $sql), $sources, PREG_SET_ORDER);
-        $schemaOnly = $sources !== [] && ! preg_match('/\binto\b|\bfor (update|share)\b|table_rows|sleep|_lock/i', $masked);
-        foreach ($sources as $source) {
-            $schemaOnly = $schemaOnly && $source[2] === ''
-                && preg_match('/^(\(|`?information_schema`?\.`?\w+`?|`?migrations`?)$/i', $source[1]) === 1;
-        }
-
-        return $schemaOnly
-            ? [true, 'read', 'reads only the schema or the ledger']
-            : [false, 'data read', 'the migration reads rows: this copy is empty, so what it does with production data is unknown'];
-    }
-
-    /** $separator null: the statement touches only a table that the live version does not have. */
-    private function ddl(string $sql, ?string $separator): array
-    {
+        $existing = preg_match('/^alter table `([^`]+)`/i', $sql, $match) && isset($this->live[$match[1]]);
         $before = schema($this->root, REPLAY);
-        $online = $separator === null ? null : $this->online(rtrim($sql, " \t\r\n;"), $separator);
-        $error = $separator === null || $online === null ? $this->run($sql) : null;
+        $online = $existing ? $this->online($sql) : null;
+        $error = $online === null ? $this->run($sql) : null;
         [$allowed, $refused] = effects($before, schema($this->root, REPLAY), $this->live);
+        if (! preg_match('/^(create|alter) table /i', $sql)) {
+            $refused[] = 'statement that is not on the allow-list';
+        }
         if ($error !== null) {
             $refused[] = "MySQL refused it: $error";
-        } elseif ($separator !== null && $online === null) {
-            $refused[] = 'MySQL accepts neither ALGORITHM=INSTANT nor ALGORITHM=INPLACE, LOCK=NONE: the old version would wait for it';
+        } elseif ($existing && $online === null) {
+            $refused[] = 'MySQL accepts neither ALGORITHM=INSTANT nor ALGORITHM=INPLACE, LOCK=NONE: it can block the old version';
         }
         if ($allowed === [] && $refused === []) {
             $refused[] = 'no change that is on the allow-list';
         }
 
         return $refused === []
-            ? [true, 'addition', implode('; ', $allowed).($online === null ? '' : ". MySQL accepts it with $online")]
+            ? [true, 'addition', implode('; ', $allowed).($online === null ? '' : ". On the empty copy MySQL accepts it with $online")]
             : [false, 'schema change', implode('; ', $refused)];
     }
 
-    /** Runs the statement in the least blocking way that MySQL accepts, and says which. */
-    private function online(string $sql, string $separator): ?string
+    /** Runs the statement with the least blocking option that MySQL accepts, and says which. */
+    private function online(string $sql): ?string
     {
-        $masked = masked($sql);
-        if (preg_match('/\b(algorithm|lock)\s*=?\s*(instant|inplace|copy|none|shared|exclusive|default)\b/i', $masked)) {
-            // MySQL uses the last of two options, so an own option of the migration must prove it alone.
-            $own = preg_match('/\balgorithm\s*=?\s*instant\b/i', $masked) ? 'ALGORITHM=INSTANT'
-                : (preg_match('/\balgorithm\s*=?\s*inplace\b/i', $masked) && preg_match('/\block\s*=?\s*none\b/i', $masked) ? 'ALGORITHM=INPLACE, LOCK=NONE' : null);
-
-            return $own !== null && $this->run($sql) === null ? "$own (its own option)" : null;
-        }
-        foreach (['ALGORITHM=INSTANT', 'ALGORITHM=INPLACE'.($separator === ' ' ? ' ' : ', ').'LOCK=NONE'] as $option) {
-            if ($this->run($sql.$separator.$option) === null) {
+        foreach (['ALGORITHM=INSTANT', 'ALGORITHM=INPLACE, LOCK=NONE'] as $option) {
+            if ($this->run("$sql, $option") === null) {
                 return $option;
             }
         }
 
         return null;
-    }
-
-    private function refused(string $sql, string $reason): array
-    {
-        $this->run($sql);
-
-        return [false, 'schema change', $reason];
     }
 
     /** The error message, or null. */
@@ -376,6 +362,19 @@ foreach ($live as $name => $contents) {
     }
 }
 
+$manual = array_filter(array_map(fn (string $name): array => notPlain($release[$name]), array_combine($pending, $pending)));
+if ($manual !== []) {
+    echo '**Result: NOT SAFE.** Pending: `'.implode('`, `', $pending)."`. None of them ran on the copy.\n\n";
+    echo $problems === [] ? '' : '- '.implode("\n- ", $problems)."\n\n";
+    foreach ($manual as $name => $reasons) {
+        if (count($reasons) > 10) {
+            $reasons = [...array_slice($reasons, 0, 10), 'and '.(count($reasons) - 10).' more'];
+        }
+        echo "### `$name`: NOT SAFE\n\nnot a plain schema migration: needs manual approval\n\n- ".implode("\n- ", $reasons)."\n\n";
+    }
+    exit(1);
+}
+
 $password = getenv('MYSQL_ROOT_PASSWORD') ?: stop('MYSQL_ROOT_PASSWORD is missing.');
 $connect = fn (string $database = ''): PDO => new PDO("mysql:host=127.0.0.1;port=$port;dbname=$database;charset=utf8mb4", 'root', $password, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -394,7 +393,7 @@ foreach ([DATABASE, REPLAY] as $database) {
 }
 
 // Production's settings (config/deploy.yml, web role), with the connections replaced. Redis, HTTP
-// and Sentry have no server here: a migration that uses them fails, because the log cannot show it.
+// and Sentry have no server here.
 $env = [];
 foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
     [$name, $value] = explode('=', $line, 2);
@@ -413,8 +412,8 @@ $env = [
 addVendor($liveDirectory);
 addVendor($releaseDirectory);
 $runs = array_map(fn (string $database): array => migrate($liveDirectory, ['DB_DATABASE' => $database] + $env), [DATABASE, REPLAY]);
-foreach ($runs as $run) {
-    [$code, $output] = finish($run);
+// Both must end before the first failure can stop this script.
+foreach (array_map(finish(...), $runs) as [$code, $output]) {
     $code === 0 || stop("The live migrations failed on the copy:\n$output");
 }
 $ledger = fn (): array => $root->query('SELECT migration FROM `'.DATABASE.'`.migrations ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
@@ -493,10 +492,10 @@ echo <<<'LIMITS'
 
 Limits of this check:
 
-- The copy has no rows. It proves which lock MySQL takes, not how long an index build or table rebuild lasts; that needs a copy with production-size data. Every ALTER also waits for open transactions on its table, and later queries on that table then wait for the ALTER.
+- The copy has no rows. "MySQL accepts it with ..." says only that: with the named option, MySQL runs the statement on this empty copy. The migration itself names no option. The check shows neither the lock that MySQL takes in production, nor the wait for open transactions on the table (later queries on it then wait too), nor how long an index build or table rebuild lasts. That needs a copy with production-size data.
 - The start schema comes from the live commit's migration files. A difference in production (manual change, leftover of a failed migration) is not visible here.
-- The migrations ran with the plain settings of the web role in `config/deploy.yml`, without the secrets, and with this machine's PHP version. The log shows only SQL: files that a migration writes are not visible.
-- It checks the migrations only. That the old version works on the new schema is for `scripts/rehearse-release.sh`.
+- The migrations ran with the plain settings of the web role in `config/deploy.yml`, without the secrets, and with this machine's PHP version.
+- It checks the Laravel migrations only, not the SQLite migrations of press-db. That the old version works on the new schema is for `scripts/rehearse-release.sh`.
 
 LIMITS;
 exit($safe ? 0 : 1);

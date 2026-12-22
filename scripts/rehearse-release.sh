@@ -15,9 +15,11 @@ is not contacted, and no Temporal Schedule is registered.
               two start scripts). Refused when a file that the mounts cannot replace differs.
 
 It prints one Markdown line per step and stops at the first one that fails (exit 1). All images must
-be local, with a tag that ends in -<sha12> of a commit of this clone. It needs a local Docker engine
-with about 2 GB of free memory and `composer install` in laravel/. A run takes about 2.5 minutes;
-more than one of them is the 30-second wait before Temporal repeats a stopped command.
+be local. Their source is the label org.opencontainers.image.revision, which must be a commit of this
+clone and must match the -<sha12> at the end of the tag. It needs a local Docker engine with about 2 GB
+of free memory and `composer install` in laravel/. A run takes about 2.5 minutes; more than one of them
+is the 30-second wait before Temporal repeats a stopped command. A run that leaves a container, volume
+or network behind names it and fails.
 
 Example:
   scripts/rehearse-release.sh --source HEAD ghcr.io/sepsi77/voltikka:deploy-000059-61a22ecbdb38 \
@@ -45,9 +47,16 @@ source scripts/throwaway-mysql.sh
 fail() { echo "- **FAILED** (${SECONDS} s): $*"; exit 1; }
 ok() { echo "- ok (${SECONDS} s): $*"; }
 
+# The build script writes the source commit into the image; the tag only repeats its first 12 characters.
 image_commit() {
-  docker image inspect "$1" >/dev/null 2>&1 || fail "the image $1 is not local" >&2
-  git rev-parse --verify --quiet "${1##*-}^{commit}" || fail "the source commit of $1 is not in this clone" >&2
+  local revision suffix="${1##*-}"
+  revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null)" ||
+    fail "the image $1 is not local" >&2
+  [[ "$revision" =~ ^[0-9a-f]{12,40}$ ]] ||
+    fail "the image $1 has no label org.opencontainers.image.revision with a commit, so its source is unknown" >&2
+  [[ "$suffix" =~ ^[0-9a-f]{12}$ && "$revision" == "$suffix"* ]] ||
+    fail "the tag of $1 does not end in the first 12 characters of the image's own source commit $revision" >&2
+  git rev-parse --verify --quiet "$revision^{commit}" || fail "the source commit $revision of $1 is not in this clone" >&2
 }
 OLD_COMMIT="$(image_commit "$OLD_WEB")"
 OLD_WORKER_COMMIT="$(image_commit "$OLD_WORKER")"
@@ -71,14 +80,12 @@ if [[ -n "$SOURCE_REF" ]]; then
 fi
 
 # --- Names, cleanup and settings -------------------------------------------------------------------
-P="vol101-u4-$$"
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/voltikka-rehearsal-XXXXXX")"
+P="$(basename "$WORK")"
 cleanup() {
+  local status=$?
   [[ -z "${WATCH_PID:-}" ]] || kill "$WATCH_PID" 2>/dev/null || true
-  docker ps -aq --filter "name=^$P-" | xargs docker rm --force --volumes >/dev/null 2>&1 || true
-  docker volume rm "$P-storage" >/dev/null 2>&1 || true
-  docker network rm "$P-net" >/dev/null 2>&1 || true
-  rm -rf "$WORK"
+  clean_up "$status" "$P" "$WORK" || exit $?
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -107,7 +114,10 @@ WORKER_OPTIONS=()
 while IFS= read -r option; do WORKER_OPTIONS+=("$option"); done < <(deploy_config options worker)
 WEB_STOP="$(deploy_config get servers.web.stop_timeout)"
 WORKER_STOP="$(deploy_config get servers.worker.stop_timeout)"
-HEALTH_PATH="$(deploy_config get proxy.healthcheck.path)"
+HEALTH_URL="http://localhost:$(deploy_config get proxy.app_port)$(deploy_config get proxy.healthcheck.path)"
+HEALTH_TIMEOUT="$(deploy_config get proxy.healthcheck.timeout)"
+HEALTH_INTERVAL="$(deploy_config get proxy.healthcheck.interval)"
+DEPLOY_TIMEOUT="$(deploy_config get deploy_timeout)"
 
 # NEW_MOUNTS: the source of REF, or nothing for a real image.
 NEW_MOUNTS=()
@@ -141,21 +151,21 @@ start_new() {
   start "$role" "$name" "$NEW" ${NEW_MOUNTS[@]+"${NEW_MOUNTS[@]}"} "$@"
 }
 logs() { docker logs --tail "${2:-25}" "$P-$1" 2>&1 | cut -c1-400; }
-page() {
-  docker exec "$P-$1" curl -s -o /dev/null --max-time 60 -w '%{http_code}' "http://localhost:8000$2" 2>/dev/null || true
-}
-# Kamal waits for the proxy's health path (web) or for Docker's health status (worker).
+page() { http_status "$P-$1" "http://localhost:8000$2" 60; }
+# Kamal waits for the proxy's health check (web: path, timeout and interval of config/deploy.yml) or for
+# Docker's health status (worker), and gives up after deploy_timeout.
 healthy() {
-  if [[ "$1" == web* ]]; then [[ "$(page "$1" "$HEALTH_PATH")" == 200 ]]
+  if [[ "$1" == web* ]]; then [[ "$(http_status "$P-$1" "$HEALTH_URL" "$HEALTH_TIMEOUT")" == 200 ]]
   else [[ "$(docker inspect -f '{{.State.Health.Status}}' "$P-$1")" == healthy ]]; fi
 }
 wait_healthy() {
-  local deadline=$((SECONDS + 420))
+  local deadline=$((SECONDS + DEPLOY_TIMEOUT)) pause=1
+  [[ "$1" != web* ]] || pause="$HEALTH_INTERVAL"
   until healthy "$1"; do
     if (( SECONDS > deadline )) || [[ "$(docker inspect -f '{{.RestartCount}}' "$P-$1")" != 0 ]]; then
-      logs "$1"; fail "$1 did not become healthy"
+      logs "$1"; fail "$1 did not become healthy: ${HEALTH_URL#http://localhost} must answer 200 within $HEALTH_TIMEOUT s (web), in the first $DEPLOY_TIMEOUT s"
     fi
-    sleep 1
+    sleep "$pause"
   done
 }
 stop_role() { # as Kamal: SIGTERM, then the role's stop_timeout
@@ -192,14 +202,15 @@ check_web() { # WEB
 }
 
 temporal() { docker exec "$P-temporal" temporal "$@"; }
-# Read-only commands: the first step waits for a file on the shared storage volume, the second reads
-# the database. `orchestration:readiness` is the command that every production workflow starts with.
+# One ArtisanJob with two read-only commands: the first waits for a file on the shared storage volume,
+# the second reads the database. It covers how a worker runs, stops and takes over the steps of a job.
+# The other workflow types do not run here.
 start_workflow() { # ID GATE INTERRUPTIBLE
   temporal workflow start --type ArtisanJob --task-queue voltikka-main --workflow-id "$1" --input "{\"name\":\"$1\",\"steps\":[
     {\"args\":[\"tinker\",\"--execute=while (! file_exists(storage_path('$2'))) { sleep(1); clearstatcache(); }\"],\"interruptible\":$3},
     {\"args\":[\"orchestration:readiness\",\"morning\",\"--date=$(date -u +%F)\"]}]}" >/dev/null
 }
-open_gate() { docker run --rm --volume "$P-storage:/s" --entrypoint touch redis:8 "/s/$1"; }
+open_gate() { docker run --rm --name "$P-gate" --volume "$P-storage:/s" --entrypoint touch redis:8 "/s/$1"; }
 # One line per started step: "<worker>#<attempt>". Temporal records who ran each attempt that ended.
 steps_of() {
   temporal workflow show --workflow-id "$1" --output json | php -r '
@@ -255,17 +266,9 @@ take_over() { # FROM TO COMMAND...
   expect "$to-stops" "$(steps_of "$to-stops")" "$to#2 $to#1"
 }
 # Requests to a web container once a second, in the background, while something else happens.
-watch_web() {
-  docker exec "$P-$1" sh -c 'while [ ! -e /tmp/watch-end ]; do curl -s -o /dev/null --max-time 10 -w "%{http_code}\n" http://localhost:8000/tietoa; sleep 1; done' >"$WORK/watch" 2>&1 &
-  WATCH_PID=$!
-}
-watched() { # WEB: sets WATCHED, and fails when one answer was not 200
-  docker exec "$P-$1" touch /tmp/watch-end
-  wait "$WATCH_PID" || true
-  WATCH_PID=""
-  docker exec "$P-$1" rm /tmp/watch-end
-  WATCHED="$(grep -c '^200$' "$WORK/watch" || true)"
-  [[ "$WATCHED" -gt 0 ]] && ! grep -qv '^200$' "$WORK/watch" || fail "$1 stopped answering: $(sort "$WORK/watch" | uniq -c | tr '\n' ' ')"
+watch_web() { watch_http "$P-$1" http://localhost:8000/tietoa "$WORK/watch"; }
+watched() { # WEB: sets WATCHED
+  watched_http "$P-$1" "$WORK/watch" || fail "$1 stopped answering, or the requests ended early: $(sort "$WORK/watch" | uniq -c | tr '\n' ' ')"
 }
 # artisan_new MIGRATIONS_DIR ARGUMENT...: one command of the new version with other migration files.
 with_migrations() { echo "$1:/app/database/migrations:ro"; }
@@ -286,7 +289,6 @@ injected() {
 <?php
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
@@ -420,7 +422,7 @@ ok "injected (a), a migration in a code-only release: deploy-image.sh read this 
 
 # --- Injected failure (b): a migration that fails after its first change ---------------------------
 migration_set half_done "Schema::create('rehearsal_left_over', fn (Blueprint \$table) => \$table->id());
-        DB::statement('alter table page_feedback add index rehearsal_idx (missing_column)');"
+        Schema::table('page_feedback', fn (Blueprint \$table) => \$table->index('missing_column', 'rehearsal_idx'));"
 watch_web web-old
 start_new web web-broken --volume "$(with_migrations "$WORK/half_done")"
 for _ in $(seq 1 240); do
@@ -485,7 +487,7 @@ Limits of this rehearsal:
 - The database has the full schema and almost no rows, so it says nothing about lock duration, query times, or pages that need contract and price data.
 - linux/amd64 images can run emulated here: start times and drain times are not production's.
 - There is no kamal-proxy and no Kamal. The script starts, checks and stops the containers in the same order, but the switch of public traffic is not tested.
-- One read-only workflow type (ArtisanJob) ran. Replay of the other workflow types belongs to the history tests in orchestration/tests.
+- One workflow type (ArtisanJob) ran, with read-only commands. Replay of the other workflow types belongs to the history tests in orchestration/tests.
 - Secrets are dummies and nothing outside answers, so no external API, backup, mail or Sentry call is tested.
 LIMITS
 [[ -z "$SOURCE_REF" ]] || echo "- The new version is mounted source over an older image, not its own image: its image build, Composer class map and built CSS/JS are not tested."

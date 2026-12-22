@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# A throwaway MySQL server for local release checks. Source it; it must run in macOS bash 3.2 and
-# in Linux bash. The image and the server flags are those of the `db` accessory in config/deploy.yml.
+# Throwaway containers for the local release checks: a MySQL server, HTTP probes and the cleanup.
+# Source it; it must run in macOS bash 3.2 and in Linux bash. The MySQL image and the server flags
+# are those of the `db` accessory in config/deploy.yml.
 
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -37,4 +38,55 @@ start_mysql() {
 # The host port of a server started with `--publish 127.0.0.1::3306`.
 mysql_port() {
   docker port "$1" 3306/tcp | head -n 1 | sed 's/.*://'
+}
+
+# http_status CONTAINER URL SECONDS: the status of one request made in the container, or curl's error.
+# curl knows the status before the body has ended, so its exit code must be 0 too.
+http_status() {
+  local status code=0
+  status="$(docker exec "$1" curl -s -o /dev/null --max-time "$3" -w '%{http_code}' "$2" 2>/dev/null)" || code=$?
+  if [[ "$code" == 0 ]]; then echo "$status"; else echo "no complete answer (exit $code)"; fi
+}
+
+# watch_http CONTAINER URL FILE: one request a second in the background, until watched_http ends it.
+watch_http() {
+  # shellcheck disable=SC2016 # The variables are for the container's shell.
+  docker exec "$1" sh -c 'while [ ! -e /tmp/watch-end ]; do
+    curl -s -o /dev/null --max-time 10 -w "%{http_code} " "$0"; echo "exit $?"; sleep 1
+  done; rm /tmp/watch-end; echo end' "$2" >"$3" 2>&1 &
+  WATCH_PID=$!
+}
+# watched_http CONTAINER FILE: sets WATCHED to the number of answers. It fails when one answer was not
+# a complete 200, or when the loop did not run until now (no closing record, or a failed exit).
+watched_http() {
+  local code=0
+  # Without the file the loop never ends, so do not wait for it then.
+  docker exec "$1" touch /tmp/watch-end || { code=$?; kill "$WATCH_PID" 2>/dev/null || true; }
+  wait "$WATCH_PID" || code=$?
+  WATCH_PID=""
+  WATCHED="$(grep -c '^200 exit 0$' "$2" || true)"
+  [[ "$code" == 0 && "$WATCHED" -gt 0 && "$(tail -n 1 "$2")" == end && "$(grep -cvE '^(200 exit 0|end)$' "$2" || true)" == 0 ]]
+}
+
+# clean_up STATUS PREFIX DIRECTORY: for an EXIT trap. Removes DIRECTORY and every container, volume and
+# network whose name starts with PREFIX, names what is left, and returns the exit status of the
+# script: STATUS, or 1 when STATUS is 0 and something is left.
+clean_up() {
+  local status="$1" prefix="$2" left
+  {
+    docker ps --all --quiet --filter "name=^$prefix" | xargs docker rm --force --volumes
+    docker volume ls --quiet --filter "name=^$prefix" | xargs docker volume rm
+    docker network ls --quiet --filter "name=^$prefix" | xargs docker network rm
+  } >/dev/null 2>&1 || true
+  rm -rf "$3" || true
+  left="$(docker ps --all --filter "name=^$prefix" --format 'container {{.Names}}' &&
+    docker volume ls --filter "name=^$prefix" --format 'volume {{.Name}}' &&
+    docker network ls --filter "name=^$prefix" --format 'network {{.Name}}')" ||
+    left="${left:+$left, }and Docker did not list everything named $prefix*"
+  [[ ! -e "$3" ]] || left="${left:+$left, }directory $3"
+  if [[ -n "$left" ]]; then
+    echo "**CLEANUP FAILED**, still there: ${left//$'\n'/, }" >&2
+    [[ "$status" != 0 ]] || status=1
+  fi
+  return "$status"
 }
