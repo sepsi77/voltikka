@@ -233,6 +233,7 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
             ['end\n', 0, 'failed'],
             ['200 exit 0\n500 exit 0\nend\n', 0, 'failed'],
             ['200 exit 0\nend\n200 exit 0\n', 0, 'failed'],
+            ['200 exit 0\nend\n200 exit 0\nend\n', 0, 'failed'],
         ] as [$record, $exit, $verdict]) {
             $this->fakeDocker("[ \"\$3\" = sh ] && { printf '$record'; exit $exit; }; [ \"\$3\" = touch ] || exit 9");
             $this->assertSame("$verdict\n", $this->bash(str_replace('sleep 2; ', '', sprintf($watch, "$url/ok")))[1], "$record exit $exit");
