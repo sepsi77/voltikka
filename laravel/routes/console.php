@@ -131,7 +131,8 @@ if ($inWebScheduler('maintenance')) {
 }
 
 // Back up public app storage weekly. This currently covers company logos and similar generated public files.
-Schedule::command('backup:run --only-files')
+// Every archive shares one folder. scripts/release-check.sh knows by this suffix that it holds no database.
+Schedule::command('backup:run --only-files --filename-suffix=files')
     ->weeklyOn(0, '02:30')
     ->timezone('Europe/Helsinki')
     ->withoutOverlapping()

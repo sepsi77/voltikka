@@ -11,6 +11,7 @@ from voltikka_orchestration import worker
 
 class _Settings:
     sentry_dsn = None
+    sentry_release = None
     environment = "test"
     namespace = "ns"
     task_queue = "q"

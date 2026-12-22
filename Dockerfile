@@ -96,5 +96,10 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD curl -f http://localhost:8000/up || exit 1
 
+# Sentry release of the PHP and Python events: the full source commit, from
+# scripts/build-and-push-image.sh. It changes with every build, so it stays below the cached layers.
+ARG SOURCE_COMMIT=""
+ENV SENTRY_RELEASE=$SOURCE_COMMIT
+
 # Run entrypoint (handles storage setup, migrations, then starts supervisor)
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

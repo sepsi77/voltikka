@@ -319,7 +319,7 @@
                                 @endforeach
                             </ul>
                             <div
-                                wire:key="seller-set-index-{{ $indexPayload['as_of'] }}"
+                                wire:key="seller-set-index-{{ md5(json_encode([$indexPayload['chart'], $fmtNum($indexPayload['current'], 2)])) }}"
                                 wire:ignore
                                 data-line-chart="seller-set-index"
                                 data-chart-skin="ink"

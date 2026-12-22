@@ -63,7 +63,7 @@ class WebSchedulerTest extends TestCase
     ];
 
     /** Jobs that need the web volume stay in the web scheduler in every configuration. */
-    private const WEB_ONLY = ['backup:run --only-files'];
+    private const WEB_ONLY = ['backup:run --only-files --filename-suffix=files'];
 
     public function test_every_group_runs_in_the_web_scheduler_when_no_group_is_listed(): void
     {

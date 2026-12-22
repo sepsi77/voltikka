@@ -11,7 +11,7 @@ with workflow.unsafe.imports_passed_through():
     from temporalio.client import WorkflowFailureError
     from temporalio.worker import Worker
 
-    from voltikka_orchestration import sentry
+    from voltikka_orchestration import sentry, worker
 
 QUEUE = "sentry-test"
 
@@ -70,3 +70,26 @@ async def test_a_normal_result_sends_nothing(env, transport):
     assert await execute(env, Fine.run) == "ok"
     sentry_sdk.flush()
     assert transport.events == []
+
+
+async def test_worker_events_carry_the_source_commit_of_the_image(tmp_path, monkeypatch):
+    commit = "163d6edb41703c000ed585fc8aefd016f87321c8"
+    monkeypatch.setenv("SENTRY_DSN", "https://key@sentry.invalid/1")
+    monkeypatch.setenv("SENTRY_RELEASE", commit)
+    monkeypatch.setattr(worker, "READY_FILE", tmp_path / "ready")
+    collect = Collect()
+    init = sentry.init
+    monkeypatch.setattr(worker.sentry, "init", lambda *args: init(*args, transport=collect))
+
+    async def stop(settings):
+        sentry_sdk.capture_message("after init")
+        raise RuntimeError("stop the worker here")
+
+    monkeypatch.setattr(worker, "connect", stop)
+    try:
+        with pytest.raises(RuntimeError, match="stop the worker here"):
+            await worker.main()
+        sentry_sdk.flush()
+    finally:
+        sentry_sdk.init(dsn=None)
+    assert [event["release"] for event in collect.events] == [commit]

@@ -29,7 +29,7 @@ The script constants `DB_NAME` and `DB_USER` must equal `DB_DATABASE` and `DB_US
 - Compare both migrated SQLite and production table lists after exclusions. Schema drift must fail in both directions, except that production can temporarily lack the one local-derived `contract_source_observations` table. A production-only application table still fails closed.
 - When production lacks `contract_source_observations`, copy snapshots and contracts first. Then `ContractSourceObservationRebuilder` runs the existing `2026_07_30_000002_backfill_contract_source_observations.php` migration logic against the fresh target. This preserves the migration's chronology algorithm and reconstructs current pointers before final row-count, foreign-key, and SQLite integrity validation.
 - If production contains `contract_source_observations`, copy it normally. Do not rebuild it.
-- Preserve the target `migrations` table. Do not copy authentication, session, cache, queue, social-publication, or freshness-checkpoint tables.
+- Preserve the target `migrations` table. Do not copy authentication, session, cache, queue, social-publication, freshness-checkpoint, or seller-set index operation tables. The operation table is a production undo record, and a local undo would have no use for it.
 - A target primary key or a required column without a default must exist in the source. Optional new target columns can use their SQLite defaults.
 - Foreign keys can be off only during the target load. Row counts, `foreign_key_check`, and `integrity_check` must pass after the load.
 

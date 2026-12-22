@@ -69,7 +69,7 @@ async def main() -> None:
     # A restart of the same container keeps /tmp: the file must mean "this process connected".
     READY_FILE.unlink(missing_ok=True)
     settings = Settings.from_env()
-    sentry.init(settings.sentry_dsn, settings.environment)
+    sentry.init(settings.sentry_dsn, settings.environment, settings.sentry_release)
     client = await connect(settings)
     READY_FILE.write_text("connected\n")
     logging.getLogger(__name__).info(

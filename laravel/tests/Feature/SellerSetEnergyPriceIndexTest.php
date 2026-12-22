@@ -75,6 +75,22 @@ class SellerSetEnergyPriceIndexTest extends TestCase
         $this->assertFalse($rows[SellerSetEnergyPriceIndexService::SEGMENT_HYBRID_BASE]->basis_counts['included_in_overall']);
     }
 
+    /** The weighted mean is 7.5749499999999994. MySQL stored 7.5750 before the service rounded, and still must. */
+    public function test_the_stored_value_keeps_the_rounding_of_the_column_at_a_half_tick(): void
+    {
+        foreach (['a', 'b', 'c'] as $supplier) {
+            $this->offer("fixed-$supplier", "Fixed $supplier", 'fixed_term_12', 8.03, contractType: 'FixedTerm');
+            $this->offer("open-$supplier", "Open $supplier", 'open_ended', 7.1199);
+            $this->offer("reset-$supplier", "Reset $supplier", 'market_reset', 7.1199);
+        }
+
+        app(SellerSetEnergyPriceIndexService::class)->writeForDate(self::DATE);
+
+        $this->assertSame(7.575, (float) ContractPriceDailyStatistic::query()
+            ->where('segment_key', SellerSetEnergyPriceIndexService::SEGMENT_OVERALL)
+            ->value('avg_value'));
+    }
+
     public function test_missing_required_family_omits_overall_and_rerun_replaces_all_stale_metric_rows(): void
     {
         $this->offer('fixed', 'Fixed A', 'fixed_term_12', 8.0, contractType: 'FixedTerm');

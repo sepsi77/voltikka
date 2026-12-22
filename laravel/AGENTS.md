@@ -431,7 +431,7 @@ Voltikka uses `spatie/laravel-backup` for first-pass production database backups
 
 Current semantics:
 - scheduled production database backup: `backup:run --only-db` daily at 03:00 Europe/Helsinki
-- scheduled production public-storage backup: `backup:run --only-files` weekly on Sunday at 02:30 Europe/Helsinki; this backs up `storage/app/public` only
+- scheduled production public-storage backup: `backup:run --only-files --filename-suffix=files` weekly on Sunday at 02:30 Europe/Helsinki; this backs up `storage/app/public` only. Keep the suffix, also on a manual files-only run: `../scripts/release-check.sh` counts every other archive in the folder as a database backup
 - `backup-nightly` runs cleanup and monitor right after the database backup, also after a failed one (in `console.php`, before the maintenance cut-over, they ran at 03:30 and 03:45)
 - backups are written to `BACKUP_DISK` (production: `s3`) and encrypted with `BACKUP_ARCHIVE_PASSWORD`
 - the `s3` disk in `config/filesystems.php` uses SDK `standard` retries (10 attempts, backoff up to 20 s) and multipart uploads with 16 MB parts and concurrency 2. The Railway bucket (until 2026-11-15) answered request bursts with `SlowDown`; with the SDK default (legacy, 4 attempts, about 1 s of backoff) all three tries of the 2026-10-25 database backup (79 MB, 16 parts at concurrency 5) failed. Do not remove these settings
@@ -462,7 +462,7 @@ Spot reports only a wholly empty today-plus-tomorrow response, not a normal miss
 
 Primary files:
 - `bootstrap/app.php` — registers `Sentry\Laravel\Integration::handles($exceptions)`.
-- `config/sentry.php` — SDK configuration published by `sentry/sentry-laravel`; reads `SENTRY_LARAVEL_DSN`, trace/profiling sample rates, and log settings from env. It uses `App\Support\SentryProfilesSampler` to keep console/queue profiling disabled by default under the 128 MB worker limit. It ignores `Psy\Exception\ParseErrorException` and `Symfony\Component\Console\Exception\RuntimeException` because malformed local `tinker --execute` smoke commands and invalid Artisan options fail before application code runs and otherwise create Sentry noise.
+- `config/sentry.php` — SDK configuration published by `sentry/sentry-laravel`; reads `SENTRY_LARAVEL_DSN`, `SENTRY_RELEASE` (the full source commit, baked into the production image; empty means no release), trace/profiling sample rates, and log settings from env. It uses `App\Support\SentryProfilesSampler` to keep console/queue profiling disabled by default under the 128 MB worker limit. It ignores `Psy\Exception\ParseErrorException` and `Symfony\Component\Console\Exception\RuntimeException` because malformed local `tinker --execute` smoke commands and invalid Artisan options fail before application code runs and otherwise create Sentry noise.
 - `config/logging.php` — defines the `sentry_logs` channel using the Sentry log driver.
 
 ### Database unavailability

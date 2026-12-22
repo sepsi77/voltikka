@@ -32,7 +32,8 @@ scheduler would run its `contracts:complete-import`).
 
 - `src/voltikka_orchestration/settings.py`: environment settings (`TEMPORAL_ADDRESS`,
   `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY`, `LARAVEL_DIR`, `PHP_BINARY`, `S_MODEL_MODULE`,
-  `SENTRY_DSN`/`SENTRY_LARAVEL_DSN`, `TEMPORAL_TASK_QUEUE`).
+  `SENTRY_DSN`/`SENTRY_LARAVEL_DSN`, `TEMPORAL_TASK_QUEUE`, `SENTRY_RELEASE`: the full source commit,
+  baked into the image by `../Dockerfile`; every worker event carries it as its release).
 - `activities.py`: `run_command` (one process per unit, heartbeats every 10 s, kills the child on
   cancellation, and on worker shutdown when `CommandRequest.interruptible`) and `report_issue` (one Sentry Issue per outcome that needs a person, fingerprint
   `temporal-workflow` + workflow + reason).
@@ -459,7 +460,11 @@ Docker health check (`health-cmd` in `config/deploy.yml`) tests `/tmp/voltikka-w
 connects is stopped and the old one keeps running (2026-11-16). Keep the file in the container's own
 `/tmp`: on the shared volume, the old worker's file would make a new one look healthy. The health
 command also passes when the image's `worker.py` has no `READY_FILE` (images up to
-`deploy-000027`), so a rollback to such an image works as before; keep `READY_FILE` in `worker.py`. Deploy: `../scripts/deploy-image.sh` (both roles; Kamal boots the worker only
+`deploy-000027`), so a rollback to such an image works as before; keep `READY_FILE` in `worker.py`. The file proves only the
+first connection. `../scripts/release-check.sh after` proves the current state: it pipes
+`../scripts/temporal-pollers.py` into the container, which finds the container's own hostname in the
+poller identities of both task queues (`<pid>@<hostname>`, the SDK default: do not set another
+`identity` on the client). Deploy: `../scripts/deploy-image.sh` (both roles; Kamal boots the worker only
 after the new web container is healthy, so migrations run first) or `--role worker` (production
 mutation). The 04:00–09:00 window applies to every worker deploy: the worker runs the
 `MorningChain`, and a deploy restarts its interruptible EEX step.

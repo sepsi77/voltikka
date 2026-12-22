@@ -222,6 +222,7 @@ docker buildx build \
   --file "${EXPORT_DIR}/Dockerfile" \
   --label "org.opencontainers.image.source=https://github.com/sepsi77/voltikka" \
   --label "org.opencontainers.image.revision=${COMMIT}" \
+  --build-arg "SOURCE_COMMIT=${COMMIT}" \
   --tag "${IMAGE}" \
   "${OUTPUT_ARGS[@]}" \
   "${EXPORT_DIR}"

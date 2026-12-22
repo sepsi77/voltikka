@@ -21,7 +21,9 @@ with workflow.unsafe.imports_passed_through():
     from sentry_sdk.integrations.logging import LoggingIntegration
 
 
-def init(dsn: str | None, environment: str, transport: object | None = None) -> None:
+def init(
+    dsn: str | None, environment: str, release: str | None = None, transport: object | None = None
+) -> None:
     """`transport` replaces only the network transport (tests)."""
     if not dsn:
         return
@@ -30,6 +32,7 @@ def init(dsn: str | None, environment: str, transport: object | None = None) -> 
     sentry_sdk.init(
         dsn=dsn,
         environment=environment,
+        release=release,
         traces_sample_rate=0.0,
         integrations=[LoggingIntegration(event_level=None)],
         transport=transport,

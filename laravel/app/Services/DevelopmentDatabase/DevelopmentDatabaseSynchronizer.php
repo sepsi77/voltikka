@@ -21,6 +21,7 @@ class DevelopmentDatabaseSynchronizer
         'failed_jobs',
         'spot_social_publications',
         'data_freshness_checkpoints',
+        'seller_set_index_operations',
     ];
 
     public function __construct(
