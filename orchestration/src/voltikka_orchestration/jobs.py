@@ -10,7 +10,7 @@ only the store of a saved payload, by hand, after a fix.
 Retry rule: a command that exits non-zero (`CommandFailed`) is never run again automatically, as
 with the Laravel scheduler. Only a lost attempt (worker shutdown, heartbeat timeout) is retried. The
 one exception is an acquisition failure of a staged step with `Step.fetch_retry_minutes` (set by
-schedules.py: the daily collectors and `spot-hourly`): a failed fetch, or a store that failed
+schedules.py: daily collectors and hourly spot price imports): a failed fetch, or a store that failed
 `fetch_incomplete`, runs fetch and store again every 10 minutes until the step's retry deadline
 (tasks/s-forecast-gates/).
 """
@@ -99,7 +99,7 @@ class Step:
     # STORE_TIMEOUT_MINUTES, ending within STORE_SCHEDULE_TO_CLOSE of being scheduled. A failed fetch
     # skips the store; a failed store never starts a new fetch.
     staged: bool = False
-    # Staged steps only (schedules.py sets it: daily collectors, spot-hourly): after an acquisition
+    # Staged steps only (schedules.py sets it: daily collectors, hourly spot price imports): after an acquisition
     # failure (a failed fetch, or a store that failed `fetch_incomplete`) fetch and store run again
     # every FETCH_RETRY_INTERVAL while the retry can start before this many minutes after the job's
     # start; a retried fetch ends by then (schedule-to-close). 0 = never. A self-reporting step then

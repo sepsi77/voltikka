@@ -23,6 +23,7 @@ with workflow.unsafe.imports_passed_through():
     from .activities import CommandRequest, CommandResult, IssueReport
     from .staged import PATCH as STAGED_PATCH
     from .staged import (
+        FETCH_INCOMPLETE,
         failure_facts,
         failure_step,
         fetch_args,
@@ -41,7 +42,7 @@ DEADLINE = time(18, 0)  # user decision 2026-11-07
 # Weekly refit (Monday): after the 10:20 fingrid:fetch, because Sunday's Fingrid hours are training
 # targets (model session, 2026-11-07); activation only before 14:15, so a version never changes
 # under the 14:30 predict run.
-REFIT_START = time(10, 45)
+REFIT_START = time(10, 52)  # Avoid the hourly :45 Fingrid forecast download on the same API key.
 REFIT_DEADLINE = time(14, 15)
 POLL_INTERVAL = timedelta(minutes=5)
 # ENTSO-E outages that s_v1 reads (freeze section 2): FI and SE3 A77/A80, A78 into FI. Only these, so
@@ -553,14 +554,15 @@ class SWeeklyRefit:
     fails unless the refit is technically valid (every part fitted, finite p50 for the current
     issue), and a successful candidate is activated. A failure keeps the active version.
 
-    It starts at 10:45, after the 10:20 Fingrid fetch, and runs `fingrid:fetch` once more itself:
+    The 10:45 schedule waits until 10:52, after the 10:20 Fingrid fetch, and runs `fingrid:fetch` once more itself:
     Sunday's Fingrid hours are training targets. Train and activate must finish before 14:15, so the
     active version never changes under the 14:30 predict run."""
 
     @workflow.run
     async def run(self, params: SRefitInput) -> SRefitResult:
         day = date.fromisoformat(params.run_date) if params.run_date else local_date(workflow.now())
-        await sleep_until(local_instant(day, REFIT_START))
+        retry_partial = workflow.patched("refit-fingrid-retries")
+        await sleep_until(local_instant(day, REFIT_START if retry_partial else time(10, 45)))
         deadline = local_instant(day, REFIT_DEADLINE)
 
         def budget(options: dict) -> dict:
@@ -571,8 +573,15 @@ class SWeeklyRefit:
 
         # Strict store: training reads Sunday's Fingrid hours right after it, so a store skipped for a
         # newer payload whose own store has not finished would train on old data (PR #46 review).
-        if failure := await staged_fetch(["fingrid:fetch"], lambda: budget(FETCH_OPTIONS), skip_superseded=False):
-            return await self._failed(failure["error"], None, failure)
+        for attempt in range(3):
+            failure = await staged_fetch(["fingrid:fetch"], lambda: budget(FETCH_OPTIONS), skip_superseded=False)
+            if failure is None:
+                break
+            # Only incomplete downloads are safe to repeat. Preserve real store failures for replay.
+            retry_at = workflow.now() + timedelta(minutes=10)
+            if not retry_partial or failure["error"] != FETCH_INCOMPLETE or attempt == 2 or retry_at >= deadline:
+                return await self._failed(failure["error"], None, failure)
+            await sleep_until(retry_at)
         as_of = None
         try:
             as_of = iso_utc(workflow.now())

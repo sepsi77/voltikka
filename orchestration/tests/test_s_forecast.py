@@ -783,7 +783,7 @@ async def test_refit_runs_after_the_fingrid_fetch_and_keeps_the_old_version_on_f
     # Strict store: training reads Sunday's Fingrid hours right after it (PR #46 review).
     assert fake.requests[1].skip_superseded is False
     assert [args[0] for _, args, _ in fake.calls[2:]] == ["train", "activate"]
-    assert fake.calls[0][2] == "10:45"
+    assert fake.calls[0][2] == "10:52"
     assert fake.names()[-1] == "activate --candidate=s-test"
 
     failed = FakeCommands(failing={"train"})
@@ -814,3 +814,24 @@ async def test_a_refit_whose_fingrid_store_fails_keeps_the_old_version(env):
         payload = {"payload_path": PAYLOAD_PATH, "payload_sha256": SHA256} if failing else {}
         assert [r.facts for r in fake.reports] == [{"as_of": None, "error": key, "command": "fingrid:fetch",
                                                     "step": "store" if failing else "fetch", **payload}]
+
+
+async def test_refit_retries_partial_fingrid_download_before_training(env):
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete"
+                        if line == store("fingrid:fetch") and now == "10:52" else None)
+    result = await run_refit(env, fake, await tomorrow(env))
+    assert fake.times(fetch("fingrid:fetch")) == ["10:52", "11:02"]
+    assert fake.names()[:4] == [fetch("fingrid:fetch"), store("fingrid:fetch")] * 2
+    assert not fake.requests[3].skip_superseded
+    assert [args[0] for _, args, _ in fake.calls[4:]] == ["train", "activate"]
+    assert result.status == "activated" and not fake.reports
+
+
+async def test_refit_reports_persistent_partial_download_once_without_training(env):
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete" if line == store("fingrid:fetch") else None)
+    result = await run_refit(env, fake, await tomorrow(env))
+    assert fake.times(fetch("fingrid:fetch")) == ["10:52", "11:02", "11:12"]
+    assert fake.names() == [fetch("fingrid:fetch"), store("fingrid:fetch")] * 3
+    assert result.status == "failed" and result.error == "fetch_incomplete"
+    assert [r.reason for r in fake.reports] == ["refit_failed"]
+    assert fake.reports[0].facts["payload_path"] == PAYLOAD_PATH

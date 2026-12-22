@@ -186,9 +186,10 @@ scheduler would run its `contracts:complete-import`).
   time is after it: retrospective) checks that gate once, with the normal 30-minute check, and never fetches: not
   ready = missed at once. With `require_cut_fetches=True`, a start
   after 11:30 ends at once (`started_after_morning_cut`).
-- `SWeeklyRefit` starts on Monday at 10:45 (`SRefitInput.run_date`, default today), runs
+- `SWeeklyRefit` starts on Monday at 10:45 (`SRefitInput.run_date`, default today), waits until 10:52 to avoid the :45 Fingrid vintage fetch, then runs
   `fingrid:fetch` itself, then train → activate. Sunday's Fingrid hours are training targets, so a
   refit before the 10:20 Fingrid fetch is not the backtest's refit (model session, 2026-11-07).
+  With patch `refit-fingrid-retries`, only `fetch_incomplete` retries twice at ten-minute intervals, always with a strict store. Older histories retain the 10:45 single attempt.
   Every step must finish before 14:15 (`REFIT_DEADLINE`): the active version must never change
   under the 14:30 predict run. After the deadline the run fails with `refit_deadline_passed` and
   the old version stays.
@@ -218,7 +219,7 @@ scheduler would run its `contracts:complete-import`).
   retrying run must not overlap its next start (overlap policy SKIP would drop it). Why: since the
   staged imports a fetch only writes a payload file, and a short API outage at 10:20 cost the S
   forecast a day. No collector step self-reports (test). Other groups keep the no-retry rule,
-  except `spot-hourly` below. The retry
+  except `spot-hourly` below and `spot-fetch-neighbours` (25-minute retry window after the :25 start, applied with the spot Schedule group). The retry
   wait is a workflow timer, so a deploy does not lose it; an interrupted fetch repeats as before. No
   patch: the field comes from the Schedule input, a run that started before `schedules.py --apply
   --group collectors` has no field (default 0) and takes no retry path

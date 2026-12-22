@@ -109,7 +109,9 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
     )),
     # Independent watchdog: it must run even when spot:fetch hangs.
     "spot-check-freshness": ("spot", [at(None, 10)], job(Step(["spot:check-freshness"], 5))),
-    "spot-fetch-neighbours": ("spot", [at(None, 25)], job(Step(["spot:fetch-neighbours"], staged=True))),
+    "spot-fetch-neighbours": ("spot", [at(None, 25)], job(
+        Step(["spot:fetch-neighbours"], staged=True, fetch_retry_minutes=25),
+    )),
     "spot-fetch-forecast": ("spot", [at([0, 6, 12, 18], 0)], job(Step(["spot:fetch-forecast"], staged=True))),
     # E. Journalist database (VOL-51, ../press-db): weekly on Monday after the morning chain. Google
     # News is searched for the past week, so a weekly run misses nothing there. Every step is
