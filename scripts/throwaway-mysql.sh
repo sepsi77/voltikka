@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # A throwaway MySQL server for local release checks. Source it; it must run in macOS bash 3.2 and
 # in Linux bash. The image and the server flags are those of the `db` accessory in config/deploy.yml.
 

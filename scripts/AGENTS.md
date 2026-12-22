@@ -92,3 +92,48 @@ docker exec "$(docker ps -q --filter label=service=voltikka --filter label=role=
 The other calls are not server reads: `/up` over HTTPS, the digest from GHCR with the local `docker buildx`, and git in this clone. `docker logs` output reaches the script, which prints only a count.
 
 Tests: `../laravel/tests/Unit/ReleaseScriptsTest.php` runs both scripts with fake `ssh`, `docker`, `kamal`, `curl` and `date`; `../orchestration/tests/test_temporal_pollers.py` runs the poller script against a local Temporal server. Both scripts must run in macOS bash 3.2 and in Linux bash.
+
+## Migration check, rehearsal and recovery (VOL-101)
+
+These scripts are tools. None of them permits a deploy, a production migration or a data change; the approvals in the root `AGENTS.md` stay as they are. They need a local Docker engine and `composer install` in `../laravel`, use only throwaway containers, and never contact production.
+
+```bash
+scripts/check-release-migrations.sh LIVE_REF RELEASE_REF      # about 10 s; exit 0 safe, 1 not safe, 2 did not run
+scripts/rehearse-release.sh [--source REF] OLD_WEB_IMAGE OLD_WORKER_IMAGE NEW_IMAGE   # about 2.5 min
+scripts/test-mysql-release-paths.sh                           # about 20 s; PHPUnit group mysql-release-paths
+```
+
+- `throwaway-mysql.sh` (sourced by all three) starts the server with the image and flags of the `db` accessory. `deploy-config.php` reads `../config/deploy.yml` for them: images, plain settings, names of secrets, health options. It never reads a secret value.
+- `test-mysql-release-paths.sh` runs the tests that need real MySQL: `ReleaseMigrationCheckMysqlTest` (each kind of migration below) and `SellerSetIndexOperationMysqlTest`. The normal suite skips them.
+
+### `check-release-migrations.sh`
+
+Runs the pending migrations of a release on an empty copy of the live version's schema and judges what the server's general log says they ran, so called services count and `down()` does not. Web and worker can run different versions: check the range of each. The Markdown output goes into the release proposal.
+
+- Safe: a new table; a new column that is nullable or has a constant default; a new non-unique index; reads of the schema; the ledger's own rows; lock wait limits. Every other statement fails. The real schema before and after each statement decides, not only its text.
+- DDL on an existing table must also run with `ALGORITHM=INSTANT` or `ALGORITHM=INPLACE, LOCK=NONE`. The output names which.
+- Stricter than "new table is safe": a new table whose foreign key would refuse a delete in an existing table fails, because the old version still deletes there. Use `cascadeOnDelete()` or `nullOnDelete()`.
+- **Data and environment.** The copy is empty, so a migration that reads application rows fails, also when the read finds nothing. A migration that changes nothing on the copy fails, because its work depends on something that the copy lacks. The migrations run with the plain web settings of `config/deploy.yml`, so `APP_ENV=production` is true. Redis and HTTP have no server there: using them makes the migration fail.
+- A live migration that the release edits or removes fails, even for a comment.
+- The packages are those of this checkout, so it refuses a release with another `composer.lock` (exit 2).
+- Not proved: how long an index build lasts (it needs production-size data), and differences between production's real schema and the migration files.
+
+### `rehearse-release.sh`
+
+Runs production's images, entrypoints, plain settings and worker health check on a Docker network without internet access: old web and old worker on the old schema, web release, worker release, rollback of web alone, of the worker alone, and of both. Each state serves pages, stores a vote and completes a workflow; two workflows are in flight at each worker change. Then it injects three failures: a migration in a code-only release, a migration that fails after its first change, and a unique index over duplicates.
+
+- `--source REF` mounts the source of REF over an older image when the release has no image yet. It refuses when the lock files, front-end sources or anything else outside the mounts differs. It does not test the image build, so rehearse the real image before a release when it exists.
+- The output ends with its limits: an almost empty database, no Kamal or kamal-proxy, one workflow type, dummy secrets.
+
+### Recovery when a migration fails during a web deploy
+
+MySQL commits each DDL statement at once, so a failed migration leaves its earlier statements in place and no ledger row. The rehearsal showed: the new web never gets healthy, the old web keeps answering, and Docker restarts the new container, which runs the migration again and then fails at "already exists" (1050). The first error in the log is the cause; later ones are only a result.
+
+1. Do not start the same image again. Stop the failed new web container if Kamal has not done it: while it runs, it repeats the migration.
+2. Read the facts, change nothing: the first error in the new container's log; the ledger (`SELECT migration FROM migrations ORDER BY id`, the fixed command above); the real schema of every table that the migration names (`SHOW CREATE TABLE …` on `voltikka-db`, not one of the fixed commands). Compare them with the statements in the output of `check-release-migrations.sh`: the ones before the failed statement are in place.
+3. Leave compatible additions (new tables, nullable columns, non-unique indexes) in place. The old version works with them.
+4. Roll back the code of each role that already runs the new version, to that role's own earlier tag. The old web's `migrate --force` has nothing to do. `--migrations` stays empty: the old image has no pending file.
+5. Fix forward in a new release: remove the failed file, which no ledger has, and add a migration with a new name that creates each leftover only when it is missing (`Schema::hasTable`, `hasColumn`, `hasIndex`) and then does the rest. Check it against the live version. The check starts without the leftover, so also run the migration on a throwaway copy that has it.
+6. Never run `migrate:rollback` or a `down()`: it drops tables and columns that can hold new rows. Never start a full restore by itself: it loses every write since the backup, and it is always Seppo's decision.
+
+If a leftover is not compatible (a unique index or constraint that breaks writes of the old version), the check should have refused the release. Stop and ask Seppo before removing it.

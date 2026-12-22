@@ -60,6 +60,7 @@ for side in live release; do
 done
 # Production's own settings, so that a migration that asks for the environment gets that answer.
 git show "$RELEASE:config/deploy.yml" >"$WORK/deploy.yml" || stop "The release has no config/deploy.yml."
+# shellcheck disable=SC2034 # deploy_config reads it.
 DEPLOY_CONFIG="$WORK/deploy.yml"
 deploy_config env web >"$WORK/web.env" || stop "The web settings could not be read."
 
