@@ -19,6 +19,7 @@ class Settings:
     sentry_dsn: str | None
     environment: str
     task_queue: str = TASK_QUEUE
+    sentry_release: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -38,4 +39,6 @@ class Settings:
             # but reports as vps-test.
             environment=os.environ.get("SENTRY_ENVIRONMENT") or os.environ.get("APP_ENV", "local"),
             task_queue=os.environ.get("TEMPORAL_TASK_QUEUE", TASK_QUEUE),
+            # The full source commit, set in the production image (Dockerfile), as in Laravel.
+            sentry_release=os.environ.get("SENTRY_RELEASE") or None,
         )
