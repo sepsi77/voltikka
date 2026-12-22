@@ -51,7 +51,7 @@ class SellerSetIndexOperationService
         $stored = $this->storedRows($summary->date);
         $old = collect($stored)->groupBy('segment_key');
         $new = collect($summary->rows)->groupBy('segment_key');
-        $values = fn ($rows): string => $rows?->map(fn (array $row): string => sprintf('%.4f', $row['avg_value']))->implode('/') ?? 'none';
+        $values = fn ($rows): string => $rows?->map(fn (array $row): string => self::value($row['avg_value']) ?? 'null')->implode('/') ?? 'none';
 
         return [
             'digest' => $this->digest($summary, $stored),
@@ -243,10 +243,21 @@ class SellerSetIndexOperationService
                 ...array_diff_key($row, ['id' => true, 'created_at' => true, 'updated_at' => true]),
                 'stat_date' => substr((string) $row['stat_date'], 0, 10),
                 'basis_counts' => json_decode($row['basis_counts'] ?? 'null', true, flags: JSON_THROW_ON_ERROR),
-                'avg_value' => sprintf('%.4f', $row['avg_value']),
+                'avg_value' => self::value($row['avg_value']),
             ]))
             ->values()
             ->all();
+    }
+
+    /** Four decimals, as in the MySQL column. SQLite can hold more, and those stay visible. */
+    private static function value(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $value = (float) $value;
+
+        return round($value, 4) === $value ? sprintf('%.4f', $value) : json_encode($value, JSON_THROW_ON_ERROR);
     }
 
     private function encode(array $value): string

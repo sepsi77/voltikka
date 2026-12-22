@@ -56,16 +56,35 @@ watch_http() {
   done; rm /tmp/watch-end; echo end' "$2" >"$3" 2>&1 &
   WATCH_PID=$!
 }
-# watched_http CONTAINER FILE: sets WATCHED to the number of answers. It fails when one answer was not
-# a complete 200, or when the loop did not run until now (no closing record, or a failed exit).
+# watched_http CONTAINER FILE: sets WATCHED to the number of complete 200 answers. It fails when there is
+# none or another answer, or when the loop did not run until now (no closing record, or a failed exit).
 watched_http() {
   local code=0
   # Without the file the loop never ends, so do not wait for it then.
   docker exec "$1" touch /tmp/watch-end || { code=$?; kill "$WATCH_PID" 2>/dev/null || true; }
   wait "$WATCH_PID" || code=$?
   WATCH_PID=""
-  WATCHED="$(grep -c '^200 exit 0$' "$2" || true)"
-  [[ "$code" == 0 && "$WATCHED" -gt 0 && "$(tail -n 1 "$2")" == end && "$(grep -cvE '^(200 exit 0|end)$' "$2" || true)" == 0 ]]
+  WATCHED="$(awk '
+    ended || ($0 != "200 exit 0" && $0 != "end") { bad = 1 }
+    $0 == "end" { ended = 1; next }
+    { good++ }
+    END { print good + 0; exit (bad || !ended || !good) }' "$2")" || code=$?
+  [[ "$code" == 0 ]]
+}
+
+# succeeds_in_time SECONDS PAUSE COMMAND...: repeats COMMAND while it returns 1. It fails when COMMAND
+# returns anything else but 0, or when its success comes after SECONDS. No attempt starts after SECONDS.
+succeeds_in_time() {
+  local deadline=$((SECONDS + $1)) pause="$2" code
+  shift 2
+  while :; do
+    code=0
+    "$@" || code=$?
+    (( SECONDS <= deadline )) || return 1
+    [[ "$code" != 0 ]] || return 0
+    [[ "$code" == 1 ]] && (( SECONDS + pause <= deadline )) || return 1
+    sleep "$pause"
+  done
 }
 
 # clean_up STATUS PREFIX DIRECTORY: for an EXIT trap. Removes DIRECTORY and every container, volume and

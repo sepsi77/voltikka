@@ -42,10 +42,11 @@ container_log_command() {
   echo "docker logs --since 10m --tail 2000 \"\$($(running_ids "$1") | head -n 1)\" 2>&1"
 }
 
-# Laravel writes to one file on the volume that both roles mount. Only time and level leave the server.
+# Laravel writes to one file on the volume that both roles mount. Only the header of an error line leaves
+# the server. The filter is wider than Laravel's format, so that check_logs sees and refuses another one.
 # `end` proves that the whole read succeeded: pipefail, and only status 1 of grep means "no match".
 laravel_log_command() {
-  echo "docker exec \"\$($(running_ids "$1") | head -n 1)\" bash -o pipefail -c 'tail -n 20000 /app/storage/logs/laravel.log | { grep -aoE \"^\\[[0-9: -]+\\] [a-z]+\\.(ERROR|CRITICAL|ALERT|EMERGENCY):\" || [ \$? -eq 1 ]; } | tail -n 2000 && echo end'"
+  echo "docker exec \"\$($(running_ids "$1") | head -n 1)\" bash -o pipefail -c 'tail -n 20000 /app/storage/logs/laravel.log | { grep -aoE \"^\\[[^]]{1,40}\\] ([^ ]{1,40}\\.)?(ERROR|CRITICAL|ALERT|EMERGENCY):?\" || [ \$? -eq 1 ]; } | tail -n 2000 && echo end'"
 }
 
 MODE=""; TAG=""; ROLE=""; MIGRATIONS=""
@@ -215,14 +216,15 @@ check_pollers() {
 }
 
 check_logs() {
-  local role log count
+  local role log count code
   for role in ${ROLE:-web worker}; do
     if ! log="$(production_read "$(container_log_command "$role")")"; then
       failed "Error lines, ${role} container" "the log could not be read"; continue
     fi
-    # Status 1 is "no match"; anything above is an error of grep itself.
-    count="$(grep -cE '(^|[^A-Za-z])(ERROR|CRITICAL|ALERT|EMERGENCY|FATAL)([^A-Za-z]|$)|PHP (Fatal|Parse) error|"level":"(error|fatal|panic)"' <<<"$log")"
-    if (( $? > 1 )); then
+    # grep prints 0 and returns 1 for "no match". Every other pair is an error of the search itself.
+    code=0
+    count="$(grep -cE '(^|[^A-Za-z])(ERROR|CRITICAL|ALERT|EMERGENCY|FATAL)([^A-Za-z]|$)|PHP (Fatal|Parse) error|"level":"(error|fatal|panic)"' <<<"$log")" || code=$?
+    if [[ ! "$code:$count" =~ ^(0:[1-9][0-9]*|1:0)$ ]]; then
       failed "Error lines, ${role} container" "the log could not be searched"; continue
     fi
     ok "Error lines, ${role} container" "${count} in the last 10 min (at most 2,000 lines read)"

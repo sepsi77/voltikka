@@ -158,15 +158,18 @@ healthy() {
   if [[ "$1" == web* ]]; then [[ "$(http_status "$P-$1" "$HEALTH_URL" "$HEALTH_TIMEOUT")" == 200 ]]
   else [[ "$(docker inspect -f '{{.State.Health.Status}}' "$P-$1")" == healthy ]]; fi
 }
+# 0 healthy, 1 not yet, 2 never: the container stopped and Docker started it again.
+healthy_now() {
+  ! healthy "$1" || return 0
+  [[ "$(docker inspect -f '{{.RestartCount}}' "$P-$1")" == 0 ]] || return 2
+  return 1
+}
 wait_healthy() {
-  local deadline=$((SECONDS + DEPLOY_TIMEOUT)) pause=1
+  local pause=1
   [[ "$1" != web* ]] || pause="$HEALTH_INTERVAL"
-  until healthy "$1"; do
-    if (( SECONDS > deadline )) || [[ "$(docker inspect -f '{{.RestartCount}}' "$P-$1")" != 0 ]]; then
-      logs "$1"; fail "$1 did not become healthy: ${HEALTH_URL#http://localhost} must answer 200 within $HEALTH_TIMEOUT s (web), in the first $DEPLOY_TIMEOUT s"
-    fi
-    sleep "$pause"
-  done
+  if ! succeeds_in_time "$DEPLOY_TIMEOUT" "$pause" healthy_now "$1"; then
+    logs "$1"; fail "$1 did not become healthy: ${HEALTH_URL#http://localhost} must answer 200 within $HEALTH_TIMEOUT s (web), in the first $DEPLOY_TIMEOUT s"
+  fi
 }
 stop_role() { # as Kamal: SIGTERM, then the role's stop_timeout
   local seconds="$WEB_STOP"
@@ -457,7 +460,10 @@ ok "injected (b), fix forward: a new migration that creates the table only when 
 UNIQUE="Schema::table('page_feedback', fn (Blueprint \$table) => \$table->unique('page_path', 'rehearsal_unique'));"
 injected "$UNIQUE" >"$WORK/clone/laravel/database/migrations/2099_01_01_000001_code_only.php"
 in_clone commit --quiet -am 'Injected unique index'
-if CHECK="$(cd "$WORK/clone" && "$ROOT_DIR/scripts/check-release-migrations.sh" "$NEW_COMMIT" HEAD 2>&1)"; then fail "the migration check accepted a unique index"; fi
+CHECK_CODE=0
+CHECK="$(cd "$WORK/clone" && "$ROOT_DIR/scripts/check-release-migrations.sh" "$NEW_COMMIT" HEAD 2>&1)" || CHECK_CODE=$?
+[[ "$CHECK_CODE" == 1 ]] || fail "the migration check must refuse a unique index with exit 1, not $CHECK_CODE: $CHECK"
+[[ "$CHECK" != *'CLEANUP FAILED'* ]] || fail "the migration check left something behind: $CHECK"
 REASON="$(grep -o 'unique index: .*' <<<"$CHECK" | head -n 1)"
 [[ -n "$REASON" ]] || fail "the migration check gave another reason: $CHECK"
 migration_set unique_index "$UNIQUE"

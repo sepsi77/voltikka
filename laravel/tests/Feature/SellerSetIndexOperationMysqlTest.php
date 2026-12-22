@@ -107,10 +107,21 @@ class SellerSetIndexOperationMysqlTest extends TestCase
         $this->assertAnotherMetricIsIndependent(self::DATE, self::OPERATION);
     }
 
-    /** The column stores 8.0449999 as 8.0450. At two decimals that is 8.05, not 8.04. */
-    public function test_the_preview_has_the_value_that_mysql_stores_at_a_rounding_boundary(): void
+    /** @return array<string, array{float, float, float, string}> */
+    public static function roundingBoundaries(): array
     {
-        foreach (['fixed_term' => 8.0, 'open_ended' => 8.0, 'market_reset' => 8.22] as $family => $rate) {
+        return [
+            // At two decimals this is 8.05, not 8.04.
+            '8.0449999' => [8.0, 8.0, 8.22, '8.0450'],
+            // The float is just below the half tick, its 14 digits are on it.
+            '7.5749499999999994' => [8.03, 7.1199, 7.1199, '7.5750'],
+        ];
+    }
+
+    #[DataProvider('roundingBoundaries')]
+    public function test_the_preview_has_the_value_that_mysql_stores_at_a_rounding_boundary(float $fixed, float $open, float $reset, string $overall): void
+    {
+        foreach (['fixed_term' => $fixed, 'open_ended' => $open, 'market_reset' => $reset] as $family => $rate) {
             foreach ([1, 2, 3] as $number) {
                 $this->seedIndexEvidence(self::DATE, $family.$number, $family, $rate);
             }
@@ -120,7 +131,7 @@ class SellerSetIndexOperationMysqlTest extends TestCase
         $this->assertSame(0, $this->applyOperation(self::DATE, self::OPERATION, $this->previewDigest(self::DATE)), Artisan::output());
         $stored = collect($this->statisticsRows())->pluck('avg_value', 'segment_key');
 
-        $this->assertSame('8.0450', $stored['seller_set_overall']);
+        $this->assertSame($overall, $stored['seller_set_overall']);
         $this->assertEquals($stored->map(floatval(...))->sortKeys(), $previewed->sortKeys());
     }
 

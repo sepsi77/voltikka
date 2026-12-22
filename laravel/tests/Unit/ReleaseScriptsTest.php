@@ -317,7 +317,8 @@ class ReleaseScriptsTest extends TestCase
             'a stale or foreign poller' => ['after', ['pollers' => 1], '| Worker pollers | FAILED |'],
             'poller output that proves nothing' => ['after', ['pollers' => ''], '| Worker pollers | FAILED |'],
             'an unreadable container log' => ['after --role web', ['container-log' => 255], '| Error lines, web container | FAILED |'],
-            'a container log that cannot be searched' => ['after --role web', ['grep-fails' => ''], '| Error lines, web container | FAILED | the log could not be searched |'],
+            'a container log that is not searched to its end' => ['after --role web', ['grep-fails' => '1'], '| Error lines, web container | FAILED | the log could not be searched |'],
+            'a container log that cannot be searched' => ['after --role web', ['grep-fails' => '2'], '| Error lines, web container | FAILED | the log could not be searched |'],
             'a cut-off application log' => ['after', ['laravel-log' => '[2026-12-23 10:55:00] production.ERROR:'], '| Error lines, laravel.log | FAILED |'],
             'an empty answer for the application log' => ['after', ['laravel-log' => ''], '| Error lines, laravel.log | FAILED |'],
             'an unknown line in the application log' => ['after', ['laravel-log' => "[2026-12-23 10:55] production.ERROR:\nend"], '| Error lines, laravel.log | FAILED |'],
@@ -339,6 +340,7 @@ class ReleaseScriptsTest extends TestCase
         [$exit, $output] = $this->check('after OLD');
 
         $this->assertStringContainsString('| Error lines, laravel.log | '.$row, $output);
+        $this->assertStringNotContainsString('secret', $output);
         $this->assertSame(str_starts_with($row, 'OK') ? 0 : 1, $exit, $output);
     }
 
@@ -351,6 +353,8 @@ class ReleaseScriptsTest extends TestCase
         return [
             'one error' => [['laravel.log' => $log], 'OK | 1 in'],
             'no match' => [['laravel.log' => "nothing here\n"], 'OK | 0 in'],
+            'another time format' => [['laravel.log' => $log."[2026-12-23T10:57:00.123456+00:00] production.ERROR: secret\n"], 'FAILED'],
+            'no channel name' => [['laravel.log' => "[2026-12-23 10:57:00] ERROR: secret\n"], 'FAILED'],
             'no file' => [[], 'FAILED'],
             'tail breaks off' => [['laravel.log' => $log, 'server/tail' => "#!/bin/bash\n{$real('tail')}\nexit 1\n"], 'FAILED'],
             'grep breaks off' => [['laravel.log' => $log, 'server/grep' => "#!/bin/bash\n{$real('grep')}\nexit 2\n"], 'FAILED'],
@@ -627,7 +631,7 @@ class ReleaseScriptsTest extends TestCase
             BASH,
             'git' => $real('git', 'if [[ -f "$FAKE/git-$1-fails" ]]; then "$real" "$@"; exit 128; fi'),
             // Only the search in the container log fails.
-            'grep' => $real('grep', 'if [[ "$1" == -cE && -f "$FAKE/grep-fails" ]]; then exit 2; fi'),
+            'grep' => $real('grep', 'if [[ "$1" == -cE && -f "$FAKE/grep-fails" ]]; then exit "$(cat "$FAKE/grep-fails")"; fi'),
             'kamal' => <<<'BASH'
             echo "$*" >> "$FAKE/calls.kamal"
             case "$*" in *'--roles worker') ;; *) cp "$FAKE/web.deployed" "$FAKE/web" ;; esac

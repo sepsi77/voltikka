@@ -11,7 +11,7 @@ class MysqlReleasePathsScriptTest extends TestCase
     public function test_a_cached_config_cannot_redirect_the_migration_to_another_database(): void
     {
         $directory = sys_get_temp_dir().'/voltikka-release-tests-script-'.bin2hex(random_bytes(6));
-        mkdir($directory);
+        mkdir($directory, 0700);
         $this->beforeApplicationDestroyed(fn () => (new Filesystem)->deleteDirectory($directory));
 
         // A server that starts at once; nothing listens on its port, so the migration must fail.
@@ -22,7 +22,14 @@ class MysqlReleasePathsScriptTest extends TestCase
         touch($sentinel);
         $config = config()->all();
         $config['database']['default'] = 'sqlite';
-        $config['database']['connections']['sqlite']['database'] = $sentinel;
+        $config['database']['connections']['sqlite'] = ['url' => null, 'database' => $sentinel] + $config['database']['connections']['sqlite'];
+        // A developer's .env can hold real secrets, and this file goes to the temporary directory.
+        array_walk_recursive($config, function (mixed &$value, int|string $key): void {
+            if (is_string($value) && preg_match('/key|secret|password|token|dsn|username|credential/i', (string) $key)) {
+                $value = '';
+            }
+        });
+        $config['app']['key'] = 'base64:'.base64_encode(str_repeat('x', 32));
         file_put_contents($directory.'/cached-config.php', '<?php return '.var_export($config, true).';');
 
         $process = new Process([base_path('../scripts/test-mysql-release-paths.sh')], env: [

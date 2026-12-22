@@ -481,8 +481,10 @@ class SellerSetEnergyPriceIndexService
             'consumption_kwh' => null,
             'min_value' => null,
             'p20_value' => null,
-            // The scale of the column. MySQL rounds to it; a preview must show and hash the stored value.
-            'avg_value' => round($value, 4),
+            // The value that MySQL stores in this column, so that a preview shows and hashes it. PDO binds a
+            // float as text of 14 digits and MySQL rounds that text: 7.5749499999999994 becomes 7.5750, but
+            // round() of the float gives 7.5749. Keep the cast, or the published index changes.
+            'avg_value' => round((float) (string) $value, 4),
             'median_value' => null,
             'p80_value' => null,
             'max_value' => null,

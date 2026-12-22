@@ -98,8 +98,12 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
                 }
                 Schema::table('children', fn (Blueprint $table) => $table->string('code', 50)->change());
                 Schema::table('a', fn (Blueprint $table) => $table->string('label', 20)->nullable()->after('code'));
-                Schema::table('a', fn (Blueprint $table) => $table->integer('amount')->default(0));
-                Schema::table('a', fn (Blueprint $table) => $table->index(['code', 'note'], 'a_code_note'));
+                if (! Schema::hasColumn('a', 'amount')) {
+                    Schema::table('a', fn (Blueprint $table) => $table->integer('amount')->default(0));
+                }
+                if (! Schema::hasIndex('a', 'a_code_note')) {
+                    Schema::table('a', fn (Blueprint $table) => $table->index(['code', 'note'], 'a_code_note'));
+                }
                 }
 
                 private function addNote(string $name, bool $nullable = true): void
@@ -109,7 +113,7 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
                     }
                 PHP,
             // Its drop is only in down(), which a release never runs.
-            '2026_02_01_000002_another_table' => "Schema::create('second', fn (Blueprint \$table) => \$table->id());",
+            '2026_02_01_000002_empty_parentheses' => "Schema::create('second', fn (Blueprint \$table) => \$table->id());",
         ]);
 
         $this->assertSame(0, $exit, $output);
@@ -161,6 +165,23 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
         }
     }
 
+    public function test_a_read_by_other_code_of_the_release_is_refused(): void
+    {
+        [$exit, $output] = $this->check(['2026_02_01_000001_plain' => "Schema::create('later', fn (Blueprint \$t) => \$t->id());"], listener: <<<'PHP'
+            $size = DB::table('information_schema.tables')->where('table_name', 'parents')->value('table_rows');
+            if ($size > 0 || DB::table('parents')->exists()) {
+                DB::table('parents')->update(['note' => 'x']);
+            }
+            PHP);
+
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('### `2026_02_01_000001_plain`: NOT SAFE', $output);
+        $this->assertStringContainsString('new table `later`', $output);
+        foreach (['table_rows', 'from `parents`'] as $read) {
+            $this->assertMatchesRegularExpression('/^- \*\*not safe\*\*, read: not a read of Laravel.*\n  ```sql\n.*'.preg_quote($read, '/').'/m', $output);
+        }
+    }
+
     public function test_a_failure_after_the_first_change_is_refused_and_names_what_is_left(): void
     {
         [$exit, $output] = $this->check([
@@ -203,10 +224,39 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^all [1-9]\n$/', $this->bash(sprintf($watch, "$url/ok"))[1]);
         $this->assertSame("failed\n", $this->bash(sprintf($watch, "$url/cut"))[1]);
-        // The connection to the container ends after one good answer.
-        foreach ([0, 1] as $exit) {
-            $this->fakeDocker("[ \"\$3\" = sh ] && { echo '200 exit 0'; exit $exit; }; [ \"\$3\" = touch ] || exit 9");
-            $this->assertSame("failed\n", $this->bash(sprintf($watch, "$url/ok"))[1]);
+        // [what the loop wrote, its exit code, the verdict]. Without `end`, the connection to the container broke.
+        foreach ([
+            ['200 exit 0\nend\n', 0, 'all 1'],
+            ['200 exit 0\nend\n', 1, 'failed'],
+            ['200 exit 0\n', 0, 'failed'],
+            ['200 exit 0\n', 1, 'failed'],
+            ['end\n', 0, 'failed'],
+            ['200 exit 0\n500 exit 0\nend\n', 0, 'failed'],
+            ['200 exit 0\nend\n200 exit 0\n', 0, 'failed'],
+        ] as [$record, $exit, $verdict]) {
+            $this->fakeDocker("[ \"\$3\" = sh ] && { printf '$record'; exit $exit; }; [ \"\$3\" = touch ] || exit 9");
+            $this->assertSame("$verdict\n", $this->bash(str_replace('sleep 2; ', '', sprintf($watch, "$url/ok")))[1], "$record exit $exit");
+        }
+    }
+
+    public function test_a_success_after_the_time_limit_is_a_failure(): void
+    {
+        // Assigning SECONDS moves bash's own clock, so nothing here waits.
+        $try = 'tries=0; sleep() { SECONDS=$((SECONDS + $1)); }
+            attempt() { tries=$((tries + 1)); SECONDS=$((SECONDS + $1)); [[ "$tries" -lt "$2" ]] || return "$3"; return 1; }
+            if succeeds_in_time %s; then echo "in time, $tries"; else echo "failed, $tries"; fi';
+        $limit = trim($this->bash('deploy_config get deploy_timeout')[1]);
+        $this->assertGreaterThan(100, (int) $limit);
+
+        // Arguments of attempt: its duration, the attempt that ends the wait, and the result of that one.
+        foreach ([
+            "$limit 5 attempt ".($limit - 5).' 1 0' => 'in time, 1',
+            "$limit 5 attempt ".($limit + 5).' 1 0' => 'failed, 1',
+            '100 5 attempt 1 10 0' => 'in time, 10',
+            '100 5 attempt 1 99 0' => 'failed, 17',
+            '100 5 attempt 1 3 2' => 'failed, 3',
+        ] as $arguments => $result) {
+            $this->assertSame("$result\n", $this->bash(sprintf($try, $arguments))[1], $arguments);
         }
     }
 
@@ -267,7 +317,8 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
     /** A local server in place of a web container: `docker exec NAME command` runs the command here. */
     private function webServer(): string
     {
-        $this->fakeDocker('shift 2; exec "$@"');
+        // The marker file of watch_http is in the container's /tmp, not in the one of this machine.
+        $this->fakeDocker('shift 2; exec "${@//\/tmp\/watch-end/'.$this->work.'/watch-end}"');
         file_put_contents("$this->work/router.php", <<<'PHP'
             <?php
             $_SERVER['REQUEST_URI'] !== '/slow' || sleep(2);
@@ -287,12 +338,34 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
     /**
      * @param  array<string, string>  $release  migration name => body of up(), on top of the live ones
      * @param  array<string, string>  $onlyLive
+     * @param  string  $listener  code of the release that runs after each migration
      * @return array{int, string}
      */
-    private function check(array $release, array $onlyLive = []): array
+    private function check(array $release, array $onlyLive = [], string $listener = ''): array
     {
         $this->app('live', self::LIVE + $onlyLive);
         $this->app('release', $release + self::LIVE);
+        if ($listener !== '') {
+            file_put_contents("$this->work/release/app/Services/ListensToMigrations.php", <<<PHP
+                <?php
+                namespace App\Services;
+                use Illuminate\Database\Events\MigrationEnded;
+                use Illuminate\Support\Facades\DB;
+                use Illuminate\Support\Facades\Event;
+                class ListensToMigrations extends \Illuminate\Support\ServiceProvider
+                {
+                    public function boot(): void
+                    {
+                        Event::listen(MigrationEnded::class, function (): void {
+                            $listener
+                        });
+                    }
+                }
+                PHP);
+            $providers = "$this->work/release/bootstrap/providers.php";
+            file_put_contents($providers, preg_replace('/\];\s*$/', "    App\\\\Services\\\\ListensToMigrations::class,\n];\n", file_get_contents($providers), count: $added));
+            $this->assertSame(1, $added);
+        }
         file_put_contents($this->work.'/env', "APP_ENV=production\nDB_CONNECTION=mysql\nCACHE_STORE=redis\n");
 
         $process = new Process(
@@ -337,13 +410,14 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
             PHP);
         foreach ($migrations as $name => $up) {
             $import = str_contains($up, 'DB::') ? 'use Illuminate\Support\Facades\DB;' : '';
+            $parentheses = str_contains($name, 'empty_parentheses') ? '()' : '';
             file_put_contents("$app/database/migrations/$name.php", <<<PHP
                 <?php
                 use Illuminate\Database\Migrations\Migration;
                 use Illuminate\Database\Schema\Blueprint;
                 $import
                 use Illuminate\Support\Facades\Schema;
-                return new class extends Migration
+                return new class$parentheses extends Migration
                 {
                     public function up(): void
                     {

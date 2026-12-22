@@ -14,10 +14,12 @@
  * 2. Both databases get the live migrations, with the live code.
  * 3. The release code runs `artisan migrate` on `voltikka` while the general log is on.
  * 4. Each logged statement runs again on `voltikka_replay`, where the schema before and after it
- *    shows its real effect. Only effects on the allow-list are safe. DDL on an existing table runs
- *    there with ALGORITHM=INSTANT, else with ALGORITHM=INPLACE, LOCK=NONE: MySQL must accept one of
- *    them on the empty copy. The original statement names no option, so this shows neither the lock
- *    that it takes in production nor how long it waits or runs.
+ *    shows its real effect. Only effects on the allow-list are safe, and only the reads of Laravel's own
+ *    migrator and Schema: other code of the release, such as an event listener, also runs with
+ *    `artisan migrate`, and a branch on what it reads can take another way in production. DDL on an
+ *    existing table runs there with ALGORITHM=INSTANT, else with ALGORITHM=INPLACE, LOCK=NONE: MySQL
+ *    must accept one of them on the empty copy. The original statement names no option, so this shows
+ *    neither the lock that it takes in production nor how long it waits or runs.
  */
 const DATABASE = 'voltikka';
 const REPLAY = 'voltikka_replay';
@@ -53,6 +55,18 @@ const PLAIN_TOKENS = [
     T_IS_EQUAL, T_IS_NOT_EQUAL, T_IS_IDENTICAL, T_IS_NOT_IDENTICAL, T_IS_SMALLER_OR_EQUAL, T_IS_GREATER_OR_EQUAL,
 ];
 const PLAIN_CHARACTERS = ';,(){}[]=.?:!<>+-*/%"';
+
+/**
+ * The reads of the migrator and of the listed Schema calls, as MySqlGrammar and DatabaseMigrationRepository
+ * write them. Another form in a new Laravel version is refused until it is added here.
+ */
+const READS = [
+    "select exists (select 1 from information_schema.tables where table_schema = SCHEMA and table_name = NAME and table_type in ('BASE TABLE', 'SYSTEM VERSIONED')) as `exists`",
+    'select column_name as `name`, data_type as `type_name`, column_type as `type`, collation_name as `collation`, is_nullable as `nullable`, column_default as `default`, column_comment as `comment`, generation_expression as `expression`, extra as `extra` from information_schema.columns where table_schema = SCHEMA and table_name = NAME order by ordinal_position asc',
+    'select index_name as `name`, group_concat(column_name order by seq_in_index) as `columns`, index_type as `type`, not non_unique as `unique` from information_schema.statistics where table_schema = SCHEMA and table_name = NAME group by index_name, index_type, non_unique',
+    'select `migration` from `migrations` order by `batch` asc, `migration` asc',
+    'select max(`batch`) as `aggregate` from `migrations`',
+];
 
 /** The check itself cannot run: exit 2, without a verdict. */
 function stop(string $message): never
@@ -117,7 +131,8 @@ function notPlain(string $source): array
             $token->id < 256 ? ! str_contains(PLAIN_CHARACTERS, $text) : ! $token->is(PLAIN_TOKENS) => "uses `$text`",
             $token->is('(') => $before->is([T_VARIABLE, T_CONSTANT_ENCAPSED_STRING, ')', ']', '}', '"']) ? 'calls a function by a computed name' : null,
             $token->is(T_NEW) => $after->is(T_CLASS) ? null : "makes a new `{$after->text}`",
-            $token->is(T_CLASS) => $before->is(T_NEW) && $after->is(T_EXTENDS) && $at($i + 2)->is('Migration') ? null : 'has another class than the anonymous migration',
+            // `class extends Migration` or `class() extends Migration`.
+            $token->is(T_CLASS) => $before->is(T_NEW) && preg_match('/^(\(\))?extendsMigration$/', implode('', array_map(fn (int $next): string => $at($i + $next)->text, $after->is('(') ? [1, 2, 3, 4] : [1, 2]))) ? null : 'has another class than the anonymous migration',
             $token->is(T_VARIABLE) => match (true) {
                 $text === '$this' => $after->is(T_OBJECT_OPERATOR) ? null : 'uses `$this` as a value',
                 $text === '$GLOBALS' || str_starts_with($text, '$_') => "reads `$text`",
@@ -291,9 +306,13 @@ final class Replay
         if (preg_match("/^(use `\w+`|set names '\w+' collate '\w+'(, session sql_mode='[\w,]*')?)$/i", $sql)) {
             return [true, 'session', 'connection setting'];
         }
-        // A plain schema migration has no reads of its own: only Schema's and the migrator's.
+        foreach (READS as $read) {
+            if (preg_match('/^'.strtr(preg_quote($read, '/'), ['SCHEMA' => "(schema\(\)|'\w+')", 'NAME' => "'\w+'"]).'$/', $sql)) {
+                return [true, 'read', 'reads the schema or the ledger'];
+            }
+        }
         if (preg_match('/^select\b/i', $sql)) {
-            return [true, 'read', 'reads the schema or the ledger'];
+            return [false, 'read', 'not a read of Laravel\'s migrator or Schema: what the release does with the answer in production is unknown'];
         }
         if (preg_match("/^insert into `migrations` \(`migration`, `batch`\) values \('[^']+', \d+\)$/i", $sql)) {
             $this->run($sql);
@@ -495,6 +514,7 @@ Limits of this check:
 - The copy has no rows. "MySQL accepts it with ..." says only that: with the named option, MySQL runs the statement on this empty copy. The migration itself names no option. The check shows neither the lock that MySQL takes in production, nor the wait for open transactions on the table (later queries on it then wait too), nor how long an index build or table rebuild lasts. That needs a copy with production-size data.
 - The start schema comes from the live commit's migration files. A difference in production (manual change, leftover of a failed migration) is not visible here.
 - The migrations ran with the plain settings of the web role in `config/deploy.yml`, without the secrets, and with this machine's PHP version.
+- Other code of the release that runs with `artisan migrate` (service providers, event listeners) is seen only through its SQL on this copy. A branch on a setting or on an HTTP answer is not visible.
 - It checks the Laravel migrations only, not the SQLite migrations of press-db. That the old version works on the new schema is for `scripts/rehearse-release.sh`.
 
 LIMITS;

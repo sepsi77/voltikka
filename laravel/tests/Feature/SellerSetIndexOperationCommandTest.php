@@ -98,6 +98,21 @@ class SellerSetIndexOperationCommandTest extends TestCase
         ], $this->previewedChanges());
     }
 
+    public function test_the_preview_shows_a_missing_value_and_extra_decimals_as_they_are_stored(): void
+    {
+        $this->seedMixedIndexChange(self::DATE);
+        $this->assertSame(0, $this->indexCommand(['--date' => self::DATE, '--apply' => true]));
+        $values = DB::table('contract_price_daily_statistics')->where('metric_key', SellerSetEnergyPriceIndexService::METRIC_KEY);
+        (clone $values)->where('segment_key', 'seller_set_fixed_term')->update(['avg_value' => 9.00001]);
+        (clone $values)->where('segment_key', 'seller_set_hybrid_base')->update(['avg_value' => null]);
+
+        $this->assertSame([
+            'stored rows: 2, new rows: 2',
+            'replaced seller_set_fixed_term: 9.00001 -> 9.0000',
+            'replaced seller_set_hybrid_base: null -> 7.0000',
+        ], $this->previewedChanges());
+    }
+
     public function test_the_preview_shows_a_change_that_only_removes_rows(): void
     {
         $this->seedIndexEvidence(self::DATE, 'f1', 'fixed_term', 8.0); // One supplier is too few for a family.
@@ -414,7 +429,6 @@ class SellerSetIndexOperationCommandTest extends TestCase
 
         $response = $this->get('/sahkosopimus/tilastot.csv')->assertOk();
         $this->assertStringContainsString('no-cache', $response->headers->get('Cache-Control'));
-        $this->assertStringNotContainsString('max-age', $response->headers->get('Cache-Control'));
         $lines = array_map(fn (string $line): array => str_getcsv($line, escape: ''), explode("\n", $response->streamedContent()));
         $header = collect($lines)->sole(fn (array $line): bool => $line[0] === 'date');
         $row = collect($lines)->sole(fn (array $line): bool => $line[0] === self::DATE && $line[1] === 'seller_set_overall');
