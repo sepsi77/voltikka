@@ -937,6 +937,7 @@ async def test_a_date_bound_replay_of_today_passes_the_date_to_the_store(env):
 # at 09:16, after the old 09:15 weather gate start). Only the 09:16 one fails without the patch: the
 # replay does not compare timer durations, and only there the old code sets no weather start timer.
 
+# s_weekly_refit_partial: cbfd30bc, staged Fingrid store returned fetch_incomplete before refit retries.
 HISTORIES = Path(__file__).parent / "histories"
 # No workflow_failure_exception_types here: with [Exception], a nondeterminism error fails the
 # replayed workflow instead of raising, and replay_workflow() never returns.

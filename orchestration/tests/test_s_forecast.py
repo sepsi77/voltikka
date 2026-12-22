@@ -763,15 +763,19 @@ async def test_model_failure_is_one_issue_with_its_error_key(env):
     assert unscored.reports[0].facts["error"] == "test_error"
 
 
-async def run_refit(env, fake: FakeCommands, run_date: str):
+async def run_refit(env, fake: FakeCommands, run_date: str, *, replay=False):
     async with Worker(
         env.client, task_queue=QUEUE, workflows=[SWeeklyRefit],
         activities=[fake.run_command, fake.report_issue],
         workflow_failure_exception_types=[Exception],
     ):
-        return await env.client.execute_workflow(
+        handle = await env.client.start_workflow(
             SWeeklyRefit.run, SRefitInput(run_date), id=f"r-{uuid.uuid4()}", task_queue=QUEUE
         )
+        result = await handle.result()
+    if replay:
+        await Replayer(workflows=PRODUCTION_WORKFLOWS).replay_workflow(await handle.fetch_history())
+    return result
 
 
 async def test_refit_runs_after_the_fingrid_fetch_and_keeps_the_old_version_on_failure(env):
@@ -817,11 +821,23 @@ async def test_a_refit_whose_fingrid_store_fails_keeps_the_old_version(env):
 
 
 async def test_refit_retries_partial_fingrid_download_before_training(env):
-    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete"
-                        if line == store("fingrid:fetch") and now == "10:52" else None)
-    result = await run_refit(env, fake, await tomorrow(env))
+    replacement = PAYLOAD_PATH.replace("run-1", "run-2")
+    digest = "ab" * 32
+
+    def partial_first_payload(line, now):
+        if line == store("fingrid:fetch"):
+            fake.fetch_result = {"status": "fetched", "step": "fetch",
+                                 "payload": {"path": replacement, "sha256": digest, "size": 12}}
+            return "fetch_incomplete"
+        return None
+
+    fake = FakeCommands(errors=partial_first_payload)
+    result = await run_refit(env, fake, await tomorrow(env), replay=True)
     assert fake.times(fetch("fingrid:fetch")) == ["10:52", "11:02"]
-    assert fake.names()[:4] == [fetch("fingrid:fetch"), store("fingrid:fetch")] * 2
+    assert fake.names()[:4] == [
+        fetch("fingrid:fetch"), store("fingrid:fetch"), fetch("fingrid:fetch"),
+        f"fingrid:fetch --from-payload={replacement} --payload-sha256={digest}",
+    ]
     assert not fake.requests[3].skip_superseded
     assert [args[0] for _, args, _ in fake.calls[4:]] == ["train", "activate"]
     assert result.status == "activated" and not fake.reports
