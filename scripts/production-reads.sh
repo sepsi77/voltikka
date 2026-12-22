@@ -75,21 +75,44 @@ image_digest() {
   echo "$digest"
 }
 
-# The full source commit of deploy-NNNNNN-<sha12>. Fails when this clone does not have it.
+valid_tag() {
+  [[ "$1" =~ ^deploy-[0-9]{6}-[0-9a-f]{12}$ ]]
+}
+
+# Every source check compares with this fresh origin/main.
+fetch_main() {
+  git fetch --quiet origin main && return 0
+  PROBLEM="origin/main could not be fetched"; return 1
+}
+
+# source_commit TAG: sets COMMIT to the full source commit of deploy-NNNNNN-<sha12>, or PROBLEM. The
+# commit must be on origin/main (call fetch_main first). An older one is valid: a rollback needs it.
 source_commit() {
-  local commit
-  commit="$(git rev-parse --verify --quiet "${1##*-}^{commit}")" || return 1
-  [[ "$commit" == "${1##*-}"* ]] || return 1
-  echo "$commit"
+  COMMIT=""; PROBLEM=""
+  if ! valid_tag "$1"; then
+    PROBLEM="'$1' is not a deploy-NNNNNN-<sha12> tag"; return 1
+  fi
+  if ! COMMIT="$(git rev-parse --verify --quiet "${1##*-}^{commit}")" || [[ "$COMMIT" != "${1##*-}"* ]]; then
+    PROBLEM="this clone does not have the source commit ${1##*-} of $1"; return 1
+  fi
+  if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+    PROBLEM="the source commit ${1##*-} of $1 is not on origin/main"; return 1
+  fi
+}
+
+# Every line is one migration name.
+migration_names() {
+  local LC_ALL=C name
+  while IFS= read -r name; do
+    [[ "$name" =~ ^[0-9]{4}(_[0-9]{2}){2}_[0-9]{6}_[A-Za-z0-9_]+$ ]] || return 1
+  done <<<"$1"
 }
 
 # Sorted names, one per line, from the --migrations list a,b. Fails on anything else.
 migration_list() {
   local names
-  names="$(tr ',' '\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort -u)"
-  if [[ -n "$names" ]] && grep -qvE '^[0-9]{4}(_[0-9]{2}){2}_[0-9]{6}_[A-Za-z0-9_]+$' <<<"$names"; then
-    return 1
-  fi
+  names="$(tr ',' '\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort -u)" || return 1
+  [[ -z "$names" ]] || migration_names "$names" || return 1
   echo "$names"
 }
 
@@ -99,14 +122,20 @@ migration_list() {
 pending_migrations() {
   local files ledger
   PENDING=""; PROBLEM=""
-  files="$(git ls-tree --name-only "$1" -- laravel/database/migrations/ | sed -n 's#.*/\([^/]*\)\.php$#\1#p' | LC_ALL=C sort)"
-  if [[ -z "$files" ]]; then
+  # Git puts a path with an unusual character in quotes, so its line ends in .php" and is refused below.
+  if ! files="$(git ls-tree --name-only "$1" -- laravel/database/migrations/)" \
+    || ! files="$(sed -n -e 's#^.*/##' -e '/\.php"*$/p' <<<"$files" | sed 's/\.php$//' | LC_ALL=C sort)" || [[ -z "$files" ]]; then
     PROBLEM="the migration files of commit $1 could not be read"; return 1
   fi
-  if ! ledger="$(production_read "$MIGRATIONS_COMMAND")" || [[ -z "$ledger" ]] || ! ledger="$(migration_list "$ledger")"; then
+  if ! migration_names "$files"; then
+    PROBLEM="commit $1 has a migration file with an unsupported name (YYYY_MM_DD_NNNNNN_ and then only A-Z, a-z, 0-9 and _)"; return 1
+  fi
+  if ! ledger="$(production_read "$MIGRATIONS_COMMAND")" || ! migration_names "$ledger" || ! ledger="$(LC_ALL=C sort -u <<<"$ledger")"; then
     PROBLEM="the live migrations table could not be read"; return 1
   fi
-  PENDING="$(LC_ALL=C comm -23 <(echo "$files") <(echo "$ledger"))"
+  if ! PENDING="$(LC_ALL=C comm -23 <(echo "$files") <(echo "$ledger"))"; then
+    PROBLEM="the migration files and the live migrations table could not be compared"; return 1
+  fi
 }
 
 # migrations_approved ROLE COMMIT EXPECTED: the pending set equals the approved list, or PROBLEM.
@@ -125,6 +154,14 @@ one_line() {
   if [[ -z "$1" ]]; then echo "none"; else tr '\n' ',' <<<"$1" | sed 's/,$//; s/,/, /g'; fi
 }
 
+# health_status TAG: prints the HTTP status of /up. Succeeds only for 200 in a complete transfer: curl
+# can print 200 and still fail when the answer breaks off.
 health_status() {
-  curl -s --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' "${HEALTH_URL}?deploy=$1" || true
+  local status code=0
+  status="$(curl -s --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' "${HEALTH_URL}?deploy=$1")" || code=$?
+  if (( code != 0 )); then
+    echo "${status:-no status}, curl exit ${code}"; return 1
+  fi
+  echo "${status:-no status}"
+  [[ "$status" == 200 ]]
 }

@@ -12,7 +12,8 @@ both roles (web and worker) get the tag. This is a PRODUCTION MUTATION: get expl
 confirmation first.
 
 The script:
-- refuses `latest` and any tag that is not deploy-NNNNNN-<sha12>
+- refuses `latest`, any other tag that is not deploy-NNNNNN-<sha12>, and a tag whose source commit
+  is not on origin/main
 - refuses a checkout whose HEAD is not on origin/main, or that has local changes in config/ or
   .kamal/: Kamal reads the deploy config and the secret list from this checkout
 - when the worker role is deployed: refuses to run between 04:00 and 09:00 Europe/Helsinki,
@@ -28,7 +29,7 @@ The script:
   option, none may be pending: a web container applies them on start. --role worker takes no
   --migrations: the web role owns migrations
 - asks for the word "deploy" unless --yes is given
-- repeats the checkout, digest and migration checks just before the deploy
+- repeats the checkout, source, digest, migration and window checks just before the deploy
 - runs `kamal deploy --skip-push --version TAG` (with --roles for one role), then checks
   that each deployed role runs this tag and digest, and https://voltikka.fi/up. Kamal itself stops
   the old worker only after the new one is healthy (connected to Temporal; config/deploy.yml
@@ -102,19 +103,17 @@ if [[ -z "$TAG" ]]; then
   exit 2
 fi
 
-if [[ "$TAG" == "latest" ]]; then
-  echo "Refusing to deploy mutable tag ':latest'." >&2
-  exit 1
-fi
-
-if [[ ! "$TAG" =~ ^deploy-[0-9]{6}-[0-9a-f]{12}$ ]]; then
+if ! valid_tag "$TAG"; then
   echo "Refusing tag '${TAG}': expected deploy-NNNNNN-<sha12> from scripts/build-and-push-image.sh." >&2
   exit 1
 fi
 
 cd "$(git rev-parse --show-toplevel)"
 check_checkout() {
-  git fetch --quiet origin main
+  if ! fetch_main; then
+    echo "Refusing: ${PROBLEM}." >&2
+    exit 1
+  fi
   if ! git merge-base --is-ancestor HEAD origin/main; then
     echo "Refusing: HEAD $(git rev-parse --short=12 HEAD) is not on origin/main. Deploy from a clean checkout of main." >&2
     exit 1
@@ -126,25 +125,36 @@ check_checkout() {
 }
 check_checkout
 
-# Without time-zone data, date silently answers in UTC and the window would be hours off.
-if [[ "$(TZ=Europe/Helsinki date +%z)" != +0[23]00 ]]; then
-  echo "Refusing: this machine has no time-zone data for Europe/Helsinki." >&2
-  exit 1
-fi
-helsinki_hour=$((10#$(TZ=Europe/Helsinki date +%H)))
-if (( WINDOW_APPLIES && helsinki_hour >= 4 && helsinki_hour < 9 && ! MORNING_CHECKS_PASSED )); then
-  echo "Refusing to deploy the worker role at $(TZ=Europe/Helsinki date +%H:%M) Europe/Helsinki." >&2
-  echo "The Temporal MorningChain (futures:fetch-eex from 04:00, then the contract import and the consumers) runs in the worker, and a worker deploy restarts the EEX step. See AGENTS.md 'Production code deployment'." >&2
-  echo "If today's EEX import and both morning consumers have a final status, add --morning-checks-passed." >&2
-  exit 1
-fi
+# The hard window of the worker role. It runs again as the last check before Kamal, because the reads
+# and the prompt can take long.
+check_window() {
+  local hour
+  if (( ! WINDOW_APPLIES || MORNING_CHECKS_PASSED )); then return 0; fi
+  # Without time-zone data, date silently answers in UTC and the window would be hours off.
+  if [[ "$(TZ=Europe/Helsinki date +%z)" != +0[23]00 ]]; then
+    echo "Refusing: this machine has no time-zone data for Europe/Helsinki." >&2
+    exit 1
+  fi
+  hour="$(TZ=Europe/Helsinki date +%H)"
+  if (( 10#$hour >= 4 && 10#$hour < 9 )); then
+    echo "Refusing to deploy the worker role at $(TZ=Europe/Helsinki date +%H:%M) Europe/Helsinki." >&2
+    echo "The Temporal MorningChain (futures:fetch-eex from 04:00, then the contract import and the consumers) runs in the worker, and a worker deploy restarts the EEX step. See AGENTS.md 'Production code deployment'." >&2
+    echo "If today's EEX import and both morning consumers have a final status, add --morning-checks-passed." >&2
+    exit 1
+  fi
+}
+check_window
 
 IMAGE="${IMAGE_REPO}:${TAG}"
 
-# The registry tag still resolves to the approved digest (without --digest: the digest of the first
-# check), and a web start would apply exactly the approved migrations.
+# The source is on origin/main, the registry tag still resolves to the approved digest (without
+# --digest: the digest of the first check), and a web start would apply exactly the approved migrations.
 check_artifact() {
   local digest
+  if ! source_commit "$TAG"; then
+    echo "Refusing: ${PROBLEM}." >&2
+    exit 1
+  fi
   if ! digest="$(image_digest "$TAG")"; then
     echo "Image ${IMAGE} is not readable in GHCR. Push it with scripts/build-and-push-image.sh first." >&2
     exit 1
@@ -158,10 +168,6 @@ check_artifact() {
     exit 1
   fi
 }
-if ! COMMIT="$(source_commit "$TAG")"; then
-  echo "Refusing: this clone does not have the source commit ${TAG##*-} of ${TAG}." >&2
-  exit 1
-fi
 check_artifact
 
 cat <<SUMMARY
@@ -189,6 +195,7 @@ fi
 # Again after the prompt, which can wait: Kamal reads config/ and .kamal/ from this checkout.
 check_checkout
 check_artifact
+check_window
 
 # The ${a[@]+...} form keeps an empty array valid under set -u in macOS bash 3.2.
 kamal deploy --skip-push --version "$TAG" ${ROLES_ARGS[@]+"${ROLES_ARGS[@]}"}
@@ -203,11 +210,12 @@ for role in ${ROLE:-web worker}; do
   fi
 done
 
-status="$(health_status "$TAG")"
+HEALTHY=1
+status="$(health_status "$TAG")" || HEALTHY=0
 echo
 echo "Deployed ${TAG} (${ROLE:-web and worker}). ${HEALTH_URL}: ${status}"
-if [[ "$status" != "200" ]]; then
-  echo "The health check did not return 200. Read: kamal app logs --roles web --lines 200" >&2
+if (( ! HEALTHY )); then
+  echo "The health check failed. Read: kamal app logs --roles web --lines 200" >&2
   FAILED=1
 fi
 exit "$FAILED"

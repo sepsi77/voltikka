@@ -431,7 +431,7 @@ Voltikka uses `spatie/laravel-backup` for first-pass production database backups
 
 Current semantics:
 - scheduled production database backup: `backup:run --only-db` daily at 03:00 Europe/Helsinki
-- scheduled production public-storage backup: `backup:run --only-files` weekly on Sunday at 02:30 Europe/Helsinki; this backs up `storage/app/public` only
+- scheduled production public-storage backup: `backup:run --only-files --filename-suffix=files` weekly on Sunday at 02:30 Europe/Helsinki; this backs up `storage/app/public` only. Keep the suffix, also on a manual files-only run: `../scripts/release-check.sh` counts every other archive in the folder as a database backup
 - `backup-nightly` runs cleanup and monitor right after the database backup, also after a failed one (in `console.php`, before the maintenance cut-over, they ran at 03:30 and 03:45)
 - backups are written to `BACKUP_DISK` (production: `s3`) and encrypted with `BACKUP_ARCHIVE_PASSWORD`
 - the `s3` disk in `config/filesystems.php` uses SDK `standard` retries (10 attempts, backoff up to 20 s) and multipart uploads with 16 MB parts and concurrency 2. The Railway bucket (until 2026-11-15) answered request bursts with `SlowDown`; with the SDK default (legacy, 4 attempts, about 1 s of backoff) all three tries of the 2026-10-25 database backup (79 MB, 16 parts at concurrency 5) failed. Do not remove these settings
