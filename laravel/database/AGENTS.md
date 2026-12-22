@@ -190,6 +190,14 @@ Forecast rows keep their input provenance in the existing `source_metadata` JSON
 
 Migration `2026_09_14_000001_make_forecast_gap_diagnostics_nullable.php` makes the five decimal hedge/premium/normal-premium/fair-price/gap columns, `futures_trade_date` and `coverage_quality` nullable with their existing types and lengths. All old values are retained. New historical-change rows store NULL, not zero, because no futures/gap calculation is performed. Intervals remain NULL. Down intentionally does nothing: restoring NOT NULL must not delete or invent historical data. No table or backfill is added; normal deployment runs this forward migration. Generation uses calendar-date identity for SQLite/MySQL rerun consistency and cannot overwrite completed rows.
 
+## `seller_set_index_operations`
+
+One row per reversible apply of a seller-set index date (`contracts:backfill-seller-set-energy-price-index --operation=`). It holds the complete `contract_price_daily_statistics` rows before and after, for the undo.
+
+- The row columns are JSON in `longText`, not JSON columns: undo compares exact text, and MySQL rewrites JSON columns.
+- Rows are written only in the transaction that replaces the statistics. Do not edit them: the undo then refuses or restores wrong values.
+- The local production sync excludes the table. See `../app/Services/ContractStatistics/AGENTS.md`.
+
 ## `electricity_futures_eod_prices`
 
 Stores EEX electricity futures end-of-day settlement history collected by `php artisan futures:fetch-eex`.

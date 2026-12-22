@@ -489,6 +489,14 @@ Dry run by default; each date rolls back.
 - Fixed-term, open-ended, and market-reset families each give one observation per supplier: the supplier median of eligible offers. A family value is the arithmetic mean of supplier medians and requires at least three suppliers. The overall value uses the frozen basket supplier-family weights 0.500000 / 0.295455 / 0.204545. It is absent unless all three sufficient families exist; weights are never renormalized around a missing family.
 - Index rows use `avg_value`, not `median_value`, and keep supplier counts, offer counts, family counts, weights, evidence mode, and bounded historical provenance counts in `basis_counts`. Reconstructed evidence does not create another compatibility regime because the economic method is unchanged. Page readers must use the versioned metric, calculation basis, estimate basis, and compatibility key together.
 - `contracts:backfill-seller-set-energy-price-index` accepts exact `--date` or inclusive `--from` and `--to` inside 2026-01-21 through 2026-08-11. It selects dates with stored snapshot evidence, previews by default, writes only with `--apply`, reports per-date diagnostics, supports `--stop-on-error`, and replaces one date idempotently. It uses only the configured database and has no production or Railway integration.
+- **Reversible apply of one date** (`SellerSetIndexOperationService`, VOL-101). A tool, not a permission: a production apply or undo keeps its approval.
+  - A preview of one `--date` prints a `digest` of the evidence IDs, active annual method, resulting rows and totals, and the rows stored now. `--date=D --apply --operation=<UUID> --digest=<digest>` recomputes it and refuses any difference. The rows before and after go to `seller_set_index_operations` in the same transaction.
+  - `--undo=<UUID>` is a dry run; with `--apply` it restores the earlier rows with their IDs and times. It refuses when any row of the date has changed since. A schema change of `contract_price_daily_statistics` also makes it refuse, so do not plan an undo across such a migration.
+  - After an interruption, run the same command again: it applies, or reports the recorded result and writes nothing. An undone operation ID cannot be applied again.
+  - The first statement of each write transaction is the locking range read, with a forced `stat_date` index. A plain read before it would fix the REPEATABLE READ snapshot, and the preview would miss a change that was committed while the lock waited. The index makes MySQL lock the date's gaps too, so an empty date is protected. Keep plain `stat_date` comparisons: `whereDate()` cannot use the index.
+  - Do not run it while the morning import or a statistics rebuild runs. The locks can make those writers wait.
+  - `--apply` without `--operation` stays the manual path: no digest and no undo record.
+  - Tests: `SellerSetIndexOperationCommandTest` (SQLite) and `SellerSetIndexOperationMysqlTest` (locks, competing writers, interruptions), which only `scripts/test-mysql-release-paths.sh` runs.
 - The statistics-page chart averages daily index levels for weekly/monthly views and inserts null periods for collection gaps. The headline 30-day change requires the exact prior calendar date.
 
 ## Important decisions
@@ -506,6 +514,9 @@ Dry run by default; each date rolls back.
   `period_end <= target`, and prefer local evidence on a same-date tie. Their raw fallback uses the
   same half-open 365-Helsinki-date UTC window and explicit raw UTC classification. Coverage metadata
   must survive into canonical estimates; sparse levels must not become high-confidence shape.
+- The page and market-insight fingerprints include `SUM(id)` of the seller-set index rows. Without it, an
+  undo stayed invisible when another date was written after the apply: count, newest date and newest
+  update time were then equal before and after the undo.
 - The statistics-page source fingerprint includes daily and both versions of rolling 30/365 rows.
   Coverage and price sums detect a same-second refresh even when row count and date do not change.
 - Current canonical annual outcomes use the shared flat default monthly consumption profile with explicit heating/cooling shape, no-overflow anniversary fee/bin rules, calendar package rules, and once-only inherited charges. Short-term real costs remain annualized; Hybrid totals exclude consumption effects. Reset/supplier annual equivalents use billed energy divided by costed kWh, not snapshot representative weights. Audience VAT is Household/Both/null inclusive and Company excluded; explicit source components and inclusive market curves normalize once before costing. Current collection reuses these outcomes, not a second statistics calculation.

@@ -76,7 +76,7 @@ class ContractMarketInsightService
         $canonicalEnabled = $this->pricingMode->enabled();
 
         return Cache::remember(
-            'contract-market-insight:fingerprint:v7:'.ContractPriceDailyStatistic::activeAnnualMethodVersion()->value.':'.($canonicalEnabled ? 'c1' : 'c0').':'.$pricingBasis,
+            $this->fingerprintCacheKey(),
             now()->addMinutes(10),
             function () use ($pricingBasis, $canonicalEnabled) {
                 $expected = ContractPriceDailyStatistic::query()
@@ -120,11 +120,25 @@ class ContractMarketInsightService
                     'observed_unit_latest_updated' => $observedUnit->max('updated_at'),
                     'seller_set_index_latest_date' => $sellerSetIndex->max('stat_date'),
                     'seller_set_index_latest_updated' => $sellerSetIndex->max('updated_at'),
+                    // A replaced or restored past date can keep the maximum date and update time.
+                    'seller_set_index_id_sum' => (int) $sellerSetIndex->sum('id'),
                     'forecast_latest_date' => FixedContractPriceForecast::max('forecast_date'),
                     'forecast_latest_updated' => FixedContractPriceForecast::max('updated_at'),
                 ]));
             },
         );
+    }
+
+    /** Drop the cached fingerprint after a write outside the daily run, so the pill does not wait for its expiry. */
+    public function forgetFingerprint(): void
+    {
+        Cache::forget($this->fingerprintCacheKey());
+    }
+
+    private function fingerprintCacheKey(): string
+    {
+        return 'contract-market-insight:fingerprint:v8:'.ContractPriceDailyStatistic::activeAnnualMethodVersion()->value
+            .':'.($this->pricingMode->enabled() ? 'c1' : 'c0').':'.$this->pricingMode->expectedContractPriceBasis()->value;
     }
 
     /**

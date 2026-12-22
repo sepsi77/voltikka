@@ -855,7 +855,7 @@ class ContractPriceStatistics extends Component
             ->unitStatistics()
             ->where('metric_key', SellerSetEnergyPriceIndexService::METRIC_KEY)
             ->where('pricing_basis', 'canonical_calculation')
-            ->selectRaw('COUNT(*) as row_count, MAX(stat_date) as latest_date, MAX(updated_at) as latest_update')
+            ->selectRaw('COUNT(*) as row_count, MAX(stat_date) as latest_date, MAX(updated_at) as latest_update, SUM(id) as id_sum')
             ->first();
 
         $snapshots = ContractPriceSnapshot::query()
@@ -884,6 +884,8 @@ class ContractPriceStatistics extends Component
             'seller_set_index_row_count' => (int) ($sellerSetIndex?->row_count ?? 0),
             'seller_set_index_latest_date' => $sellerSetIndex?->latest_date,
             'seller_set_index_latest_update' => $sellerSetIndex?->latest_update,
+            // A replaced or restored past date can keep the count, date and update time above.
+            'seller_set_index_id_sum' => (int) ($sellerSetIndex?->id_sum ?? 0),
             'snapshots_latest_date' => $snapshots?->latest_date,
             'snapshots_latest_update' => $snapshots?->latest_update,
             'spot_averages_row_count' => (int) ($spotAverages?->row_count ?? 0),

@@ -209,6 +209,15 @@ class SellerSetEnergyPriceIndexService
             exclusionCounts: $exclusions,
             provenanceCounts: $provenanceCounts,
             rows: $rows,
+            sourceEvidence: [
+                'contracts' => array_map(fn (AsOfAnnualCostEvidence $item): array => [
+                    'contract_id' => $item->contractId,
+                    // Sorted, because two observations with equal times have no defined order.
+                    'ids' => array_map(fn (mixed $ids): mixed => is_array($ids) ? collect($ids)->sort()->values()->all() : $ids, $item->sourceEvidenceIds),
+                    'flags' => $item->provenanceFlags,
+                ], $evidence),
+                'rates' => $candidates,
+            ],
         );
     }
 
@@ -479,12 +488,18 @@ class SellerSetEnergyPriceIndexService
         ];
     }
 
-    /** @param list<array<string, mixed>> $rows */
-    private function replaceRows(string $dateString, array $rows): void
+    /**
+     * Replace this metric's rows for one date. The half-open range matches the same rows as
+     * DATE(stat_date) in both databases, and MySQL can use an index for it.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public function replaceRows(string $dateString, array $rows): void
     {
         DB::transaction(function () use ($dateString, $rows): void {
             ContractPriceDailyStatistic::query()
-                ->whereDate('stat_date', $dateString)
+                ->where('stat_date', '>=', $dateString)
+                ->where('stat_date', '<', Carbon::parse($dateString)->addDay()->toDateString())
                 ->where('metric_key', self::METRIC_KEY)
                 ->delete();
             if ($rows !== []) {

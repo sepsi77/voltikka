@@ -4,9 +4,13 @@ namespace App\Console\Commands;
 
 use App\Models\ContractPriceSnapshot;
 use App\Services\ContractStatistics\SellerSetEnergyPriceIndexService;
+use App\Services\ContractStatistics\SellerSetIndexOperationRefused;
+use App\Services\ContractStatistics\SellerSetIndexOperationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use PDOException;
 use Throwable;
 
 class BackfillSellerSetEnergyPriceIndex extends Command
@@ -16,12 +20,22 @@ class BackfillSellerSetEnergyPriceIndex extends Command
                             {--from= : First historical evidence date, inclusive}
                             {--to= : Last historical evidence date, inclusive}
                             {--apply : Replace seller-set index rows; default is dry run}
-                            {--stop-on-error : Stop after the first failed date}';
+                            {--stop-on-error : Stop after the first failed date}
+                            {--operation= : UUID of a reversible apply; needs --apply, --date and --digest}
+                            {--digest= : Preview digest that the reversible apply must still match}
+                            {--undo= : UUID of the reversible apply to undo; default is dry run}';
 
     protected $description = 'Preview or backfill the seller-set energy-price index from validated historical evidence';
 
-    public function handle(SellerSetEnergyPriceIndexService $service): int
+    public function handle(SellerSetEnergyPriceIndexService $service, SellerSetIndexOperationService $operations): int
     {
+        if ($this->given('undo')) {
+            return $this->undoOperation($operations);
+        }
+        if ($this->given('operation') || $this->given('digest')) {
+            return $this->applyOperation($operations);
+        }
+
         $selection = $this->dateSelection();
         if ($selection === null) {
             return self::FAILURE;
@@ -64,6 +78,9 @@ class BackfillSellerSetEnergyPriceIndex extends Command
                 $this->line('  families: '.$this->boundedCounts($summary->familyOfferCounts));
                 $this->line('  provenance: '.$this->boundedCounts($summary->provenanceCounts));
                 $this->line('  exclusions: '.$this->boundedCounts($summary->exclusionCounts));
+                if (! $apply && $this->option('date') !== null) {
+                    $this->line('  digest: '.$operations->previewDigest($summary));
+                }
             } catch (Throwable $exception) {
                 $failed++;
                 $message = preg_replace('/\s+/', ' ', $exception->getMessage()) ?: $exception::class;
@@ -77,6 +94,99 @@ class BackfillSellerSetEnergyPriceIndex extends Command
         $this->info(sprintf('Totals: dates=%d failed=%d rows=%d', $completed, $failed, $rows));
 
         return $failed > 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function applyOperation(SellerSetIndexOperationService $operations): int
+    {
+        $operationId = Str::lower((string) $this->option('operation'));
+        $digest = (string) $this->option('digest');
+        if (! $this->option('apply') || $this->option('date') === null || $this->option('stop-on-error')
+            || ! Str::isUuid($operationId) || preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1) {
+            $this->error('A reversible apply needs --apply, one --date, --operation=<UUID> and --digest=<digest of the preview>.');
+
+            return self::FAILURE;
+        }
+        $selection = $this->dateSelection();
+        if ($selection === null) {
+            return self::FAILURE;
+        }
+
+        return $this->runOperation($operationId, function () use ($operations, $operationId, $selection, $digest): void {
+            ['operation' => $operation, 'changed' => $changed] = $operations->apply($operationId, $selection[0]->toDateString(), $digest);
+            $this->info($changed ? 'Applied.' : 'Already applied: nothing was written. Recorded result:');
+            $this->describeOperation($operation);
+        });
+    }
+
+    private function undoOperation(SellerSetIndexOperationService $operations): int
+    {
+        $operationId = Str::lower((string) $this->option('undo'));
+        foreach (['date', 'from', 'to', 'operation', 'digest', 'stop-on-error'] as $option) {
+            if ($this->given($option)) {
+                $this->error('--undo can be combined only with --apply.');
+
+                return self::FAILURE;
+            }
+        }
+        if (! Str::isUuid($operationId)) {
+            $this->error('--undo needs the UUID of a reversible apply.');
+
+            return self::FAILURE;
+        }
+
+        return $this->runOperation($operationId, function () use ($operations, $operationId): void {
+            ['operation' => $operation, 'changed' => $changed] = $operations->undo($operationId, (bool) $this->option('apply'));
+            $this->info(match (true) {
+                $changed => 'Undone.',
+                $operation->state === SellerSetIndexOperationService::STATE_UNDONE => 'Already undone: nothing was written.',
+                default => 'Dry run: the undo is possible. Add --apply to restore the earlier rows.',
+            });
+            $this->describeOperation($operation);
+        });
+    }
+
+    /** Print no exception text except a refusal: a database message can contain row values. */
+    private function runOperation(string $operationId, callable $run): int
+    {
+        try {
+            $run();
+
+            return self::SUCCESS;
+        } catch (SellerSetIndexOperationRefused $refusal) {
+            $this->error(sprintf('Operation %s refused, nothing was changed: %s', $operationId, $refusal->getMessage()));
+        } catch (Throwable $exception) {
+            $this->error(sprintf(
+                'Operation %s failed: %s%s. Run the same command again: it reports the recorded result if the change was committed.',
+                $operationId,
+                $exception::class,
+                $exception instanceof PDOException
+                    ? sprintf(' (SQLSTATE %s, driver code %s)', $exception->errorInfo[0] ?? 'unknown', $exception->errorInfo[1] ?? 'unknown')
+                    : '',
+            ));
+        }
+
+        return self::FAILURE;
+    }
+
+    private function describeOperation(object $operation): void
+    {
+        $this->line(sprintf(
+            'operation=%s state=%s date=%s digest=%s',
+            $operation->operation_id,
+            $operation->state,
+            $operation->stat_date,
+            $operation->preview_digest,
+        ));
+        foreach (['before' => $operation->before_rows, 'result' => $operation->result_rows] as $label => $rows) {
+            $ids = array_column(json_decode($rows, true, flags: JSON_THROW_ON_ERROR), 'id');
+            $this->line(sprintf('  %s: rows=%d ids=%s sha256=%s', $label, count($ids), implode(',', $ids) ?: 'none', hash('sha256', $rows)));
+        }
+    }
+
+    /** True also for an option without a value, which option() returns as null like an absent one. */
+    private function given(string $option): bool
+    {
+        return (bool) $this->option($option) || $this->input->hasParameterOption('--'.$option);
     }
 
     /** @return array{CarbonImmutable, CarbonImmutable}|null */

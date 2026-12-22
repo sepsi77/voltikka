@@ -23,6 +23,7 @@ class DevelopmentDatabaseSynchronizerTest extends TestCase
             'failed_jobs',
             'spot_social_publications',
             'data_freshness_checkpoints',
+            'seller_set_index_operations',
         ], DevelopmentDatabaseSynchronizer::EXCLUDED_TABLES);
     }
 
