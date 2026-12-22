@@ -19,7 +19,7 @@ source "$ROOT_DIR/scripts/throwaway-mysql.sh"
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/voltikka-release-tests-XXXXXX")"
 CONTAINER="$(basename "$RUN_DIR")"
-trap 'docker rm --force --volumes "$CONTAINER" >/dev/null 2>&1 || true; rm -rf -- "$RUN_DIR"' EXIT
+trap 'clean_up $? "$CONTAINER" "$RUN_DIR" || exit $?' EXIT
 trap 'exit 130' INT TERM
 
 # Laravel ignores the DB_* variables below when it finds a cached config. This path has no file, so

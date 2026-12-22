@@ -98,7 +98,7 @@ Tests: `../laravel/tests/Unit/ReleaseScriptsTest.php` runs both scripts with fak
 
 ## Migration check, rehearsal and recovery (VOL-101)
 
-These scripts are tools. None of them permits a deploy, a production migration or a data change; the approvals in the root `AGENTS.md` stay as they are. They need a local Docker engine and `composer install` in `../laravel`, use only throwaway containers, and never contact production. Containers, volumes and networks are named `voltikka-migrations-…`, `voltikka-rehearsal-…` and `voltikka-release-tests-…` with a random end. The first two scripts name anything that they could not remove and then fail; an earlier failure code stays.
+These scripts are tools. None of them permits a deploy, a production migration or a data change; the approvals in the root `AGENTS.md` stay as they are. They need a local Docker engine and `composer install` in `../laravel`, use only throwaway containers, and never contact production. Containers, volumes and networks are named `voltikka-migrations-…`, `voltikka-rehearsal-…` and `voltikka-release-tests-…` with a random end. The scripts name anything that they could not remove and then fail; an earlier failure code stays.
 
 ```bash
 scripts/check-release-migrations.sh LIVE_REF RELEASE_REF      # about 10 s; exit 0 safe, 1 not safe or needs manual approval, 2 did not run
