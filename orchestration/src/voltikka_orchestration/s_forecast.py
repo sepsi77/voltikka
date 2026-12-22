@@ -537,7 +537,7 @@ class SDailyForecast:
 
 @dataclass
 class SRefitInput:
-    # YYYY-MM-DD (Helsinki); None = today (Schedule starts). The run waits until 10:45 of that day.
+    # YYYY-MM-DD (Helsinki); None = today (Schedule starts). The run waits until REFIT_START on that day.
     run_date: str | None = None
 
 

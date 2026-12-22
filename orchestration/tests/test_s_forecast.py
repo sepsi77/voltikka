@@ -835,3 +835,14 @@ async def test_refit_reports_persistent_partial_download_once_without_training(e
     assert result.status == "failed" and result.error == "fetch_incomplete"
     assert [r.reason for r in fake.reports] == ["refit_failed"]
     assert fake.reports[0].facts["payload_path"] == PAYLOAD_PATH
+
+
+async def test_late_partial_refit_does_not_schedule_a_retry_past_the_deadline(env):
+    day = await tomorrow(env)
+    late = local_instant(date.fromisoformat(day), time(14, 10))
+    await env.sleep(late - await env.get_current_time())
+    fake = FakeCommands(errors=lambda line, now: "fetch_incomplete" if line == store("fingrid:fetch") else None)
+    result = await run_refit(env, fake, day)
+    assert result.error == "fetch_incomplete"
+    assert fake.names() == [fetch("fingrid:fetch"), store("fingrid:fetch")]
+    assert [r.reason for r in fake.reports] == ["refit_failed"]
