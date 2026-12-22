@@ -124,6 +124,7 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
         $this->assertStringContainsString('new nullable column second_note on the existing table `c`', $output);
         $this->assertStringNotContainsString('not safe', $output);
         $this->assertStringNotContainsString('drop table', $output);
+        $this->assertSame(3, substr_count($output, 'safe, read: the migrator reads its ledger.'), $output);
     }
 
     public function test_every_other_change_is_refused_with_its_reason(): void
@@ -179,6 +180,27 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
         $this->assertStringContainsString('new table `later`', $output);
         foreach (['table_rows', 'from `parents`'] as $read) {
             $this->assertMatchesRegularExpression('/^- \*\*not safe\*\*, read: not a read of Laravel.*\n  ```sql\n.*'.preg_quote($read, '/').'/m', $output);
+        }
+    }
+
+    /** The copy has one batch and production has many, and the SQL is the migrator's own. */
+    public function test_a_ledger_read_by_other_code_of_the_release_is_refused(): void
+    {
+        foreach ([
+            ['MigrationEnded', "if (DB::table('migrations')->max('batch') > 1) { DB::table('parents')->delete(); }", 'select max(`batch`)'],
+            ['MigrationsStarted', "app('migration.repository')->getLastBatchNumber();", 'select max(`batch`)'],
+            ['MigrationsEnded', "app('migration.repository')->getRan();", 'select `migration` from `migrations`'],
+            ['CommandStarting', "app('migration.repository')->getRan();", 'select `migration` from `migrations`'],
+            ['CommandStarting', "app('migration.repository')->getLastBatchNumber();", 'select max(`batch`)'],
+        ] as [$event, $listener, $read]) {
+            [$exit, $output] = $this->check(['2026_02_01_000001_plain' => "Schema::create('later', fn (Blueprint \$t) => \$t->id());"], listener: $listener, event: $event);
+
+            $this->assertSame(1, $exit, "$event: $output");
+            $this->assertStringContainsString('**Result: NOT SAFE.**', $output);
+            $this->assertStringContainsString('new table `later`', $output);
+            $this->assertSame(1, preg_match_all('/^- \*\*not safe\*\*.*\n  ```sql\n  (.*)$/m', $output, $refused), "$event: $output");
+            $this->assertStringStartsWith($read, $refused[1][0]);
+            exec('rm -rf '.escapeshellarg("$this->work/live").' '.escapeshellarg("$this->work/release"));
         }
     }
 
@@ -297,6 +319,34 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
         $this->assertStringContainsString('is not in this clone', $rehearse('voltikka:deploy-000001-aaaaaaaaaaaa', str_repeat('a', 40)));
     }
 
+    public function test_a_container_that_docker_restarted_is_never_healthy(): void
+    {
+        $try = 'P=run; HEALTH_URL=http://localhost/up; HEALTH_TIMEOUT=1; code=0; healthy_now %s || code=$?; echo "$code"';
+        // [the probe of a web, the health status of a worker, the restart count, the result]
+        foreach ([
+            ['printf 200', 'healthy', 'echo 0', 0],
+            ['printf 200', 'healthy', 'echo 1', 2],
+            ['printf 200', 'healthy', 'exit 1', 2],
+            ['printf 200', 'healthy', 'echo', 2],
+            ['printf 503', 'starting', 'echo 0', 1],
+            ['exit 28', 'unhealthy', 'echo 0', 1],
+            ['printf 503', 'starting', 'echo 1', 2],
+        ] as [$probe, $status, $count, $result]) {
+            $this->fakeDocker("case \"\$*\" in *' curl '*) $probe;; *.RestartCount*) $count;; *.Health.Status*) echo $status;; *) exit 9;; esac");
+            foreach (['web-new', 'worker-new'] as $name) {
+                $this->assertSame("$result\n", $this->bash(sprintf($try, $name))[1], "$name $probe $status, $count");
+            }
+        }
+
+        // One that becomes healthy only after a restart ends the wait as a failure, one without a restart as a success.
+        $wait = 'P=run; sleep() { :; }; if succeeds_in_time 60 1 healthy_now worker-new; then echo healthy; else echo failed; fi';
+        foreach ([1 => 'failed', 0 => 'healthy'] as $restarts => $result) {
+            @unlink("$this->work/probes");
+            $this->fakeDocker("case \"\$*\" in *.RestartCount*) echo $restarts;; *) echo >>$this->work/probes; [ \$(wc -l <$this->work/probes) -lt 3 ] && echo starting || echo healthy;; esac");
+            $this->assertSame("$result\n", $this->bash($wait)[1]);
+        }
+    }
+
     /** @return array{int, string} exit code and standard output of a script that has the container helpers */
     private function bash(string $script): array
     {
@@ -339,10 +389,10 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
     /**
      * @param  array<string, string>  $release  migration name => body of up(), on top of the live ones
      * @param  array<string, string>  $onlyLive
-     * @param  string  $listener  code of the release that runs after each migration
+     * @param  string  $listener  code of the release that runs at $event, by default after each migration
      * @return array{int, string}
      */
-    private function check(array $release, array $onlyLive = [], string $listener = ''): array
+    private function check(array $release, array $onlyLive = [], string $listener = '', string $event = 'MigrationEnded'): array
     {
         $this->app('live', self::LIVE + $onlyLive);
         $this->app('release', $release + self::LIVE);
@@ -350,14 +400,15 @@ class ReleaseMigrationCheckMysqlTest extends TestCase
             file_put_contents("$this->work/release/app/Services/ListensToMigrations.php", <<<PHP
                 <?php
                 namespace App\Services;
-                use Illuminate\Database\Events\MigrationEnded;
+                use Illuminate\Console\Events\CommandStarting;
+                use Illuminate\Database\Events\{MigrationEnded, MigrationsEnded, MigrationsStarted};
                 use Illuminate\Support\Facades\DB;
                 use Illuminate\Support\Facades\Event;
                 class ListensToMigrations extends \Illuminate\Support\ServiceProvider
                 {
                     public function boot(): void
                     {
-                        Event::listen(MigrationEnded::class, function (): void {
+                        Event::listen($event::class, function (): void {
                             $listener
                         });
                     }

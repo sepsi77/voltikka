@@ -176,6 +176,33 @@ class ContractPriceStatisticsPageTest extends TestCase
         $this->assertFalse($weekly['chart']['showLatestPoint']);
     }
 
+    /** The chart is wire:ignore, so its "nyt" label changes only when the key changes. */
+    public function test_a_new_current_index_value_replaces_the_chart_also_when_the_weekly_average_stays(): void
+    {
+        config()->set('canonical_pricing.enabled', true);
+        app()->forgetScopedInstances();
+        Cache::flush();
+        $this->seedSellerSetIndex('2026-08-10', [6.0, 6.0, 6.0, 6.0], 40, 20);
+        $this->seedSellerSetIndex('2026-08-11', [8.0, 8.0, 8.0, 8.0], 40, 20);
+        $page = Livewire::test(ContractPriceStatistics::class)->set('period', 'weekly');
+        $read = function () use ($page): array {
+            $chart = $page->viewData('sellerSetEnergyPriceIndexPayload')['chart'];
+            $this->assertSame(1, preg_match('/wire:key="(seller-set-index-[^"]+)".*?data-chart-now="([^"]+)"/s', $page->html(), $match));
+
+            return ['chart' => $chart, 'key' => $match[1], 'now' => $match[2]];
+        };
+        $before = $read();
+
+        $this->seedSellerSetIndex('2026-08-12', [7.0, 7.0, 7.0, 7.0], 40, 20);
+        $page->call('$refresh');
+        $after = $read();
+
+        $this->assertSame([7.0], $before['chart']['series'][0]['values']);
+        $this->assertSame($before['chart'], $after['chart']);
+        $this->assertSame(['8,00', '7,00'], [$before['now'], $after['now']]);
+        $this->assertNotSame($before['key'], $after['key']);
+    }
+
     public function test_seller_set_index_is_hidden_when_canonical_pricing_is_disabled(): void
     {
         $this->seedSellerSetIndex('2026-08-11', [8.0, 9.0, 7.0, 6.0], 40, 20);

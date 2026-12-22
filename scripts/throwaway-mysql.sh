@@ -72,6 +72,21 @@ watched_http() {
   [[ "$code" == 0 ]]
 }
 
+# healthy NAME, healthy_now NAME: the container $P-NAME, as Kamal waits for it: the proxy's health check for a
+# web (HEALTH_URL and HEALTH_TIMEOUT, from config/deploy.yml), Docker's health status for a worker.
+healthy() {
+  if [[ "$1" == web* ]]; then [[ "$(http_status "$P-$1" "$HEALTH_URL" "$HEALTH_TIMEOUT")" == 200 ]]
+  else [[ "$(docker inspect -f '{{.State.Health.Status}}' "$P-$1")" == healthy ]]; fi
+}
+# 0 healthy, 1 not yet, 2 never: Docker started the container again, or its restart count is unknown. The
+# count is read after the probe, so a container that is healthy only after a restart fails too.
+healthy_now() {
+  local code=0
+  healthy "$1" || code=1
+  [[ "$(docker inspect -f '{{.RestartCount}}' "$P-$1")" == 0 ]] || return 2
+  return "$code"
+}
+
 # succeeds_in_time SECONDS PAUSE COMMAND...: repeats COMMAND while it returns 1. It fails when COMMAND
 # returns anything else but 0, or when its success comes after SECONDS. No attempt starts after SECONDS.
 succeeds_in_time() {

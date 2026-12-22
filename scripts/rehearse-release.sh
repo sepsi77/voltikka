@@ -152,18 +152,6 @@ start_new() {
 }
 logs() { docker logs --tail "${2:-25}" "$P-$1" 2>&1 | cut -c1-400; }
 page() { http_status "$P-$1" "http://localhost:8000$2" 60; }
-# Kamal waits for the proxy's health check (web: path, timeout and interval of config/deploy.yml) or for
-# Docker's health status (worker), and gives up after deploy_timeout.
-healthy() {
-  if [[ "$1" == web* ]]; then [[ "$(http_status "$P-$1" "$HEALTH_URL" "$HEALTH_TIMEOUT")" == 200 ]]
-  else [[ "$(docker inspect -f '{{.State.Health.Status}}' "$P-$1")" == healthy ]]; fi
-}
-# 0 healthy, 1 not yet, 2 never: the container stopped and Docker started it again.
-healthy_now() {
-  ! healthy "$1" || return 0
-  [[ "$(docker inspect -f '{{.RestartCount}}' "$P-$1")" == 0 ]] || return 2
-  return 1
-}
 wait_healthy() {
   local pause=1
   [[ "$1" != web* ]] || pause="$HEALTH_INTERVAL"

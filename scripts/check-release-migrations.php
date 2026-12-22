@@ -57,13 +57,20 @@ const PLAIN_TOKENS = [
 const PLAIN_CHARACTERS = ';,(){}[]=.?:!<>+-*/%"';
 
 /**
- * The reads of the migrator and of the listed Schema calls, as MySqlGrammar and DatabaseMigrationRepository
- * write them. Another form in a new Laravel version is refused until it is added here.
+ * The schema reads of the migrator and of the listed Schema calls, as MySqlGrammar writes them. Another form in a new Laravel version is refused until it is added here.
  */
 const READS = [
     "select exists (select 1 from information_schema.tables where table_schema = SCHEMA and table_name = NAME and table_type in ('BASE TABLE', 'SYSTEM VERSIONED')) as `exists`",
     'select column_name as `name`, data_type as `type_name`, column_type as `type`, collation_name as `collation`, is_nullable as `nullable`, column_default as `default`, column_comment as `comment`, generation_expression as `expression`, extra as `extra` from information_schema.columns where table_schema = SCHEMA and table_name = NAME order by ordinal_position asc',
     'select index_name as `name`, group_concat(column_name order by seq_in_index) as `columns`, index_type as `type`, not non_unique as `unique` from information_schema.statistics where table_schema = SCHEMA and table_name = NAME group by index_name, index_type, non_unique',
+];
+/**
+ * What the migrator reads from its ledger when migrations are pending, once each and in this order, before
+ * the first one runs. The copy's ledger has one batch and production's has many, and the log does not show
+ * who reads. So one more read, or one at another moment, is a read of other code of the release.
+ */
+const LEDGER_READS = [
+    'select `migration` from `migrations` order by `batch` asc, `migration` asc',
     'select `migration` from `migrations` order by `batch` asc, `migration` asc',
     'select max(`batch`) as `aggregate` from `migrations`',
 ];
@@ -298,6 +305,9 @@ function effects(array $before, array $after, array $live): array
 /** Runs one logged statement on the replay database and judges it. */
 final class Replay
 {
+    /** @var list<string> the ledger reads that the migrator still has to make */
+    private array $ledgerReads = LEDGER_READS;
+
     public function __construct(private PDO $root, private PDO $replay, private array $live) {}
 
     /** @return array{bool, string, string} safe, class, reason */
@@ -308,11 +318,19 @@ final class Replay
         }
         foreach (READS as $read) {
             if (preg_match('/^'.strtr(preg_quote($read, '/'), ['SCHEMA' => "(schema\(\)|'\w+')", 'NAME' => "'\w+'"]).'$/', $sql)) {
-                return [true, 'read', 'reads the schema or the ledger'];
+                return [true, 'read', 'reads the schema'];
             }
         }
+        if ($sql === ($this->ledgerReads[0] ?? null)) {
+            array_shift($this->ledgerReads);
+
+            return [true, 'read', 'the migrator reads its ledger'];
+        }
         if (preg_match('/^select\b/i', $sql)) {
-            return [false, 'read', 'not a read of Laravel\'s migrator or Schema: what the release does with the answer in production is unknown'];
+            return [false, 'read', 'not a read of Laravel\'s migrator or Schema at this point: what the release does with the answer in production is unknown'];
+        }
+        if ($this->ledgerReads !== []) {
+            return [false, 'unknown', 'runs before the migrator has read its ledger'];
         }
         if (preg_match("/^insert into `migrations` \(`migration`, `batch`\) values \('[^']+', \d+\)$/i", $sql)) {
             $this->run($sql);
