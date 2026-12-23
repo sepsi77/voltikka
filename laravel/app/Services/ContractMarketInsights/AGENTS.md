@@ -4,6 +4,7 @@ Small comparison-page teasers that reuse precomputed market data.
 
 Primary file:
 - `ContractMarketInsightService.php` — builds compact trend and forecast payloads for contract comparison heroes, the fixed-term SEO guide, and the aggregate fixed-term decision article.
+- `SpotMarketSnapshot.php` — the current median annual cost of Spot and fixed 12-month contracts for the spot guide and the CMS widgets `spot-market-*`; same cache key and rules as before it moved out of `ArticleSpotElectricity` (see `../../Livewire/AGENTS.md`).
 
 ## Purpose
 

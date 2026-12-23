@@ -2,6 +2,7 @@
 
 namespace App\Services\Cms\Markdown;
 
+use App\Services\Cms\Rendering\LinkTarget;
 use Closure;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
@@ -69,51 +70,71 @@ final class Markdown
     }
 
     /**
-     * @param  (Closure(string): ?string)|null  $resolve  content id => current URL, or null when the
-     *                                                    reader must not get a link; the text stays
+     * @param  (Closure(string): ?LinkTarget)|null  $resolve  content id => its current address, or null
+     *                                                        when the reader must not get a link; the text stays
+     * @param  array{p?: string, ul?: string, ol?: string}  $classes  for the outermost paragraphs and lists
      */
-    public function block(string $markdown, ?Closure $resolve = null): string
+    public function block(string $markdown, ?Closure $resolve = null, array $classes = []): string
     {
-        return $this->render($markdown, false, $resolve);
+        return $this->render($markdown, false, $resolve, $classes);
     }
 
-    /** @param  (Closure(string): ?string)|null  $resolve  as in block() */
+    /** @param  (Closure(string): ?LinkTarget)|null  $resolve  as in block() */
     public function inline(string $markdown, ?Closure $resolve = null): string
     {
         return $this->render($markdown, true, $resolve);
     }
 
-    private function render(string $markdown, bool $inline, ?Closure $resolve): string
+    /** @param  array{p?: string, ul?: string, ol?: string}  $classes */
+    private function render(string $markdown, bool $inline, ?Closure $resolve, array $classes = []): string
     {
         $document = $this->parse($markdown, $inline);
         foreach ($this->nodes($document) as $node) {
             if ($node instanceof Image) {
                 $this->unwrap($node);
             } elseif ($node instanceof Link) {
-                $url = $this->url($node->getUrl(), $resolve);
-                if ($url === null) {
+                $target = self::target($node->getUrl(), $resolve);
+                if ($target === null) {
                     $this->unwrap($node);
                 } else {
-                    $node->setUrl($url);
+                    $node->setUrl($target->url);
                     $node->data->set('attributes/class', self::LINK_CLASS);
+                    if ($target->private) {
+                        $node->data->set('attributes/data-private-preview', 'true');
+                    }
                 }
+            }
+        }
+        foreach ($document->children() as $node) {
+            $class = $classes[match (true) {
+                $node instanceof Paragraph => 'p',
+                $node instanceof ListBlock => $node->getListData()->type === ListBlock::TYPE_ORDERED ? 'ol' : 'ul',
+                default => '',
+            }] ?? null;
+            if ($class !== null) {
+                $node->data->set('attributes/class', $class);
             }
         }
 
         return trim((new HtmlRenderer($this->environment($inline)))->renderDocument($document)->getContent());
     }
 
-    private function url(string $href, ?Closure $resolve): ?string
+    /**
+     * The address of any allowed link form, also for a `links` block.
+     *
+     * @param  (Closure(string): ?LinkTarget)|null  $resolve  as in block()
+     */
+    public static function target(string $href, ?Closure $resolve): ?LinkTarget
     {
         if (LinkPolicy::problem($href) !== null) {
             return null;
         }
         if (($id = LinkPolicy::managedId($href)) === null) {
-            return $href;
+            return new LinkTarget($href);
         }
-        $url = $resolve === null ? null : $resolve($id);
+        $target = $resolve === null ? null : $resolve($id);
 
-        return $url === null ? null : $url.LinkPolicy::managedFragment($href);
+        return $target === null ? null : new LinkTarget($target->url.LinkPolicy::managedFragment($href), $target->private);
     }
 
     private function unwrap(Node $node): void

@@ -32,6 +32,10 @@ Do not add create, edit, view-with-mutation, delete, bulk delete, restore, relat
 
 `Resources/PageFeedback/PageFeedbackResource.php` follows the same read-only rules as the click resource: only an index page, every mutation authorization returns false. `Tables/PageFeedbackTable.php` shows reason and goal labels from `PageFeedbackCatalog` with the free text as the description, shows the session source, medium and landing page (campaign is a hidden column), and filters by date, page type, vote, reason, goal and "has text". The header action `Vie kaikki CSV-tiedostoon` uses `filament.admin.page-feedback.export` (`Exports/PageFeedbackCsvExport.php`). Both exports share `Exports/AnalyticsTableCsvExport.php`.
 
+## CMS preview
+
+`filament.admin.cms-preview` (`/admin/cms-preview/{content}/{revision?}`, `Http/Controllers/Cms/PreviewController`) shows one revision (a number, `working` or `published`) as a complete page of its own, outside the panel layout. It is an authenticated panel route, so a visitor goes to the login and a non-admin gets 403. The response is `private, no-store` and has a closed content security policy. Rules: `../Services/Cms/AGENTS.md`, "Rendering".
+
 ## Press journalists resource
 
 `Resources/PressJournalists/PressJournalistResource.php` ("Toimittajat", VOL-51) reads the press-db journalist database. **press-db owns that data**: the Python press-db worker (`press-db/` at the repository root) creates, migrates and writes the SQLite file, `/app/storage/app/press-db/press.db` on the shared storage volume in production. Laravel only reads it through the `press` connection in `config/database.php` (`PRESS_DB_DATABASE`, default `storage_path('app/press-db/press.db')`). A file database is opened with `Pdo\Sqlite::OPEN_READONLY`, and the models in `app/Models/Press/` throw on every save and delete (`PressModel`). Never add a Laravel migration, seeder or write for this connection; schema changes go into `press-db/src/press_db/migrations/`.

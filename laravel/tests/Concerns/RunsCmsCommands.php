@@ -66,6 +66,43 @@ trait RunsCmsCommands
         ];
     }
 
+    /** @param  array<string, mixed>  $document */
+    protected function create(string $type, array $document): string
+    {
+        return $this->cms('cms:save', $this->asAgent(['type' => $type, 'document' => $document]))['id'];
+    }
+
+    /** @param  array<string, mixed>  $changes */
+    protected function save(string $id, array $changes): void
+    {
+        $shown = $this->cms('cms:show', ['id' => $id]);
+        $this->cms('cms:save', $this->asAgent([
+            'id' => $id, 'expected_version' => $shown['version'], 'document' => $changes + $shown['document'],
+        ]));
+    }
+
+    protected function version(string $id): int
+    {
+        return $this->cms('cms:show', ['id' => $id])['version'];
+    }
+
+    /** @return array<string, mixed> the request of an agent that read the impact just now */
+    protected function publishRequest(string $id, string $operation = 'publish'): array
+    {
+        return $this->asAgent([
+            'id' => $id,
+            'expected_version' => $this->version($id),
+            'impact_digest' => $this->cms('cms:impact', ['id' => $id, 'operation' => $operation])['digest'],
+            'authority' => 'publish',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    protected function publish(string $id): array
+    {
+        return $this->cms('cms:publish', $this->publishRequest($id));
+    }
+
     /**
      * @param  array<string, mixed>|string  $request
      * @param  array<string, mixed>  $options

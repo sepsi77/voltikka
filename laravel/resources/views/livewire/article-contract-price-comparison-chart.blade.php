@@ -110,7 +110,7 @@
 
     @push('scripts')
         @once
-            @vite('resources/js/contract-price-statistics.js')
+            {{ app(\App\Support\PageAssets::class)->load('resources/js/contract-price-statistics.js') }}
         @endonce
     @endpush
 </section>

@@ -26,7 +26,7 @@ final class DocumentSchema
         'null and a missing key mean the same for an optional field. A missing optional list is stored as [].',
         'Block ids are unique in the document. Keep the id of a block when you move or edit it: compare and errors use it.',
         'Error paths count from 0: blocks[3].rows[1] is the second row of the fourth block.',
-        'Heading anchors are unique in the document; "video" is reserved for the first video block.',
+        'Heading anchors are unique in the document. "video" is reserved for the first video block, and a widget reserves the ids of its own headings.',
         'Each widget and each review figure number appears at most once in a document.',
         'Every table row has as many cells as there are headers.',
         'Secondary categories are unique and do not contain the primary category.',
@@ -51,7 +51,7 @@ final class DocumentSchema
             'lead_widget' => Field::enum(array_keys(Widgets::LEAD))->optional(),
             'kicker' => Field::text(80)->optional(),
             'slug' => Field::slug(),
-            'seo_title' => Field::text(120),
+            'seo_title' => Field::text(120)->note('The whole <title>, exactly as written.'),
             'seo_description' => Field::text(320),
             'social_image' => Field::object([
                 'asset_id' => Field::reference('social_asset')->note('An asset with a "social" variant.'),
@@ -73,11 +73,11 @@ final class DocumentSchema
             'title' => Field::text(160),
             'slug' => Field::slug(),
             'parent_id' => Field::reference('category')->optional(),
-            'seo_title' => Field::text(120),
-            'seo_description' => Field::text(320),
+            'seo_title' => Field::text(120)->note('The whole <title>, exactly as written.'),
+            'seo_description' => Field::text(320)->note('Also the text under the category in listings.'),
             'featured_article_ids' => Field::list(Field::reference('article'), 20)->optional(),
             'blocks' => Field::blocks(self::blockTypes(except: ['widget', 'review_figure']), self::MAX_BLOCKS)
-                ->note('The introduction.'),
+                ->note('The introduction. A first prose block gives its first paragraph to the hero.'),
         ];
     }
 
@@ -110,6 +110,7 @@ final class DocumentSchema
     public static function blocks(): array
     {
         $anchor = Field::pattern(Field::SLUG_PATTERN, 80, 'lowercase a-z, 0-9 and single dashes');
+        $duration = Field::pattern('PT(?=\d)(?:\d{1,2}H)?(?:\d{1,2}M)?(?:\d{1,2}S)?', 12, 'ISO 8601, such as PT5M33S');
 
         return [
             'prose' => ['markdown' => Field::markdown()],
@@ -127,7 +128,13 @@ final class DocumentSchema
                 'caption' => Field::text(300)->optional(),
                 'headers' => Field::list(Field::text(200, allowBlank: true), max: 12, min: 1),
                 'rows' => Field::list(Field::list(Field::inline(2000, allowBlank: true), max: 12, min: 1), max: 200, min: 1),
-                'style' => Field::enum(['plain', 'compare', 'factors']),
+                'style' => Field::enum(['plain', 'compare', 'factors'])->note(implode(' ', [
+                    'The look follows the text.',
+                    'compare: a column whose header starts with "Pörssisähkö" or "Kiinteä" holds large figures in the colour of that contract type;',
+                    'a cell can end in *text*, its small second line; "kalliimpi" is red and "halvempi" green; a row whose first cell is all **bold** is the total.',
+                    'factors: factor, effect, explanation; an effect that starts with ↓ is a lower price and ↑ a higher one.',
+                    'plain: columns of figures align right.',
+                ])),
             ],
             'image' => [
                 'asset_id' => Field::reference('asset'),
@@ -139,7 +146,7 @@ final class DocumentSchema
                 'youtube_id' => Field::pattern('[A-Za-z0-9_-]{11}', 11, 'the 11-character YouTube id'),
                 'title' => Field::text(200),
                 'uploaded_on' => Field::date(),
-                'duration' => Field::pattern('PT(?=\d)(?:\d{1,2}H)?(?:\d{1,2}M)?(?:\d{1,2}S)?', 12, 'ISO 8601, such as PT5M33S'),
+                'duration' => $duration,
                 'duration_label' => Field::pattern('\d{1,2}(?::\d{2}){1,2}', 8, 'such as 5:33'),
                 'poster_asset_id' => Field::reference('asset'),
                 'caption' => Field::text(500),
@@ -150,6 +157,11 @@ final class DocumentSchema
                     'label' => Field::text(80),
                     'lines' => Field::list(Field::text(300), max: 60, min: 1),
                 ]), max: 60, min: 1),
+                'recording' => Field::object([
+                    'name' => Field::text(200),
+                    'duration' => $duration,
+                    'published_on' => Field::date(),
+                ])->optional()->note('The song as a recording. With it and a video block, the page is a MusicRecording for search engines.'),
             ],
             'callout' => [
                 'style' => Field::enum(['note', 'advice', 'warning']),

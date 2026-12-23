@@ -4,6 +4,7 @@ namespace Tests\Unit\Cms;
 
 use App\Services\Cms\Markdown\LinkPolicy;
 use App\Services\Cms\Markdown\Markdown;
+use App\Services\Cms\Rendering\LinkTarget;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -72,7 +73,7 @@ class MarkdownTest extends TestCase
     {
         $markdown = new Markdown;
         $text = 'Katso [**opas**](cms:article-guide#hinta) ja [luonnos](cms:draft) tai [hinnat](/spot-price "Nyt").';
-        $resolve = fn (string $id) => $id === 'article-guide' ? '/artikkeli/opas' : null;
+        $resolve = fn (string $id) => $id === 'article-guide' ? new LinkTarget('/artikkeli/opas') : null;
 
         $this->assertSame(
             'Katso <a class="vk-text-link vk-focus" href="/artikkeli/opas#hinta"><strong>opas</strong></a> ja luonnos tai <a class="vk-text-link vk-focus" href="/spot-price" title="Nyt">hinnat</a>.',

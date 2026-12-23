@@ -1,11 +1,18 @@
-@props(['video' => null, 'draft' => false])
+@props([
+    'video' => null,
+    'draft' => false,
+    'draftNote' => 'Luonnos: YouTube-tunnus puuttuu',
+    'anchor' => 'video',
+    'headingId' => 'mr-video-title',
+])
 {{--
     Review video (user decision 2026-11-06): full content width directly under the Preferred
     Sources strip. The page shows only our own copy of the YouTube thumbnail; the player
     (youtube-nocookie.com) loads after a click, so no request goes to YouTube before that.
     Without JavaScript the poster is a plain link to the video on YouTube.
     Without a youtube_id the block is not shown; on a draft (only visible with show_drafts) the
-    poster shows with a note, so the place can be reviewed before the video is uploaded.
+    poster shows with a note, so the place can be reviewed before the video is uploaded. A CMS
+    preview uses the same form. A CMS page with several videos gives each its own anchor.
 --}}
 @php
     $id = $video['youtube_id'] ?? null;
@@ -14,8 +21,8 @@
     $show = $video !== null && ($id !== null || $draft);
 @endphp
 @if ($show)
-    <section id="video" class="mr-video" aria-labelledby="mr-video-title">
-        <h2 id="mr-video-title" class="mr-caps mr-caps--fox">Katso videona</h2>
+    <section id="{{ $anchor }}" class="mr-video" aria-labelledby="{{ $headingId }}">
+        <h2 id="{{ $headingId }}" class="mr-caps mr-caps--fox">Katso videona</h2>
         <div class="mr-video-frame" @if ($id) x-data="{ playing: false }" @endif>
             @if ($id)
                 <a
@@ -42,7 +49,7 @@
                     </span>
                     <span class="mr-video-time">{{ $video['duration_label'] }}</span>
                     @unless ($id)
-                        <span class="mr-video-draft">Luonnos: YouTube-tunnus puuttuu</span>
+                        <span class="mr-video-draft">{{ $draftNote }}</span>
                     @endunless
             @if ($id)
                 </a>

@@ -14,6 +14,7 @@
 @import './redesign-longread.css';
 @import './redesign-market-review.css';
 @import './redesign-default-supply.css';
+@import './redesign-cms.css';
 @import './redesign-feedback.css';
 
 @tailwind base;

@@ -30,6 +30,9 @@ class PageActionStripSourcePolicyTest extends TestCase
             'article-fixed-term-contract',
             'market-review',
             'vartti-kerrallaan-page',
+            '../cms/article',
+            '../cms/category',
+            '../cms/index',
         ];
 
         foreach ($templates as $template) {

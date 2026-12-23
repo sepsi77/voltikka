@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Exports\ContractOrderClickCsvExport;
 use App\Filament\Exports\PageFeedbackCsvExport;
 use App\Filament\Exports\PressJournalistCsvExport;
+use App\Http\Controllers\Cms\PreviewController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -67,6 +68,9 @@ class AdminPanelProvider extends PanelProvider
                 // Not under /press-journalists/: the resource's view route /{record} would match it.
                 Route::get('/press-journalists-export', PressJournalistCsvExport::class)
                     ->name('press-journalists.export');
+                Route::get('/cms-preview/{content}/{revision?}', PreviewController::class)
+                    ->where('revision', '[1-9][0-9]*|working|published')
+                    ->name('cms-preview');
             });
     }
 }

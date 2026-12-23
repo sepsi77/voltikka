@@ -103,7 +103,9 @@
     @endif
 
     @push('scripts')
-        <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+        @once
+            {{ app(\App\Support\PageAssets::class)->load('resources/js/chart-js.js') }}
+        @endonce
         <script>
             function initSeasonalityChart() {
                 const ctx = document.getElementById('seasonalityChart');

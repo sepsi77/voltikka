@@ -1,0 +1,1 @@
+{!! $context->prose($block['markdown']) !!}

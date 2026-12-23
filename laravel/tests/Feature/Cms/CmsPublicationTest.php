@@ -448,43 +448,6 @@ class CmsPublicationTest extends TestCase
         return $overrides + ['title' => ucfirst($slug), 'slug' => $slug, 'seo_title' => $slug, 'seo_description' => $slug, 'blocks' => []];
     }
 
-    /** @param  array<string, mixed>  $document */
-    private function create(string $type, array $document): string
-    {
-        return $this->cms('cms:save', $this->asAgent(['type' => $type, 'document' => $document]))['id'];
-    }
-
-    /** @param  array<string, mixed>  $changes */
-    private function save(string $id, array $changes): void
-    {
-        $shown = $this->cms('cms:show', ['id' => $id]);
-        $this->cms('cms:save', $this->asAgent([
-            'id' => $id, 'expected_version' => $shown['version'], 'document' => $changes + $shown['document'],
-        ]));
-    }
-
-    private function version(string $id): int
-    {
-        return $this->cms('cms:show', ['id' => $id])['version'];
-    }
-
-    /** @return array<string, mixed> the request of an agent that read the impact just now */
-    private function publishRequest(string $id, string $operation = 'publish'): array
-    {
-        return $this->asAgent([
-            'id' => $id,
-            'expected_version' => $this->version($id),
-            'impact_digest' => $this->cms('cms:impact', ['id' => $id, 'operation' => $operation])['digest'],
-            'authority' => 'publish',
-        ]);
-    }
-
-    /** @return array<string, mixed> */
-    private function publish(string $id): array
-    {
-        return $this->cms('cms:publish', $this->publishRequest($id));
-    }
-
     /** @return array<string, mixed> */
     private function unpublish(string $id): array
     {
@@ -495,7 +458,7 @@ class CmsPublicationTest extends TestCase
     private function listed(string $path, string $list): array
     {
         $document = new \DOMDocument;
-        $document->loadHTML($this->get($path)->assertOk()->getContent());
+        $document->loadHTML($this->get($path)->assertOk()->getContent(), LIBXML_NOERROR);
 
         return array_map(
             fn (\DOMNode $href) => $href->nodeValue,

@@ -72,6 +72,8 @@ class CmsDocumentValidationTest extends TestCase
             'youtube url instead of id' => [['type' => 'video', 'youtube_id' => 'https://youtu.be/x'], 'blocks[1].youtube_id'],
             'impossible date' => [['type' => 'video', 'uploaded_on' => '2026-02-30'], 'blocks[1].uploaded_on'],
             'input for a widget' => [['type' => 'widget', 'kwh' => 5000], 'blocks[1].kwh'],
+            'recording with a clock time' => [['type' => 'lyrics', 'recording' => ['name' => 'x', 'duration' => '3:25', 'published_on' => '2026-12-07']], 'blocks[1].recording.duration'],
+            'recording without a date' => [['type' => 'lyrics', 'recording' => ['name' => 'x', 'duration' => 'PT3M']], 'blocks[1].recording.published_on'],
             'list as an object' => [['type' => 'lyrics', 'stanzas' => ['label' => 'x']], 'blocks[1].stanzas'],
         ];
     }
@@ -95,6 +97,10 @@ class CmsDocumentValidationTest extends TestCase
         $this->assertSame(['blocks[1].id'], array_keys($this->errors($this->article(['blocks' => [$blocks['prose'], $blocks['prose']]]))));
         $this->assertSame(['blocks[1].anchor'], array_keys($this->errors($this->article(['blocks' => $twice('heading')]))));
         $this->assertSame(['blocks[1].widget'], array_keys($this->errors($this->article(['blocks' => $twice('widget')]))));
+        // A widget brings its own heading ids, also when it comes after the heading block.
+        $taken = ['anchor' => 'seasonality-heading'] + $blocks['heading'];
+        $this->assertSame(['blocks[0].anchor'], array_keys($this->errors($this->article(['blocks' => [$taken, $blocks['widget']]]))));
+        $this->assertSame([], $this->errors($this->article(['blocks' => [$taken]])));
         $review = [...$this->documentOf(CmsContent::TYPE_REVIEW), 'blocks' => $twice('review_figure')];
         $this->assertSame(['blocks[1].number'], array_keys($this->errors($review, CmsContent::TYPE_REVIEW)));
     }
@@ -186,7 +192,7 @@ class CmsDocumentValidationTest extends TestCase
             'table' => ['caption' => 'Kulut', 'headers' => ['', 'Pörssisähkö'], 'rows' => [['**Talvi**', '991 €'], ['Kesä', '']], 'style' => 'compare'],
             'image' => ['asset_id' => 'asset-1', 'alt' => 'Kettu', 'caption' => 'Kuva: [Voltikka](/tietoa)', 'decorative' => false],
             'video' => ['youtube_id' => 'IGBJ1NcPGkI', 'title' => 'Vartti kerrallaan', 'uploaded_on' => '2026-12-07', 'duration' => 'PT3M30S', 'duration_label' => '3:30', 'poster_asset_id' => 'asset-1', 'caption' => 'Musiikkivideo.', 'player_label' => 'Vartti kerrallaan'],
-            'lyrics' => ['stanzas' => [['label' => 'Säkeistö 1', 'lines' => ['Mä nään sun käyrässä piikin taas,']]]],
+            'lyrics' => ['stanzas' => [['label' => 'Säkeistö 1', 'lines' => ['Mä nään sun käyrässä piikin taas,']]], 'recording' => ['name' => 'Vartti kerrallaan', 'duration' => 'PT3M25S', 'published_on' => '2026-12-07']],
             'callout' => ['style' => 'warning', 'title' => 'Jos sinulla on kvartaalisähkö', 'markdown' => 'Hintasi nousee.'],
             'definitions' => ['items' => [['term' => '”Futuurit kuiskaa jotain”', 'markdown' => 'Futuureilla käydään kauppaa.']]],
             'key_figures' => ['title' => 'Tärkeimmät luvut', 'items' => [['label' => 'Keskihinta', 'value' => '10,33 c/kWh', 'note' => '+117 %', 'tone' => 'high']]],

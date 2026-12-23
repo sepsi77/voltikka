@@ -415,8 +415,15 @@ already caused a visible defect once:
 
 Articles, categories and reviews as validated documents with immutable revisions, written by agents
 through JSON Artisan commands (`cms:schema` lists them). `/artikkeli` and the paths below it
-(`Http/Controllers/Cms/ContentPageController`) serve published content. In progress (VOL-62): the page is
-a `noindex` placeholder. Rules, the CLI contract and examples: `app/Services/Cms/AGENTS.md`.
+(`Http/Controllers/Cms/ContentPageController`) serve published content without a session; the views are
+`resources/views/cms/`, the styles `resources/css/redesign-cms.css` on top of `redesign-longread.css`.
+`cms:preview` and `/admin/cms-preview/{content}/{revision?}` show any revision as one self-contained page.
+In progress (VOL-62): the guides, the song page and the market reviews are not CMS content yet. Rules, the
+CLI contract and examples: `app/Services/Cms/AGENTS.md`.
+
+Chart.js is the npm package (`resources/js/chart-js.js`, its own Vite entry, version fixed by
+`package-lock.json`) on CMS pages and on both `kannattaako-*` guides, loaded with `App\Support\PageAssets`.
+`/spot-price` and the market reviews still load the CDN script.
 
 ## Local production database sync
 

@@ -78,12 +78,12 @@ final class DocumentValidator
             $once('featured', $id, "featured_article_ids[{$i}]", 'Repeats another featured article.');
         }
 
-        $seen['anchor']['video'] = true;
+        $seen['anchor'] = ['video' => true] + array_fill_keys(Widgets::anchors($document['blocks']), true);
         foreach ($document['blocks'] as $i => $block) {
             $path = "blocks[{$i}]";
             $once('id', $block['id'], "{$path}.id", 'Repeats the id of another block.');
             match ($block['type']) {
-                'heading' => $once('anchor', $block['anchor'], "{$path}.anchor", 'Repeats another anchor, or is the reserved "video".'),
+                'heading' => $once('anchor', $block['anchor'], "{$path}.anchor", 'Repeats another anchor, or is reserved for the video or a widget.'),
                 'widget' => $once('widget', $block['widget'], "{$path}.widget", 'A widget appears at most once in a document.'),
                 'review_figure' => $once('figure', $block['number'], "{$path}.number", 'A review figure appears at most once in a document.'),
                 'table' => $errors += $this->rowErrors($block, $path),

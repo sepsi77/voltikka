@@ -1,0 +1,167 @@
+/*
+ * CMS pages (/artikkeli and below, VOL-62). The articles reuse the long-read, market review and song
+ * styles; here is only what those pages did not have: Markdown inside a block, a figure, and the
+ * listings of a category.
+ */
+
+/* An article title comes from an editor, so a long Finnish compound must not leave the screen. */
+.cms-title {
+    overflow-wrap: break-word;
+}
+
+@media (max-width: 639px) {
+    .cms-title {
+        hyphens: auto;
+    }
+}
+
+/* Page without a section list: the reading column alone. */
+.cms-column {
+    display: flex;
+    flex-direction: column;
+    gap: 56px;
+    max-width: 860px;
+}
+
+/* Markdown with several paragraphs or a list inside a block that owns its type. */
+.cms-flow > * + * {
+    margin-top: 12px;
+}
+
+/* Two framed blocks after each other: their own pages never stack them, an editor can. */
+.cms-body :is(.mr-table-wrap, .vk-lr-table-wrap, .cms-figures, .vk-song-notes, .mr-advice, .mr-cases, .cms-figure)
+    + :is(.mr-table-wrap, .vk-lr-table-wrap, .cms-figures, .vk-song-notes, .mr-advice, .mr-cases, .cms-figure) {
+    margin-top: 20px;
+}
+
+/* A quote: its first paragraph in display type, the rest as running text (.vk-lr-quote-after). */
+.cms-quote > p:first-child {
+    font-family: var(--font-display);
+    font-size: 24px;
+    line-height: 31px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+}
+
+.cms-quote > :not(p:first-child) {
+    font-size: 17px;
+    line-height: 26px;
+    color: var(--color-ink-body);
+}
+
+@media (min-width: 1024px) {
+    .cms-quote > p:first-child {
+        font-size: 28px;
+        line-height: 34px;
+    }
+}
+
+.cms-caption {
+    padding-bottom: 10px;
+    text-align: left;
+    font-size: var(--text-body);
+    line-height: 22px;
+    font-weight: 800;
+    color: var(--color-ink);
+}
+
+.cms-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.cms-figure img {
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+}
+
+/* ---------- Listings ---------- */
+
+.cms-listing {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.cms-rows {
+    border-top: 1.5px solid var(--color-edge);
+}
+
+.cms-row {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 16px;
+    padding: 24px 0;
+    border-bottom: 1.5px solid var(--color-edge);
+}
+
+.cms-row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cms-row-title {
+    font-family: var(--font-display);
+    font-size: 24px;
+    line-height: 29px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    overflow-wrap: break-word;
+}
+
+/* The link covers its row, so the picture is part of the target. */
+.cms-row-title a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.cms-row:hover .cms-row-title a {
+    text-decoration: underline 2px var(--color-fox);
+    text-underline-offset: 6px;
+}
+
+.cms-row-lead {
+    max-width: 620px;
+    font-size: 17px;
+    line-height: 27px;
+    color: var(--color-ink-body);
+}
+
+.cms-row-date {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-ink-muted);
+}
+
+.cms-row-picture {
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+}
+
+@media (min-width: 768px) {
+    .cms-row {
+        flex-direction: row;
+        align-items: center;
+        gap: 40px;
+    }
+
+    .cms-row-title {
+        font-size: 28px;
+        line-height: 33px;
+    }
+
+    .cms-row-picture {
+        flex-shrink: 0;
+        width: 300px;
+    }
+}

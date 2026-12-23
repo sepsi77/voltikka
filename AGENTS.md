@@ -272,7 +272,7 @@ php artisan retail-premiums:cross-check           # Read-only: compare fixed-ter
 php artisan retail-premiums:calibrate             # Read-only: measure market-reset pass-through (beta) per company and cadence
 
 # Content management (VOL-62, in progress; JSON on stdin and stdout, see laravel/app/Services/Cms/AGENTS.md)
-echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore|impact|publish|unpublish and cms:media-upload|list|show|update|download
+echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore|preview|impact|publish|unpublish and cms:media-upload|list|show|update|download
 
 # Utilities
 php artisan logos:optimize           # Optimize company logos to WebP
@@ -586,7 +586,7 @@ unknown values instead of dropping the component.
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
 | `/vartti-kerrallaan` | VarttiKerrallaanPage | Song page of the music video (VOL-61): click-to-load YouTube embed, lyrics, what the lines refer to; root-level URL is temporary until a shared article path (VOL-62) |
 | `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local |
-| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS articles and nested categories (VOL-62, in progress); a former path is one 301; 404 while nothing is published |
+| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62, in progress: no content published yet); a former path is one 301; 404 while nothing is published |
 | `/postinumerolotto`, `/postinumerolotto.csv` | DefaultSupplyController, DefaultSupplyCsvController | Default-supply price and torkkumaksu by network area (VOL-77); self-canonical, any query string is noindex |
 
 ### SEO Routes

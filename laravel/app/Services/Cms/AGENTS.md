@@ -5,9 +5,10 @@ Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltik
 `tasks/VOL-62/plan.md` and `tasks/VOL-62/architecture.md`.
 
 Built so far: content identity, revisions, history, compare, restore, the document schema, the
-media library, publication with paths, redirects, category listings and sitemap, and the CLI operations
-for them. Not built yet: rendering and preview (`/artikkeli` has a placeholder view with `noindex`), review
-imports (the market review pages do not read CMS reviews yet), Filament.
+media library, publication with paths, redirects, category listings and sitemap, public pages, private
+previews, and the CLI operations for them. Not built yet: review imports (the market review pages do not
+read CMS reviews yet, and a review preview shows a note instead of its frozen figures), the conversion of
+the guides and the song page, Filament editing.
 
 ## Files
 
@@ -24,6 +25,9 @@ imports (the market review pages do not read CMS reviews yet), Filament.
   `FieldValidator` walks the definitions; `DocumentValidator` adds the rules between fields.
   `Widgets`: the closed widget list.
 - `References/`: checkers for ids in a document; `DocumentReferences` lists the contents it refers to. `Markdown/`: safe Markdown and the link policy.
+- `Rendering/`: `ContentPage` (a document → its view and layout data), `ComposedBody` (flat blocks → page
+  parts), `RenderContext` (links and images for this reader), `WidgetViews` and `GuideData` (live widgets),
+  `TableCells`, `ListingPicture`, `PreviewRenderer`. Views: `../../../resources/views/cms/`.
 - `ContentView`, `ContentSearch`, `ContentHistory`, `RevisionComparison`: the read operations.
 - `CmsException` with the closed `CmsError` list; `Actor`.
 - `../../Models/Cms/`, `../../Console/Commands/Cms/` (base `CmsCommand`), `../../../config/cms.php`.
@@ -98,6 +102,34 @@ imports (the market review pages do not read CMS reviews yet), Filament.
 - When a deploy changes a bundled file, raise `SitemapService::CACHE_KEY`: `tree_version` does not see files.
 - Every `cms_*` table is outside the local production sync (`DevelopmentDatabase`), by prefix.
 
+## Rendering
+
+- **One renderer.** The public page, the admin preview and `cms:preview` use the same views, with one view
+  for each block type (`resources/views/cms/blocks/<type>.blade.php`). Only `RenderContext` knows who reads:
+  it decides where a `cms:` link leads and which address an image has. A block view never asks the database.
+- **The document is flat; `ComposedBody` makes the page**: a section from each level 2 heading, the drop-cap
+  opening, the full-width scoreboard, the section list, and the feedback question before a last link row.
+  The document holds no layout, so a moved block keeps its data and look (tested).
+- **A widget reads live data; everything else is the revision.** The guide widgets share the partials of the
+  old guides (`resources/views/guides/`, variables in `app/Support/Guides/`), and `GuideData` reads the
+  source once for a page. The chart widgets are the Livewire components of the guides; the routes have no
+  session and the components need none.
+- **The look of a table follows its text**, because the document holds only text. The rules are in the note
+  of `style` in `cms:schema`; `TableCells` applies them.
+- The styles are those of the long-read pages (`vk-lr-*`), plus `resources/css/redesign-cms.css`.
+- A page with a `lyrics` block has no methodology byline. With `recording` and a video it is a
+  `MusicRecording` for search engines, otherwise an `Article` (and a `VideoObject` for a video).
+- **A preview is one self-contained HTML string** (`PreviewRenderer`): it opens from disk and loads nothing.
+  Styles and scripts are inline (`App\Support\PageAssets`), site pictures and private images are data URIs,
+  and a closed content security policy enforces it. So a preview has system fonts, no GTM, consent banner,
+  analytics, Preferred Sources script or YouTube player (only the poster), and `cms:preview` lists that in
+  `not_shown` and the live widgets in `live`. A link to unpublished content is marked and leads to
+  its admin preview. A new part that loads a file must go through `PageAssets` or `selfContained()`; the test looks for
+  every external address. A script entry must build to one file without imports.
+- To add a block: `DocumentSchema`, a view with its name, `CmsRenderingTest`. To add a widget: `Widgets`
+  (with the heading ids that it brings), `WidgetViews`, and its text for `live`. Tests compare the lists.
+- Local pages load GTM if `.env` has `GTM_CONTAINER_ID`. Start a server for page checks with it empty.
+
 ## Media
 
 `Media/`: `AssetRepository` (the only reader), `ImageProcessor`, `BundledAssets`, `AssetReferences`,
@@ -149,6 +181,7 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:history` | `id` |
 | `cms:compare` | `id`, `from`, `to` |
 | `cms:restore` | `id`, `revision`, `expected_version` |
+| `cms:preview` | `id`, `revision?` (number, `working`, `published`); returns `html`, `live`, `not_shown` |
 | `cms:impact` | `id`, `operation?` (publish, unpublish), `revision?` |
 | `cms:publish` | `id`, `expected_version`, `impact_digest`, `revision?`, `authority` |
 | `cms:unpublish` | `id`, `expected_version`, `impact_digest`, `authority` |
@@ -176,6 +209,7 @@ php artisan cms:save < /tmp/create.json          # → id, version 1
 echo '{"id": "<id>"}' | php artisan cms:show     # change the document, then save it with expected_version
 echo '{"id": "<id>", "from": 1, "to": "working"}' | php artisan cms:compare
 echo '{"id": "<id>"}' | php artisan cms:history
+echo '{"id": "<id>"}' | php artisan cms:preview | jq -r .data.html > /tmp/preview.html   # open it in a browser
 echo '{"id": "<id>"}' | php artisan cms:impact    # read changes, blockers and notices; keep the digest
 # Only when the assignment authorizes this publication. The request has the declarations as above and
 # {"id": "<id>", "expected_version": 1, "impact_digest": "<digest>", "authority": "publish"}.
