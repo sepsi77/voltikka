@@ -56,7 +56,7 @@ guides), the monthly market reviews with their data bundles, and editing in the 
   in the same transaction. After that **the database row always wins**: unpublishing must never bring
   the file back. So a later change of the file does not reach a stored content.
 - **A document is stored only in the form that `DocumentValidator` returns**: schema key order, no
-  optional nulls, optional lists as `[]`. Comparison and the repeated-create check depend on it. The
+  optional nulls, optional lists as `[]`. Comparison depends on it. The
   column is `longText`, not `json`, because MySQL reorders the keys of a JSON column.
 - **Limit: 512 KiB for one encoded document**, 300 blocks, and a limit for each field. A longer value is
   refused with a message, never cut.
@@ -73,7 +73,11 @@ guides), the monthly market reviews with their data bundles, and editing in the 
 - **A restore makes a new working revision** and never changes published state or paths. It validates
   again, because the schema or a referenced content can have changed.
 - **A repeated create** (same `request_id`) returns the first result with version 1, not the current
-  version, so that a caller cannot overwrite a later change that it has not read.
+  version, so that a caller cannot overwrite a later change that it has not read. The same request means
+  the same submitted type and document: `cms_revisions.request_digest` holds their SHA-256, independent of
+  key order. Do not compare the stored document: the validation copies alt texts from the media library, and
+  those can change before the retry. A `request_id` is lowercase, because MySQL ignores case and SQLite does
+  not; `CreateContent` lowercases the one of the panel.
 - Ids are lowercase (generated ULIDs too). Bundled ids start with their type, so they cannot equal a ULID.
 - A draft can refer to another draft. Category cycles, slug and month collisions and the public state of
   references are publication checks: they need the current paths, which a save does not decide.
@@ -100,6 +104,9 @@ guides), the monthly market reviews with their data bundles, and editing in the 
   (`SitemapController`) compares the stored `tree_version` on read. It deletes no cache and never touches a
   pricing cache. If a later slice adds after-commit work, its failure must be a warning in the result, not a
   failed command: the publication is already public.
+- **Accepted limit:** the other public pages stay cacheable (`SetPublicCacheHeaders`: 5 minutes in a browser), so a returning
+  visitor can see a menu link to an article that was just unpublished; the link then answers 404. Cloudflare does not store
+  this HTML (`cf-cache-status: DYNAMIC`, 2026-12-23). If it ever does, this limit needs a new decision.
 - Newest first means `published_on`, else the first publication. A correction does not move an article up.
   Sitemap `lastmod` is the last publication date or the later `reviewed_on`; a move of the category does not change it.
 - When a deploy changes a bundled file, raise `SitemapService::CACHE_KEY`: `tree_version` does not see files.
@@ -136,6 +143,13 @@ addresses.
 - **Freshness for search engines** (`ContentPage`): `dateModified` is `reviewed_on`, else the publication.
   A page with live widgets but without a market date gets the day of reading. The fixed-term widgets give a
   market date: it goes to `temporalCoverage` and the hero, and `dateModified` stays editorial.
+- **A page states the date of the data that it shows.** Each fixed-term widget names its dataset in
+  `WidgetViews::VIEWS` (`date`); `marketDate()` takes the newest of those on the page. A new widget with
+  market data needs this key.
+- **The facts of a video poster have one source**, `picture` from `RenderContext::video()` (src, srcset, width,
+  height). Only the frozen October and November 2026 reviews use fixed sizes, and their HTML must not change.
+- A numbered list keeps its first number through an inline `counter-reset`, because the site draws the
+  numbers with a CSS counter.
 - `breadcrumb` is a short name for the last crumb. An article with a `fixed_path` under `/sahkosopimus/` has
   the parent crumb Sähkösopimukset, others Artikkelit.
 - `style` of `definitions` (`notes`, `rows`) and of `links` (`row`, `actions`) changes only the look.
@@ -150,8 +164,14 @@ addresses.
   and a closed content security policy enforces it. So a preview has system fonts, no GTM, consent banner,
   analytics, Preferred Sources script or YouTube player (only the poster), and `cms:preview` lists that in
   `not_shown` and the live widgets in `live`. A link to unpublished content is marked and leads to
-  its admin preview. A new part that loads a file must go through `PageAssets` or `selfContained()`; the test looks for
-  every external address. A script entry must build to one file without imports.
+  its admin preview. A new part that loads a file must go through `PageAssets`, `selfContained()` or
+  `PreviewRenderer::embed()`; the test looks for every external address. A script entry must build to one file
+  without imports.
+- **A preview has a picture limit: 10 MB of files, each use counted** (`PreviewRenderer::MAX_PICTURE_BYTES`).
+  While the views render, a picture has only an `embed:` address; `withPictures()` adds up the sizes and loads
+  the files last. Above the limit `cms:preview` answers `validation_failed` and the panel a plain 422 with the
+  same message. Measured at 128 MB of memory with all widgets: 10 MB peaks at 106 MB in the CLI and 90 MB in
+  the panel; the CLI fails at 16 MB and the panel at 20 MB. Measure again before you raise it.
 - To add a block: `DocumentSchema`, a view with its name, `CmsRenderingTest`. To add a widget: `Widgets`
   (with the heading ids that it brings), `WidgetViews`, and its text for `live`. Block styles: `cms:schema`. Tests compare the lists.
 - Local pages load GTM if `.env` has `GTM_CONTAINER_ID`. Start a server for page checks with it empty.
@@ -167,13 +187,20 @@ files: `kuva-1.json` to `kuva-3.json` and `luvut.csv`. How an edition is made, w
 - **The files are base64 in the request**, so the stored bytes are exact (also the BOM of the CSV), and the
   public CSV is the imported file.
 - **`BundleValidator` mirrors `market-review/tools/site_payloads.py`**: change both together. It checks days,
-  months, labels and lengths against the month, the number lists, the fixed colours and labels, the month keys
-  and source comment of the CSV, and that `spot_mean` equals the mean of figure 2. It refuses the words EEX,
-  JAO and futures in a CSV row. That is a guard against a slip, not a licence check: a value without the word gets through.
-  The October and November files pass every rule (tested).
-- **Published data changes only with a note.** `TypePublicationChecks` compares the bundle with the last
-  published one, also after an unpublish. Another bundle needs one more entry in `corrections`, and a published
-  entry cannot be removed. The check does not see a changed figure in the text. The page shows the notes.
+  months, labels and lengths against the month, the number lists, the fixed colours and labels, and the month
+  keys and source comment of the CSV. Figures must agree: `price_mean` with the days weighted by their hours
+  (tolerance 0.01), `spot_mean` with `price_mean`, and `seller_set_price_index_change_<month>` and the optional
+  `seller_set_price_index` with the lead line, at the decimals of the row. A missing first or last day skips that
+  comparison; a line without any value is refused. The words EEX, JAO, NVE and futures (futuuri) are refused in
+  every CSV record, comments too, and in the titles of figure 1. That is a guard against a slip, not a licence
+  check: a value without the word gets through. The October and November files pass every rule (tested).
+- **A draft takes only data of its own month** (`DocumentValidator`, at `bundle_id`), so a preview cannot show
+  another month. The publication validates again.
+- **Published notes are append-only.** `TypePublicationChecks` compares with the last published revision, also
+  after an unpublish and for a restored revision: its `corrections` must be the exact start of the new list
+  (`correction_removed`), and another bundle needs a note that is not equal to an earlier one
+  (`correction_missing`). The check does not see a changed figure in the text. The page shows the notes.
+- `ReviewBundles` is the one reader of the imported data for a choice: `cms:review-list` and the panel.
 - **A review keeps its month after its first publication**, and a month of `config/market_reviews.php` cannot
   be published here: `/markkinakatsaus/YYYY-MM` has one owner.
 - `App\Support\MarketReviews` is the one reader. The menu asks `exist()`, which does not touch the database while
@@ -244,6 +271,7 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:publish` | `id`, `expected_version`, `impact_digest`, `revision?`, `authority` |
 | `cms:unpublish` | `id`, `expected_version`, `impact_digest`, `authority` |
 | `cms:review-import` | `version` (1), `month`, `files` (the four files in base64); returns the bundle `id` for `bundle_id` |
+| `cms:review-list` | `month?`; the imported data, newest first, without the files |
 | `cms:media-upload` | `file` (base64), `title`, `alt`, `caption?` |
 | `cms:media-list` | `query?`, `limit?` |
 | `cms:media-show` | `id` (also returns `public` and `used_by`) |
@@ -285,7 +313,9 @@ standing production authorization.
 
 A new command extends `CmsCommand`: declare `ACCESS`, `fields()` and `perform()`. The base validates the
 request, checks the declarations, turns every exception into JSON (an unexpected one without its message)
-and prints without console styling. `perform()` calls an action; it holds no rule of its own. The panel
+and prints without console styling. A failed write is reported without document text: SQL bindings, stack
+arguments, request bodies and Livewire breadcrumbs are off (`../../../AGENTS.md`, "Reported exceptions carry
+no values"). Never put document text into an exception message or a log context. `perform()` calls an action; it holds no rule of its own. The panel
 must offer the same operation (`CmsParityTest`).
 
 ## Tests

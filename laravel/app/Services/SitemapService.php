@@ -448,11 +448,10 @@ class SitemapService
     }
 
     /**
-     * Save sitemap to public directory.
+     * Never use public/sitemap.xml: the web server would answer with that file instead of the route.
      */
-    public function saveToFile(?string $path = null): string
+    public function saveToFile(string $path): string
     {
-        $path = $path ?? public_path('sitemap.xml');
         $xml = $this->generateXml();
 
         file_put_contents($path, $xml);

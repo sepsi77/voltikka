@@ -272,11 +272,11 @@ php artisan retail-premiums:cross-check           # Read-only: compare fixed-ter
 php artisan retail-premiums:calibrate             # Read-only: measure market-reset pass-through (beta) per company and cadence
 
 # Content management (VOL-62, in progress; JSON on stdin and stdout, see laravel/app/Services/Cms/AGENTS.md)
-echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore|preview|impact|publish|unpublish and cms:media-upload|list|show|update|download, cms:review-import
+echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore|preview|impact|publish|unpublish and cms:media-upload|list|show|update|download, cms:review-import|review-list
 
 # Utilities
 php artisan logos:optimize           # Optimize company logos to WebP
-php artisan sitemap:generate         # Generate sitemap.xml
+php artisan sitemap:generate         # Write a copy to storage/app/sitemap.xml and clear the cached /sitemap.xml
 
 # Testing
 php artisan test
@@ -586,7 +586,7 @@ unknown values instead of dropping the component.
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
 | `/vartti-kerrallaan` | redirect | Former address of the song page (VOL-61): one 301 to `/artikkeli/vartti-kerrallaan` (CMS article) |
 | `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local. CMS reviews from December 2026 |
-| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62); a former path is one 301; the index is 404 while no article is published |
+| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62); a former path is one 301; the index is 404 while there is neither a published top-level category nor a published article without a primary category |
 | `/sahkosopimus/kannattaako-porssisahko`, `/sahkosopimus/kannattaako-maaraaikainen` | Cms\ContentPageController | Contract guides: CMS articles with a fixed path and live widgets |
 | `/postinumerolotto`, `/postinumerolotto.csv` | DefaultSupplyController, DefaultSupplyCsvController | Default-supply price and torkkumaksu by network area (VOL-77); self-canonical, any query string is noindex |
 
