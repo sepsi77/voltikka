@@ -59,10 +59,14 @@ cache-version bump.
 
 ## Spot price CSV
 
-`SpotPriceCsvController` includes official FI hours through tomorrow in Helsinki.
-Forecasts start after the last official hour, or at tomorrow's midnight if there
-is no official history. Keep the download non-cacheable so a pre-publication
-forecast cannot mask newly published day-ahead prices.
+`SpotPriceCsvController` exports FI hours from six days ago through seven days ahead
+(Helsinki dates). Official and forecast rows share that one end: a day-ahead publication
+follows the CET market day, so it also holds the first Helsinki hour of D+2, and a
+"tomorrow" limit would replace that official hour with a forecast. Forecasts
+(`Ennuste`) start after the last official hour, or at tomorrow's midnight if the window
+has no official hour. A gap before the last official hour stays a gap. Keep the
+download non-cacheable so a pre-publication forecast cannot mask newly published
+day-ahead prices.
 
 ## Contract statistics CSV
 

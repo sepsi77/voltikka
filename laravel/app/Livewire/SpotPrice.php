@@ -14,23 +14,39 @@ use Livewire\Component;
 class SpotPrice extends Component
 {
     public array $hourlyPrices = [];
+
     public array $quarterPricesByHour = [];  // Pre-loaded quarter prices keyed by hour timestamp
+
     public array $forecastPrices = [];
+
     public array $forecastSource = [];
+
     public bool $loading = true;
+
     public ?string $error = null;
+
     public bool $historicalDataLoaded = false;
+
     public ?float $rolling30DayAvgWithVat = null;
 
     // Historical data (lazy loaded)
     public array $weeklyDailyAverages = [];
+
     public array $weeklyChartData = [];
+
     public array $monthlyComparison = [];
+
     public array $yearOverYearComparison = [];
+
     public array $multiYearMonthly = [];
 
+    /** Timestamp of the last official hour that this request read. */
+    private ?int $latestActualTimestamp = null;
+
     private const REGION = 'FI';
+
     private const TIMEZONE = 'Europe/Helsinki';
+
     private const FORECAST_DISPLAY_HOURS = 72;
 
     /**
@@ -38,6 +54,7 @@ class SpotPrice extends Component
      * editorial "Päivitetty" byline; bump this when the price/forecast explanations change.
      */
     private const METHODOLOGY_REVIEWED_AT = '2026-05-29';
+
     private const FORECAST_CACHE_KEY = 'spot_price:forecast:nordpool_predict_fi:v1';
 
     private const FINNISH_WEEKDAYS_SHORT = [
@@ -68,7 +85,9 @@ class SpotPrice extends Component
     public function mount(): void
     {
         $this->fetchPrices();
-        $this->loadForecastPrices();
+        if ($this->error === null) {
+            $this->loadForecastPrices();
+        }
         $this->loadRolling30DayAverage();
         $this->loadHistoricalData();
     }
@@ -93,8 +112,6 @@ class SpotPrice extends Component
      * Returns an array of 24 prices indexed by hour (0-23), each with:
      * - hour: 0-23
      * - price_with_vat: price in c/kWh with VAT
-     *
-     * @return array
      */
     public function getTodayPricesForClock(): array
     {
@@ -105,9 +122,9 @@ class SpotPrice extends Component
         }
 
         // Sort by hour and extract just what the clock needs
-        usort($todayPrices, fn($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
+        usort($todayPrices, fn ($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
 
-        return array_map(fn($price) => [
+        return array_map(fn ($price) => [
             'hour' => $price['helsinki_hour'],
             'price_with_vat' => $price['price_with_tax'],
         ], $todayPrices);
@@ -125,20 +142,33 @@ class SpotPrice extends Component
 
         $percentDiff = (($price - $avg30d) / $avg30d) * 100;
 
-        if ($percentDiff <= -30) return 'bg-green-700';
-        if ($percentDiff <= -15) return 'bg-green-500';
-        if ($percentDiff <= -5) return 'bg-green-300';
-        if ($percentDiff <= 5) return 'bg-yellow-400';
-        if ($percentDiff <= 15) return 'bg-orange-400';
-        if ($percentDiff <= 30) return 'bg-red-500';
+        if ($percentDiff <= -30) {
+            return 'bg-green-700';
+        }
+        if ($percentDiff <= -15) {
+            return 'bg-green-500';
+        }
+        if ($percentDiff <= -5) {
+            return 'bg-green-300';
+        }
+        if ($percentDiff <= 5) {
+            return 'bg-yellow-400';
+        }
+        if ($percentDiff <= 15) {
+            return 'bg-orange-400';
+        }
+        if ($percentDiff <= 30) {
+            return 'bg-red-500';
+        }
+
         return 'bg-red-700';
     }
 
     /**
      * Get price badge (Edullinen/Normaali/Kallis) based on 5% threshold from 30d average.
      *
-     * @param float $price The price to evaluate
-     * @param float|null $avg30d The 30-day average to compare against
+     * @param  float  $price  The price to evaluate
+     * @param  float|null  $avg30d  The 30-day average to compare against
      * @return array{label: string, type: string} Badge label and type (cheap/normal/expensive)
      */
     private function getPriceBadge(float $price, ?float $avg30d): array
@@ -169,8 +199,6 @@ class SpotPrice extends Component
      * - colorClass: Tailwind color class based on % diff from 30d average
      * - widthPercent: Bar width percentage (0-100) based on absolute price
      * - isCurrentHour: Whether this is the current hour
-     *
-     * @return array
      */
     public function getTodayPricesWithMeta(): array
     {
@@ -181,11 +209,11 @@ class SpotPrice extends Component
         }
 
         // Sort by hour
-        usort($todayPrices, fn($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
+        usort($todayPrices, fn ($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
 
         // Calculate rank within today (1 = cheapest, 24 = most expensive)
         $pricesForRanking = $todayPrices;
-        usort($pricesForRanking, fn($a, $b) => $a['price_with_tax'] <=> $b['price_with_tax']);
+        usort($pricesForRanking, fn ($a, $b) => $a['price_with_tax'] <=> $b['price_with_tax']);
         $todayRanks = [];
         foreach ($pricesForRanking as $rank => $price) {
             $todayRanks[$price['helsinki_hour']] = $rank + 1; // 1-indexed
@@ -193,7 +221,7 @@ class SpotPrice extends Component
 
         // Find max price across today+tomorrow for consistent absolute scale
         $allPrices = array_column($this->hourlyPrices, 'price_with_tax');
-        $maxPrice = !empty($allPrices) ? max($allPrices) : 20;
+        $maxPrice = ! empty($allPrices) ? max($allPrices) : 20;
         // Ensure minimum scale of 20 c/kWh so bars are visible
         $scaleMax = max($maxPrice, 20);
 
@@ -253,7 +281,7 @@ class SpotPrice extends Component
         // Filter to only tomorrow's prices
         $tomorrowPrices = array_filter(
             $this->hourlyPrices,
-            fn($price) => $price['helsinki_date'] === $tomorrowDate
+            fn ($price) => $price['helsinki_date'] === $tomorrowDate
         );
 
         if (empty($tomorrowPrices)) {
@@ -261,11 +289,11 @@ class SpotPrice extends Component
         }
 
         // Sort by hour
-        usort($tomorrowPrices, fn($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
+        usort($tomorrowPrices, fn ($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
 
         // Find max price across today+tomorrow for consistent absolute scale
         $allPrices = array_column($this->hourlyPrices, 'price_with_tax');
-        $maxPrice = !empty($allPrices) ? max($allPrices) : 20;
+        $maxPrice = ! empty($allPrices) ? max($allPrices) : 20;
         $scaleMax = max($maxPrice, 20);
 
         // Get 30d average (with VAT) for color calculation
@@ -298,12 +326,10 @@ class SpotPrice extends Component
 
     /**
      * Check if tomorrow's prices are available.
-     *
-     * @return bool
      */
     public function hasTomorrowPrices(): bool
     {
-        return !empty($this->getTomorrowPricesWithMeta());
+        return ! empty($this->getTomorrowPricesWithMeta());
     }
 
     /**
@@ -321,7 +347,7 @@ class SpotPrice extends Component
             array_column($this->hourlyPrices, 'price_with_tax'),
             array_column($this->forecastPrices, 'price_with_tax')
         );
-        $maxPrice = !empty($allPrices) ? max($allPrices) : 20;
+        $maxPrice = ! empty($allPrices) ? max($allPrices) : 20;
         $scaleMax = max($maxPrice, 20);
         $avg30dWithVat = $this->rolling30DayAvgWithVat;
 
@@ -375,7 +401,7 @@ class SpotPrice extends Component
         $strips = [];
 
         $today = $this->getTodayPricesWithMeta();
-        if (!empty($today)) {
+        if (! empty($today)) {
             $strips[] = [
                 'key' => 'today',
                 'label' => 'Tänään',
@@ -383,7 +409,7 @@ class SpotPrice extends Component
                 'provenance' => null,
                 'isForecast' => false,
                 'forecastStartHour' => null,
-                'prices' => array_map(fn(array $p) => $p + ['isForecast' => false], $today),
+                'prices' => array_map(fn (array $p) => $p + ['isForecast' => false], $today),
             ];
         }
 
@@ -391,21 +417,21 @@ class SpotPrice extends Component
         $tomorrowForecast = $forecastByDate[$tomorrowDate] ?? [];
         unset($forecastByDate[$tomorrowDate]);
 
-        if (!empty($tomorrowActual) || !empty($tomorrowForecast)) {
-            $merged = array_map(fn(array $p) => $p + ['isForecast' => false], $tomorrowActual);
+        if (! empty($tomorrowActual) || ! empty($tomorrowForecast)) {
+            $merged = array_map(fn (array $p) => $p + ['isForecast' => false], $tomorrowActual);
             foreach ($tomorrowForecast as $p) {
                 $merged[] = $p + ['isForecast' => true];
             }
 
-            $hasActual = !empty($tomorrowActual);
-            $hasForecast = !empty($tomorrowForecast);
+            $hasActual = ! empty($tomorrowActual);
+            $hasForecast = ! empty($tomorrowForecast);
             $forecastStartHour = $hasForecast
-                ? min(array_map(fn($p) => (int) ($p['helsinki_hour'] ?? $p['hour'] ?? 0), $tomorrowForecast))
+                ? min(array_map(fn ($p) => (int) ($p['helsinki_hour'] ?? $p['hour'] ?? 0), $tomorrowForecast))
                 : null;
 
             $provenance = match (true) {
                 $hasActual && $hasForecast => 'hybrid',
-                $hasActual && !$hasForecast => 'uudet',
+                $hasActual && ! $hasForecast => 'uudet',
                 default => 'ennuste',
             };
 
@@ -414,7 +440,7 @@ class SpotPrice extends Component
                 'label' => 'Huomenna',
                 'date' => $tomorrowDate,
                 'provenance' => $provenance,
-                'isForecast' => !$hasActual,
+                'isForecast' => ! $hasActual,
                 'forecastStartHour' => $forecastStartHour,
                 'prices' => $merged,
             ];
@@ -426,13 +452,13 @@ class SpotPrice extends Component
             }
 
             $strips[] = [
-                'key' => 'forecast_' . $date,
+                'key' => 'forecast_'.$date,
                 'label' => $this->formatForecastDateLabel($date),
                 'date' => $date,
                 'provenance' => 'ennuste',
                 'isForecast' => true,
                 'forecastStartHour' => null,
-                'prices' => array_map(fn(array $p) => $p + ['isForecast' => true], $prices),
+                'prices' => array_map(fn (array $p) => $p + ['isForecast' => true], $prices),
             ];
         }
 
@@ -462,8 +488,8 @@ class SpotPrice extends Component
 
             $strip['prices'] = array_map(function (array $price) use ($domain) {
                 $value = $price['price_with_vat'] ?? null;
-                $isForecast = !empty($price['isForecast']);
-                $isCurrent = !empty($price['isCurrentHour']);
+                $isForecast = ! empty($price['isForecast']);
+                $isCurrent = ! empty($price['isCurrentHour']);
 
                 $price = array_merge($price, $this->buildSignedBarGeometry(
                     $value !== null ? (float) $value : null,
@@ -491,7 +517,7 @@ class SpotPrice extends Component
      * Pad a price array to 24 hour slots so visual axes line up across strips.
      * Missing hours are filled with placeholder rows that render as empty columns.
      *
-     * @param array<int, array<string, mixed>> $prices
+     * @param  array<int, array<string, mixed>>  $prices
      * @return array<int, array<string, mixed>>
      */
     private function padPricesTo24Slots(array $prices): array
@@ -526,7 +552,7 @@ class SpotPrice extends Component
     }
 
     /**
-     * @param array<int, float|int> $values
+     * @param  array<int, float|int>  $values
      * @return array{min: float, max: float, zeroPercent: float}
      */
     private function buildSignedChartDomain(array $values, ?float $referenceValue = null): array
@@ -562,7 +588,7 @@ class SpotPrice extends Component
     /**
      * Convert a signed value to a position measured up from the chart bottom.
      *
-     * @param array{min: float, max: float, zeroPercent: float} $domain
+     * @param  array{min: float, max: float, zeroPercent: float}  $domain
      */
     private function valueToChartPercent(float $value, array $domain): float
     {
@@ -576,7 +602,7 @@ class SpotPrice extends Component
     }
 
     /**
-     * @param array{min: float, max: float, zeroPercent: float} $domain
+     * @param  array{min: float, max: float, zeroPercent: float}  $domain
      * @return array{direction: string, barBottomPercent: float, barHeightPercent: float, barEndPercent: float}
      */
     private function buildSignedBarGeometry(?float $value, array $domain): array
@@ -612,7 +638,7 @@ class SpotPrice extends Component
     }
 
     /**
-     * @param array<int, array<string, mixed>> $prices
+     * @param  array<int, array<string, mixed>>  $prices
      * @return array{min: float|null, avg: float|null, max: float|null}
      */
     private function calculateStripStats(array $prices): array
@@ -647,7 +673,7 @@ class SpotPrice extends Component
         foreach ($prices as $price) {
             $date = $price['helsinki_date'];
 
-            if (!isset($groups[$date])) {
+            if (! isset($groups[$date])) {
                 $groups[$date] = [
                     'date' => $date,
                     'label' => $this->formatForecastDateLabel($date),
@@ -667,14 +693,56 @@ class SpotPrice extends Component
         $this->error = null;
 
         try {
-            $priceData = Cache::remember('spot_price:current:v1', 60, fn () => $this->buildCurrentPriceData());
+            $this->latestActualTimestamp = $this->findLatestActualTimestamp();
+            $priceData = $this->rememberForLatestActual('spot_price:current:v1', 60, fn () => $this->buildCurrentPriceData());
             $this->hourlyPrices = $priceData['hourlyPrices'];
             $this->quarterPricesByHour = $priceData['quarterPricesByHour'];
+
+            // An import can commit between the lookup and the build.
+            foreach ($this->hourlyPrices as $price) {
+                $this->latestActualTimestamp = max($this->latestActualTimestamp, $price['timestamp']);
+            }
         } catch (\Exception $e) {
             $this->error = 'Hintatietojen lataaminen epäonnistui. Yritä myöhemmin uudelleen.';
         }
 
         $this->loading = false;
+    }
+
+    /**
+     * The last official hour, including the first Helsinki hour of D+2.
+     */
+    private function findLatestActualTimestamp(): ?int
+    {
+        $timestamp = SpotPriceHour::forRegion(self::REGION)
+            ->where('timestamp', '<=', Carbon::now(self::TIMEZONE)->addDays(2)->endOfDay()->timestamp)
+            ->max('timestamp');
+
+        return $timestamp === null ? null : (int) $timestamp;
+    }
+
+    /**
+     * Cache::remember() that also rebuilds when the last official hour has changed. The current
+     * and forecast caches have different lifetimes, so without this a forecast cached before
+     * the day-ahead publication covers the new official hours. The hour is in the value, not
+     * in the key, because spot:fetch-forecast forgets the forecast key.
+     *
+     * @param  \Closure(): array<string, mixed>  $build
+     * @return array<string, mixed>
+     */
+    private function rememberForLatestActual(string $key, int $seconds, \Closure $build): array
+    {
+        $cached = Cache::get($key);
+        if (is_array($cached)
+            && array_key_exists('latestActualTimestamp', $cached)
+            && $cached['latestActualTimestamp'] === $this->latestActualTimestamp) {
+            return $cached;
+        }
+
+        $data = ['latestActualTimestamp' => $this->latestActualTimestamp] + $build();
+        Cache::put($key, $data, $seconds);
+
+        return $data;
     }
 
     /**
@@ -719,11 +787,14 @@ class SpotPrice extends Component
     private function loadForecastPrices(): void
     {
         try {
-            $forecastData = app()->runningUnitTests()
-                ? $this->buildForecastPriceData()
-                : Cache::remember(self::FORECAST_CACHE_KEY, 300, fn () => $this->buildForecastPriceData());
+            $forecastData = $this->rememberForLatestActual(self::FORECAST_CACHE_KEY, 300, fn () => $this->buildForecastPriceData());
 
-            $this->forecastPrices = $forecastData['forecastPrices'];
+            // A forecast never covers an official hour, whatever the cache holds.
+            $this->forecastPrices = array_values(array_filter(
+                $forecastData['forecastPrices'],
+                fn (array $price): bool => $this->latestActualTimestamp === null
+                    || $price['timestamp'] > $this->latestActualTimestamp
+            ));
             $this->forecastSource = $forecastData['source'];
         } catch (\Exception) {
             $this->forecastPrices = [];
@@ -740,14 +811,8 @@ class SpotPrice extends Component
     {
         $helsinkiNow = Carbon::now(self::TIMEZONE);
         $nowUtc = $helsinkiNow->copy()->startOfHour()->setTimezone('UTC');
-        $latestActualUtc = SpotPriceHour::forRegion(self::REGION)
-            ->where('utc_datetime', '>=', $nowUtc)
-            ->where('utc_datetime', '<=', $helsinkiNow->copy()->addDays(2)->endOfDay()->setTimezone('UTC'))
-            ->orderByDesc('utc_datetime')
-            ->value('utc_datetime');
-
-        $startUtc = $latestActualUtc
-            ? Carbon::parse($latestActualUtc, 'UTC')->addHour()
+        $startUtc = $this->latestActualTimestamp !== null
+            ? Carbon::createFromTimestamp($this->latestActualTimestamp, 'UTC')->addHour()
             : $nowUtc->copy();
 
         if ($startUtc->lt($nowUtc)) {
@@ -817,7 +882,7 @@ class SpotPrice extends Component
 
         $weekday = self::FINNISH_WEEKDAYS_SHORT[$forecastDate->isoWeekday()] ?? '';
 
-        return trim($weekday . ' ' . $forecastDate->format('j.n.'));
+        return trim($weekday.' '.$forecastDate->format('j.n.'));
     }
 
     /**
@@ -853,7 +918,7 @@ class SpotPrice extends Component
             $hourStart = $utcTime->copy()->minute(0)->second(0);
             $hourTimestamp = $hourStart->timestamp;
 
-            if (!isset($quarterPricesByHour[$hourTimestamp])) {
+            if (! isset($quarterPricesByHour[$hourTimestamp])) {
                 $quarterPricesByHour[$hourTimestamp] = [];
             }
 
@@ -905,7 +970,7 @@ class SpotPrice extends Component
 
         return array_filter(
             $this->hourlyPrices,
-            fn($price) => $price['helsinki_date'] === $todayHelsinkiDate
+            fn ($price) => $price['helsinki_date'] === $todayHelsinkiDate
         );
     }
 
@@ -934,6 +999,7 @@ class SpotPrice extends Component
             if ($price['helsinki_hour'] === $currentHour && $price['helsinki_date'] === $todayDate) {
                 $price['is_quarter'] = false;
                 $price['time_label'] = sprintf('%s:00 - %s:00', $helsinkiNow->format('H'), $helsinkiNow->copy()->addHour()->format('H'));
+
                 return $price;
             }
         }
@@ -991,6 +1057,7 @@ class SpotPrice extends Component
         }
 
         $prices = array_column($todayPrices, 'price_without_tax');
+
         return [
             'min' => min($prices),
             'max' => max($prices),
@@ -1009,7 +1076,7 @@ class SpotPrice extends Component
         }
 
         $sorted = $todayPrices;
-        usort($sorted, fn($a, $b) => $a['price_without_tax'] <=> $b['price_without_tax']);
+        usort($sorted, fn ($a, $b) => $a['price_without_tax'] <=> $b['price_without_tax']);
 
         return $sorted[0] ?? null;
     }
@@ -1026,7 +1093,7 @@ class SpotPrice extends Component
         }
 
         $sorted = $todayPrices;
-        usort($sorted, fn($a, $b) => $b['price_without_tax'] <=> $a['price_without_tax']);
+        usort($sorted, fn ($a, $b) => $b['price_without_tax'] <=> $a['price_without_tax']);
 
         return $sorted[0] ?? null;
     }
@@ -1063,7 +1130,7 @@ class SpotPrice extends Component
         }
 
         // Calculate today's average with VAT
-        $pricesWithVat = array_map(fn($p) => $p['price_with_tax'], $todayPrices);
+        $pricesWithVat = array_map(fn ($p) => $p['price_with_tax'], $todayPrices);
         $todayAvgWithVat = array_sum($pricesWithVat) / count($pricesWithVat);
 
         // Calculate percentage difference
@@ -1149,7 +1216,7 @@ class SpotPrice extends Component
      * Find the best consecutive hours for high-consumption tasks.
      * Only considers future hours (includes tomorrow if available).
      *
-     * @param int $hoursNeeded Number of consecutive hours needed
+     * @param  int  $hoursNeeded  Number of consecutive hours needed
      * @return array|null Returns null if not enough data
      */
     public function getBestConsecutiveHours(int $hoursNeeded): ?array
@@ -1163,9 +1230,12 @@ class SpotPrice extends Component
 
         // Sort by date and hour to ensure consecutive check works across midnight
         $sortedPrices = array_values($futurePrices);
-        usort($sortedPrices, function($a, $b) {
+        usort($sortedPrices, function ($a, $b) {
             $dateCompare = strcmp($a['helsinki_date'], $b['helsinki_date']);
-            if ($dateCompare !== 0) return $dateCompare;
+            if ($dateCompare !== 0) {
+                return $dateCompare;
+            }
+
             return $a['helsinki_hour'] <=> $b['helsinki_hour'];
         });
 
@@ -1187,13 +1257,13 @@ class SpotPrice extends Component
                 $sameDayConsecutive = ($prevDate === $currDate && $currHour === $prevHour + 1);
                 $midnightCrossing = ($prevDate !== $currDate && $prevHour === 23 && $currHour === 0);
 
-                if (!$sameDayConsecutive && !$midnightCrossing) {
+                if (! $sameDayConsecutive && ! $midnightCrossing) {
                     $isConsecutive = false;
                     break;
                 }
             }
 
-            if (!$isConsecutive) {
+            if (! $isConsecutive) {
                 continue;
             }
 
@@ -1284,7 +1354,7 @@ class SpotPrice extends Component
             ->pluck('price_without_tax')
             ->toArray();
 
-        $yesterdayAverage = !empty($yesterdayPrices)
+        $yesterdayAverage = ! empty($yesterdayPrices)
             ? array_sum($yesterdayPrices) / count($yesterdayPrices)
             : null;
 
@@ -1306,14 +1376,14 @@ class SpotPrice extends Component
                 $helsinkiTime = Carbon::parse($price->utc_datetime)->shiftTimezone('UTC')->setTimezone(self::TIMEZONE);
                 $date = $helsinkiTime->format('Y-m-d');
 
-                if (!isset($dailyAverages[$date])) {
+                if (! isset($dailyAverages[$date])) {
                     $dailyAverages[$date] = [];
                 }
                 $dailyAverages[$date][] = $price->price_without_tax;
             }
 
             // Calculate average of daily averages
-            $dailyAvgValues = array_map(fn($prices) => array_sum($prices) / count($prices), $dailyAverages);
+            $dailyAvgValues = array_map(fn ($prices) => array_sum($prices) / count($prices), $dailyAverages);
             $weeklyAverage = array_sum($dailyAvgValues) / count($dailyAvgValues);
             $weeklyDaysAvailable = count($dailyAverages);
         }
@@ -1340,7 +1410,7 @@ class SpotPrice extends Component
     /**
      * Get the cheapest hours remaining today (future hours only).
      *
-     * @param int $count Number of hours to return
+     * @param  int  $count  Number of hours to return
      * @return array Array of future hours sorted by price
      */
     public function getCheapestRemainingHours(int $count): array
@@ -1357,13 +1427,14 @@ class SpotPrice extends Component
                 if ($price['helsinki_date'] === $todayDate) {
                     return $price['helsinki_hour'] > $currentHour;
                 }
+
                 // Include all of tomorrow
                 return true;
             }
         );
 
         // Sort by price ascending
-        usort($futureHours, fn($a, $b) => $a['price_without_tax'] <=> $b['price_without_tax']);
+        usort($futureHours, fn ($a, $b) => $a['price_without_tax'] <=> $b['price_without_tax']);
 
         return array_slice($futureHours, 0, $count);
     }
@@ -1396,12 +1467,14 @@ class SpotPrice extends Component
                 if ($price['helsinki_date'] === $todayDate) {
                     return $price['helsinki_hour'] > $currentHour;
                 }
+
                 return true;
             }
         );
         usort($futureHours, function ($a, $b) {
-            $aKey = $a['helsinki_date'] . sprintf('%02d', $a['helsinki_hour']);
-            $bKey = $b['helsinki_date'] . sprintf('%02d', $b['helsinki_hour']);
+            $aKey = $a['helsinki_date'].sprintf('%02d', $a['helsinki_hour']);
+            $bKey = $b['helsinki_date'].sprintf('%02d', $b['helsinki_hour']);
+
             return $aKey <=> $bKey;
         });
 
@@ -1436,8 +1509,8 @@ class SpotPrice extends Component
     /**
      * Calculate potential savings by using cheapest hours.
      *
-     * @param int $hoursNeeded Number of hours needed for the task
-     * @param float $kwhPerHour Consumption in kWh per hour
+     * @param  int  $hoursNeeded  Number of hours needed for the task
+     * @param  float  $kwhPerHour  Consumption in kWh per hour
      * @return array|null Savings data or null if not enough data
      */
     public function calculatePotentialSavings(int $hoursNeeded, float $kwhPerHour): ?array
@@ -1485,7 +1558,7 @@ class SpotPrice extends Component
      * Uses 8 kW as default sauna heater power for 1 hour of heating.
      * Sauna is typically heated in the evening, so we constrain to 17:00-22:00.
      *
-     * @param float $kw Sauna heater power in kW (default 8 kW)
+     * @param  float  $kw  Sauna heater power in kW (default 8 kW)
      * @return array|null Sauna cost data or null if not enough data
      */
     public function calculateSaunaCost(float $kw = 8.0): ?array
@@ -1535,8 +1608,8 @@ class SpotPrice extends Component
      *
      * Constraints: reasonable hours 07:00-22:00 (due to noise), typical cycle 2 hours, power ~2 kW average.
      *
-     * @param float $kw Average power consumption in kW (default 2 kW)
-     * @param int $duration Cycle duration in hours (default 2)
+     * @param  float  $kw  Average power consumption in kW (default 2 kW)
+     * @param  int  $duration  Cycle duration in hours (default 2)
      * @return array|null Laundry cost data or null if not enough data
      */
     public function calculateLaundryCost(float $kw = 2.0, int $duration = 2): ?array
@@ -1588,8 +1661,8 @@ class SpotPrice extends Component
      * Constraints: can delay start until next morning (18:00-08:00), typical cycle 2 hours, power ~1.5 kW average.
      * Many dishwashers have a delay start feature, making overnight operation practical.
      *
-     * @param float $kw Average power consumption in kW (default 1.5 kW)
-     * @param int $duration Cycle duration in hours (default 2)
+     * @param  float  $kw  Average power consumption in kW (default 1.5 kW)
+     * @param  int  $duration  Cycle duration in hours (default 2)
      * @return array|null Dishwasher cost data or null if not enough data
      */
     public function calculateDishwasherCost(float $kw = 1.5, int $duration = 2): ?array
@@ -1641,8 +1714,8 @@ class SpotPrice extends Component
      * Constraints: can run anytime (no noise concerns), typical boost 1-2 hours, power ~2.5 kW.
      * Good for homes with timer-controlled water heaters that can schedule heating.
      *
-     * @param float $kw Average power consumption in kW (default 2.5 kW)
-     * @param int $duration Boost duration in hours (default 1)
+     * @param  float  $kw  Average power consumption in kW (default 2.5 kW)
+     * @param  int  $duration  Boost duration in hours (default 1)
      * @return array|null Water heater cost data or null if not enough data
      */
     public function calculateWaterHeaterCost(float $kw = 2.5, int $duration = 1): ?array
@@ -1691,9 +1764,9 @@ class SpotPrice extends Component
     /**
      * Find the most expensive consecutive hours within a specified time range.
      *
-     * @param int $startHour Start of the time window (0-23)
-     * @param int $endHour End of the time window (0-23)
-     * @param int $duration Number of consecutive hours needed
+     * @param  int  $startHour  Start of the time window (0-23)
+     * @param  int  $endHour  End of the time window (0-23)
+     * @param  int  $duration  Number of consecutive hours needed
      * @return array|null Returns array with start_hour, average_price, or null if not enough data
      */
     private function findMostExpensiveConsecutiveHoursInRange(int $startHour, int $endHour, int $duration): ?array
@@ -1706,9 +1779,12 @@ class SpotPrice extends Component
 
         // Sort by date and hour to ensure consecutive check works across midnight
         $pricesInRange = array_values($pricesInRange);
-        usort($pricesInRange, function($a, $b) {
+        usort($pricesInRange, function ($a, $b) {
             $dateCompare = strcmp($a['helsinki_date'], $b['helsinki_date']);
-            if ($dateCompare !== 0) return $dateCompare;
+            if ($dateCompare !== 0) {
+                return $dateCompare;
+            }
+
             return $a['helsinki_hour'] <=> $b['helsinki_hour'];
         });
 
@@ -1729,13 +1805,13 @@ class SpotPrice extends Component
                 $sameDayConsecutive = ($prevDate === $currDate && $currHour === $prevHour + 1);
                 $midnightCrossing = ($prevDate !== $currDate && $prevHour === 23 && $currHour === 0);
 
-                if (!$sameDayConsecutive && !$midnightCrossing) {
+                if (! $sameDayConsecutive && ! $midnightCrossing) {
                     $isConsecutive = false;
                     break;
                 }
             }
 
-            if (!$isConsecutive) {
+            if (! $isConsecutive) {
                 continue;
             }
 
@@ -1765,9 +1841,9 @@ class SpotPrice extends Component
      *
      * This method handles time ranges that cross midnight (e.g., 22:00-06:00).
      *
-     * @param int $startHour Start of the time window (0-23)
-     * @param int $endHour End of the time window (0-23)
-     * @param int $duration Number of consecutive hours needed (default 1)
+     * @param  int  $startHour  Start of the time window (0-23)
+     * @param  int  $endHour  End of the time window (0-23)
+     * @param  int  $duration  Number of consecutive hours needed (default 1)
      * @return array|null Returns array with start_hour, average_price, prices, or null if not enough data
      */
     public function findCheapestHoursInRange(int $startHour, int $endHour, int $duration = 1): ?array
@@ -1780,9 +1856,12 @@ class SpotPrice extends Component
 
         // Sort by date and hour to ensure consecutive check works across midnight
         $pricesInRange = array_values($pricesInRange);
-        usort($pricesInRange, function($a, $b) {
+        usort($pricesInRange, function ($a, $b) {
             $dateCompare = strcmp($a['helsinki_date'], $b['helsinki_date']);
-            if ($dateCompare !== 0) return $dateCompare;
+            if ($dateCompare !== 0) {
+                return $dateCompare;
+            }
+
             return $a['helsinki_hour'] <=> $b['helsinki_hour'];
         });
 
@@ -1794,6 +1873,7 @@ class SpotPrice extends Component
                     $cheapest = $price;
                 }
             }
+
             return $cheapest ? [
                 'start_hour' => $cheapest['helsinki_hour'],
                 'end_hour' => $cheapest['helsinki_hour'],
@@ -1822,13 +1902,13 @@ class SpotPrice extends Component
                 $sameDayConsecutive = ($prevDate === $currDate && $currHour === $prevHour + 1);
                 $midnightCrossing = ($prevDate !== $currDate && $prevHour === 23 && $currHour === 0);
 
-                if (!$sameDayConsecutive && !$midnightCrossing) {
+                if (! $sameDayConsecutive && ! $midnightCrossing) {
                     $isConsecutive = false;
                     break;
                 }
             }
 
-            if (!$isConsecutive) {
+            if (! $isConsecutive) {
                 continue;
             }
 
@@ -1858,8 +1938,8 @@ class SpotPrice extends Component
     /**
      * Find the most expensive hour within a specified time range.
      *
-     * @param int $startHour Start of the time window (0-23)
-     * @param int $endHour End of the time window (0-23)
+     * @param  int  $startHour  Start of the time window (0-23)
+     * @param  int  $endHour  End of the time window (0-23)
      * @return array|null Returns the price array for the most expensive hour, or null if no data
      */
     public function findMostExpensiveHourInRange(int $startHour, int $endHour): ?array
@@ -1887,8 +1967,8 @@ class SpotPrice extends Component
      * Only includes fully future hours (excludes the current and past hours from today).
      * Includes tomorrow's prices if available.
      *
-     * @param int $startHour Start of the time window (0-23)
-     * @param int $endHour End of the time window (0-23)
+     * @param  int  $startHour  Start of the time window (0-23)
+     * @param  int  $endHour  End of the time window (0-23)
      * @return array Array of price data within the specified time range
      */
     private function getPricesInTimeRange(int $startHour, int $endHour): array
@@ -1950,7 +2030,7 @@ class SpotPrice extends Component
         }
 
         // Sort by hour
-        usort($todayPrices, fn($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
+        usort($todayPrices, fn ($a, $b) => $a['helsinki_hour'] <=> $b['helsinki_hour']);
 
         $labels = [];
         $data = [];
@@ -2152,7 +2232,7 @@ class SpotPrice extends Component
             $helsinkiTime = Carbon::parse($price->utc_datetime)->shiftTimezone('UTC')->setTimezone(self::TIMEZONE);
             $date = $helsinkiTime->format('Y-m-d');
 
-            if (!isset($dailyPrices[$date])) {
+            if (! isset($dailyPrices[$date])) {
                 $dailyPrices[$date] = [
                     'prices' => [],
                     'min' => PHP_FLOAT_MAX,
@@ -2403,13 +2483,14 @@ class SpotPrice extends Component
             $helsinkiTime = Carbon::parse($price->utc_datetime)->shiftTimezone('UTC')->setTimezone(self::TIMEZONE);
             $dates[$helsinkiTime->format('Y-m-d')] = true;
         }
+
         return count($dates);
     }
 
     /**
      * Get 15-minute prices for a specific hour.
      *
-     * @param int $timestamp Unix timestamp for the hour
+     * @param  int  $timestamp  Unix timestamp for the hour
      * @return array Array of 15-minute price data for the hour
      */
     public function getQuarterPricesForHour(int $timestamp): array
@@ -2477,7 +2558,7 @@ class SpotPrice extends Component
             '@type' => 'Dataset',
             'name' => 'Voltikka — Pörssisähkön hinta ja hintaennuste',
             'description' => 'Pörssisähkön tuntihinnat tänään ja huomenna sekä mallipohjainen hintaennuste seuraaville päiville Suomen hinta-alueella. Päivittyy useita kertoja päivässä.',
-            'url' => config('app.url') . '/spot-price',
+            'url' => config('app.url').'/spot-price',
             'license' => 'https://creativecommons.org/licenses/by/4.0/',
             'isAccessibleForFree' => true,
             'keywords' => [
@@ -2507,7 +2588,7 @@ class SpotPrice extends Component
                 [
                     '@type' => 'DataDownload',
                     'encodingFormat' => 'text/csv',
-                    'contentUrl' => config('app.url') . '/spot-price.csv',
+                    'contentUrl' => config('app.url').'/spot-price.csv',
                     'name' => 'Pörssisähkön tuntihinnat (CSV)',
                 ],
             ],
@@ -2632,7 +2713,7 @@ class SpotPrice extends Component
 
         $viewData['jsonLd'] = $this->buildJsonLd();
         $viewData['faqJsonLd'] = $this->buildFaqJsonLd();
-        $viewData['methodologyReviewedAt'] = \Carbon\Carbon::parse(self::METHODOLOGY_REVIEWED_AT)->format('j.n.Y');
+        $viewData['methodologyReviewedAt'] = Carbon::parse(self::METHODOLOGY_REVIEWED_AT)->format('j.n.Y');
 
         return view('livewire.spot-price', $viewData)
             ->layout('layouts.app', [

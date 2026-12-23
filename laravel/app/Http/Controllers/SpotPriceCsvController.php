@@ -16,19 +16,19 @@ class SpotPriceCsvController extends Controller
 
     private const HISTORY_DAYS = 7;
 
-    private const FORECAST_DAYS = 7;
+    private const FUTURE_DAYS = 7;
 
     public function __invoke(Request $request): StreamedResponse
     {
         $helsinkiNow = Carbon::now(self::TIMEZONE);
         $historyStartUtc = $helsinkiNow->copy()->subDays(self::HISTORY_DAYS - 1)->startOfDay()->setTimezone('UTC');
-        $tomorrow = $helsinkiNow->copy()->addDay()->startOfDay();
-        $historyEndUtc = $tomorrow->copy()->endOfDay()->setTimezone('UTC');
-        $forecastEndUtc = $helsinkiNow->copy()->addDays(self::FORECAST_DAYS)->endOfDay()->setTimezone('UTC');
+        $tomorrowUtc = $helsinkiNow->copy()->addDay()->startOfDay()->setTimezone('UTC');
+        // One end for official and forecast hours: a CET market day ends with the first Helsinki hour of D+2.
+        $exportEndUtc = $helsinkiNow->copy()->addDays(self::FUTURE_DAYS)->endOfDay()->setTimezone('UTC');
         $generatedAt = Carbon::now()->toIso8601String();
         $filename = "voltikka-porssisahkon-hinta-{$helsinkiNow->toDateString()}.csv";
 
-        return response()->streamDownload(function () use ($historyStartUtc, $historyEndUtc, $tomorrow, $forecastEndUtc, $generatedAt) {
+        return response()->streamDownload(function () use ($historyStartUtc, $tomorrowUtc, $exportEndUtc, $generatedAt) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
@@ -52,7 +52,7 @@ class SpotPriceCsvController extends Controller
             $latestActualUtc = null;
 
             SpotPriceHour::forRegion(self::REGION)
-                ->whereBetween('utc_datetime', [$historyStartUtc, $historyEndUtc])
+                ->whereBetween('utc_datetime', [$historyStartUtc, $exportEndUtc])
                 ->orderBy('utc_datetime')
                 ->chunk(500, function ($rows) use ($out, &$latestActualUtc) {
                     foreach ($rows as $price) {
@@ -75,12 +75,12 @@ class SpotPriceCsvController extends Controller
 
             $forecastStartUtc = $latestActualUtc
                 ? Carbon::parse($latestActualUtc)->shiftTimezone('UTC')->addHour()
-                : $tomorrow->setTimezone('UTC');
+                : $tomorrowUtc;
 
             SpotPriceForecast::forRegion(self::REGION)
                 ->forSource(SpotPriceForecast::SOURCE_NORDPOOL_PREDICT_FI)
                 ->where('utc_datetime', '>=', $forecastStartUtc)
-                ->where('utc_datetime', '<=', $forecastEndUtc)
+                ->where('utc_datetime', '<=', $exportEndUtc)
                 ->orderBy('utc_datetime')
                 ->chunk(500, function ($rows) use ($out) {
                     foreach ($rows as $forecast) {
