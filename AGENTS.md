@@ -271,6 +271,9 @@ php artisan retail-premiums:collect               # Collect per-contract retail 
 php artisan retail-premiums:cross-check           # Read-only: compare fixed-term premiums with stored legacy gap diagnostics
 php artisan retail-premiums:calibrate             # Read-only: measure market-reset pass-through (beta) per company and cadence
 
+# Content management (VOL-62, in progress; JSON on stdin and stdout, see laravel/app/Services/Cms/AGENTS.md)
+echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore
+
 # Utilities
 php artisan logos:optimize           # Optimize company logos to WebP
 php artisan sitemap:generate         # Generate sitemap.xml

@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Console\Commands\Cms;
+
+use App\Models\Cms\CmsContent;
+use App\Services\Cms\CmsError;
+use App\Services\Cms\Documents\DocumentSchema;
+use App\Services\Cms\Documents\Field;
+use App\Services\Cms\Documents\Widgets;
+use App\Services\Cms\Markdown\LinkPolicy;
+use Illuminate\Support\Facades\Artisan;
+
+class SchemaCommand extends CmsCommand
+{
+    protected $signature = 'cms:schema';
+
+    protected $description = 'Print the CMS document types, blocks, widgets, limits and operations';
+
+    protected function fields(): array
+    {
+        return [];
+    }
+
+    protected function perform(array $request): array
+    {
+        $types = array_combine(CmsContent::TYPES, array_map(
+            fn (string $type) => Field::describeAll(DocumentSchema::fields($type)),
+            CmsContent::TYPES,
+        ));
+        $commands = collect(Artisan::all())
+            ->filter(fn ($command) => $command instanceof CmsCommand)
+            ->map(fn (CmsCommand $command) => [
+                'description' => $command->getDescription(),
+                'access' => $command::ACCESS,
+                'request' => (object) Field::describeAll($command->requestFields()),
+            ])
+            ->sortKeys();
+
+        return [
+            'environment' => app()->environment(),
+            'commands' => $commands->all(),
+            'types' => $types,
+            'blocks' => array_map(
+                fn (array $fields) => Field::describeAll(['id' => Field::id(), ...$fields]),
+                DocumentSchema::blocks(),
+            ),
+            'widgets' => (object) Widgets::BLOCK,
+            'lead_widgets' => (object) Widgets::LEAD,
+            'rules' => DocumentSchema::RULES,
+            'text' => [
+                'text' => 'Plain text on one line; shown literally.',
+                'inline_markdown' => 'One line of Markdown: **bold**, *emphasis* and links.',
+                'markdown' => 'Markdown: paragraphs, lists, quotes, **bold**, *emphasis* and links. No HTML, headings, images or code.',
+            ],
+            'links' => LinkPolicy::FORMS,
+            'limits' => ['document_bytes' => DocumentSchema::MAX_BYTES, 'blocks' => DocumentSchema::MAX_BLOCKS],
+            'error_codes' => array_column(CmsError::cases(), 'value'),
+        ];
+    }
+}

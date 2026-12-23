@@ -13,6 +13,9 @@ use App\Services\CanonicalPricing\PricingMode;
 use App\Services\CanonicalPricing\SpotForward\SpotForwardPriceEstimator;
 use App\Services\CanonicalPricing\SupplierAdjusted\CurrentPriceEpisodeResolver;
 use App\Services\CanonicalPricing\SupplierAdjusted\SupplierAdjustedPriceEstimator;
+use App\Services\Cms\BundledContent;
+use App\Services\Cms\References\ContentReferenceChecker;
+use App\Services\Cms\References\ReferenceCheckers;
 use App\Services\ContractListCacheService;
 use App\Support\DefaultSupplyAreas;
 use App\Support\LocalSqliteDatabaseGuard;
@@ -86,6 +89,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(DefaultSupplyAreas::class, fn () => new DefaultSupplyAreas(
             require resource_path('default-supply/areas.php'),
         ));
+
+        $this->app->scoped(BundledContent::class);
+        // Each kind of reference in a CMS document needs a checker here; a kind without one is refused.
+        $this->app->bind(ReferenceCheckers::class, fn ($app) => new ReferenceCheckers([
+            $app->make(ContentReferenceChecker::class),
+        ]));
     }
 
     /**

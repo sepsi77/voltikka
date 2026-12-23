@@ -24,9 +24,18 @@ class DevelopmentDatabaseSynchronizer
         'seller_set_index_operations',
     ];
 
+    /** Content management: private drafts, their authors and media bytes (app/Services/Cms/AGENTS.md). */
+    public const EXCLUDED_TABLE_PREFIX = 'cms_';
+
     public function __construct(
         private readonly ContractSourceObservationRebuilder $observationRebuilder = new ContractSourceObservationRebuilder,
     ) {}
+
+    private static function isExcluded(string $table): bool
+    {
+        return in_array($table, self::EXCLUDED_TABLES, true)
+            || str_starts_with($table, self::EXCLUDED_TABLE_PREFIX);
+    }
 
     /**
      * @return array<string, int>
@@ -46,7 +55,7 @@ class DevelopmentDatabaseSynchronizer
         $tables = array_values(array_filter(
             $targetTables,
             fn (string $table): bool => $table !== 'migrations'
-                && ! in_array($table, self::EXCLUDED_TABLES, true)
+                && ! self::isExcluded($table)
         ));
         sort($tables);
 
@@ -77,7 +86,7 @@ class DevelopmentDatabaseSynchronizer
         $sourceOnlyTables = array_values(array_filter(
             array_keys($sourceTables),
             fn (string $table): bool => $table !== 'migrations'
-                && ! in_array($table, self::EXCLUDED_TABLES, true)
+                && ! self::isExcluded($table)
                 && ! isset($targetTableSet[$table])
         ));
         sort($sourceOnlyTables);

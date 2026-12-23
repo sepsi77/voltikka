@@ -410,6 +410,12 @@ already caused a visible defect once:
   write `style.top` / `style.left` imperatively each time the panel opens, and re-resolve the
   trigger at that moment instead of trusting a node cached at init.
 
+## Content management (CMS)
+
+Articles, categories and reviews as validated documents with immutable revisions, written by agents
+through JSON Artisan commands (`cms:schema` lists them). In progress (VOL-62): no public page reads it
+yet. Rules, the CLI contract and examples: `app/Services/Cms/AGENTS.md`.
+
 ## Local production database sync
 
 Use the repository wrapper from the root:

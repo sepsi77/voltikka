@@ -1,0 +1,198 @@
+<?php
+
+namespace App\Services\Cms\Documents;
+
+use App\Models\Cms\CmsContent;
+
+/**
+ * The one definition of every document type and block type. DocumentValidator checks documents
+ * against it and cms:schema prints it.
+ */
+final class DocumentSchema
+{
+    /** Limit of one encoded document. The column holds more; a longer document is refused, never cut. */
+    public const MAX_BYTES = 512 * 1024;
+
+    public const MAX_BLOCKS = 300;
+
+    /** Seasonal art names (App\Support\Season::art()). */
+    public const HOME_ART = ['home-house', 'home-rowhouse', 'home-apartment', 'home-studio'];
+
+    public const INTERLUDE_ART = ['interlude-walk', 'interlude-kyykka', 'interlude-icefishing', 'interlude-seaswim', 'interlude-skitrip'];
+
+    /** Rules between fields. DocumentValidator enforces them; cms:schema prints them. */
+    public const RULES = [
+        'A document is a complete snapshot: a save replaces every field. Unknown fields are refused.',
+        'null and a missing key mean the same for an optional field. A missing optional list is stored as [].',
+        'Block ids are unique in the document. Keep the id of a block when you move or edit it: compare and errors use it.',
+        'Error paths count from 0: blocks[3].rows[1] is the second row of the fourth block.',
+        'Heading anchors are unique in the document; "video" is reserved for the first video block.',
+        'Each widget and each review figure number appears at most once in a document.',
+        'Every table row has as many cells as there are headers.',
+        'Secondary categories are unique and do not contain the primary category.',
+    ];
+
+    /** @return array<string, Field> */
+    public static function fields(string $type): array
+    {
+        return match ($type) {
+            CmsContent::TYPE_ARTICLE => self::article(),
+            CmsContent::TYPE_CATEGORY => self::category(),
+            CmsContent::TYPE_REVIEW => self::review(),
+        };
+    }
+
+    /** @return array<string, Field> */
+    private static function article(): array
+    {
+        return [
+            'title' => Field::text(160),
+            'lead' => Field::text(800),
+            'lead_widget' => Field::enum(array_keys(Widgets::LEAD))->optional(),
+            'kicker' => Field::text(80)->optional(),
+            'slug' => Field::slug(),
+            'seo_title' => Field::text(120),
+            'seo_description' => Field::text(320),
+            'social_image' => Field::object([
+                'asset_id' => Field::reference('asset'),
+                'alt' => Field::text(300),
+            ])->optional(),
+            'published_on' => Field::date()->optional(),
+            'reviewed_on' => Field::date()->optional(),
+            'primary_category_id' => Field::reference('category')->optional()
+                ->note('Decides the URL. Without it the article lives at /artikkeli/{slug}.'),
+            'secondary_category_ids' => Field::list(Field::reference('category'), 20)->optional(),
+            'blocks' => Field::blocks(self::blockTypes(except: ['review_figure']), self::MAX_BLOCKS),
+        ];
+    }
+
+    /** @return array<string, Field> */
+    private static function category(): array
+    {
+        return [
+            'title' => Field::text(160),
+            'slug' => Field::slug(),
+            'parent_id' => Field::reference('category')->optional(),
+            'seo_title' => Field::text(120),
+            'seo_description' => Field::text(320),
+            'featured_article_ids' => Field::list(Field::reference('article'), 20)->optional(),
+            'blocks' => Field::blocks(self::blockTypes(except: ['widget', 'review_figure']), self::MAX_BLOCKS)
+                ->note('The introduction.'),
+        ];
+    }
+
+    /** @return array<string, Field> */
+    private static function review(): array
+    {
+        return [
+            'month' => Field::month(),
+            'title' => Field::text(160),
+            'lead' => Field::text(800),
+            'seo_description' => Field::text(320),
+            'teaser' => Field::text(200),
+            'published_on' => Field::date(),
+            'next_on' => Field::date()->optional(),
+            'bundle_id' => Field::reference('review_bundle')->optional(),
+            'corrections' => Field::list(Field::object([
+                'date' => Field::date(),
+                'text' => Field::inline(1000),
+            ]), 50)->optional(),
+            // A published edition is frozen, so it takes no live widget.
+            'blocks' => Field::blocks(self::blockTypes(except: ['widget']), self::MAX_BLOCKS),
+        ];
+    }
+
+    /**
+     * The fields of each block type besides `id` and `type`.
+     *
+     * @return array<string, array<string, Field>>
+     */
+    public static function blocks(): array
+    {
+        $anchor = Field::pattern(Field::SLUG_PATTERN, 80, 'lowercase a-z, 0-9 and single dashes');
+
+        return [
+            'prose' => ['markdown' => Field::markdown()],
+            'heading' => [
+                'level' => Field::integer(2, 3),
+                'text' => Field::text(200),
+                'anchor' => $anchor,
+                'toc_label' => Field::text(120)->optional()->note('Shorter text for the section list.'),
+                'home' => Field::object([
+                    'art' => Field::enum(self::HOME_ART),
+                    'kwh' => Field::integer(1, 1_000_000),
+                ])->optional()->note('Home picture and yearly consumption above the heading.'),
+            ],
+            'table' => [
+                'caption' => Field::text(300)->optional(),
+                'headers' => Field::list(Field::text(200, allowBlank: true), max: 12, min: 1),
+                'rows' => Field::list(Field::list(Field::inline(2000, allowBlank: true), max: 12, min: 1), max: 200, min: 1),
+                'style' => Field::enum(['plain', 'compare', 'factors']),
+            ],
+            'image' => [
+                'asset_id' => Field::reference('asset'),
+                'alt' => Field::text(300)->optional()->note('Overrides the alt text of the asset.'),
+                'caption' => Field::inline(500)->optional(),
+                'decorative' => Field::boolean()->optional(),
+            ],
+            'video' => [
+                'youtube_id' => Field::pattern('[A-Za-z0-9_-]{11}', 11, 'the 11-character YouTube id'),
+                'title' => Field::text(200),
+                'uploaded_on' => Field::date(),
+                'duration' => Field::pattern('PT(?=\d)(?:\d{1,2}H)?(?:\d{1,2}M)?(?:\d{1,2}S)?', 12, 'ISO 8601, such as PT5M33S'),
+                'duration_label' => Field::pattern('\d{1,2}(?::\d{2}){1,2}', 8, 'such as 5:33'),
+                'poster_asset_id' => Field::reference('asset'),
+                'caption' => Field::text(500),
+                'player_label' => Field::text(120)->optional(),
+            ],
+            'lyrics' => [
+                'stanzas' => Field::list(Field::object([
+                    'label' => Field::text(80),
+                    'lines' => Field::list(Field::text(300), max: 60, min: 1),
+                ]), max: 60, min: 1),
+            ],
+            'callout' => [
+                'style' => Field::enum(['note', 'advice', 'warning']),
+                'title' => Field::text(300),
+                'markdown' => Field::markdown(5000)->optional(),
+            ],
+            'definitions' => [
+                'items' => Field::list(Field::object([
+                    'term' => Field::text(300),
+                    'markdown' => Field::markdown(5000),
+                ]), max: 60, min: 1),
+            ],
+            'key_figures' => [
+                'title' => Field::text(200)->optional(),
+                'items' => Field::list(Field::object([
+                    'label' => Field::text(200),
+                    'value' => Field::text(80),
+                    'note' => Field::inline(500)->optional(),
+                    'tone' => Field::enum(['high', 'saving', 'spot', 'fixed'])->optional(),
+                ]), max: 30, min: 1),
+            ],
+            'links' => [
+                'title' => Field::text(200),
+                'items' => Field::list(Field::object([
+                    'label' => Field::text(200),
+                    'href' => Field::link(),
+                ]), max: 30, min: 1),
+            ],
+            'interlude' => ['art' => Field::enum(self::INTERLUDE_ART)],
+            'widget' => ['widget' => Field::enum(array_keys(Widgets::BLOCK))],
+            'review_figure' => [
+                'number' => Field::integer(1, 3),
+                'caption' => Field::text(500)->optional(),
+            ],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $except
+     * @return list<string>
+     */
+    private static function blockTypes(array $except): array
+    {
+        return array_values(array_diff(array_keys(self::blocks()), $except));
+    }
+}

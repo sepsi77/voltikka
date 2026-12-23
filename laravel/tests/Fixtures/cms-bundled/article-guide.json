@@ -1,0 +1,18 @@
+{
+    "id": "article-guide",
+    "type": "article",
+    "fixed_path": "/sahkosopimus/opas",
+    "paths": {"current": "/sahkosopimus/opas", "aliases": ["/vanha-opas"]},
+    "published_at": "2026-01-31T10:00:00Z",
+    "document": {
+        "title": "Kannattaako pörssisähkö?",
+        "lead": "Lyhyt vastaus.",
+        "slug": "opas",
+        "seo_title": "Kannattaako pörssisähkö?",
+        "seo_description": "Vertailu.",
+        "secondary_category_ids": [],
+        "blocks": [
+            {"id": "intro", "type": "prose", "markdown": "Alkuperäinen teksti."}
+        ]
+    }
+}

@@ -58,6 +58,17 @@ Purpose:
 Read first:
 - `Analytics/AGENTS.md`
 
+### Content management
+Directory:
+- `Cms/`
+
+Purpose:
+- store articles, categories and reviews as validated documents with immutable revisions
+- give agents (JSON Artisan commands `cms:*`) and Filament the same actions
+
+Read first:
+- `Cms/AGENTS.md`
+
 ### Development database sync
 Directory:
 - `DevelopmentDatabase/`
