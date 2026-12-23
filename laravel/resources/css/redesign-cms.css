@@ -34,7 +34,7 @@
     margin-top: 20px;
 }
 
-/* A quote: its first paragraph in display type, the rest as running text (.vk-lr-quote-after). */
+/* A quote: its first paragraph as .vk-lr-quote-text, the rest as .vk-lr-quote-after. */
 .cms-quote > p:first-child {
     font-family: var(--font-display);
     font-size: 24px;
@@ -47,13 +47,14 @@
 .cms-quote > :not(p:first-child) {
     font-size: 17px;
     line-height: 26px;
-    color: var(--color-ink-body);
+    font-weight: 700;
+    color: var(--color-fox-deep);
 }
 
 @media (min-width: 1024px) {
     .cms-quote > p:first-child {
-        font-size: 28px;
-        line-height: 34px;
+        font-size: 30px;
+        line-height: 38px;
     }
 }
 

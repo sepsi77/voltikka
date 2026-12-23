@@ -74,6 +74,13 @@ class CmsDocumentValidationTest extends TestCase
             'input for a widget' => [['type' => 'widget', 'kwh' => 5000], 'blocks[1].kwh'],
             'recording with a clock time' => [['type' => 'lyrics', 'recording' => ['name' => 'x', 'duration' => '3:25', 'published_on' => '2026-12-07']], 'blocks[1].recording.duration'],
             'recording without a date' => [['type' => 'lyrics', 'recording' => ['name' => 'x', 'duration' => 'PT3M']], 'blocks[1].recording.published_on'],
+            'comparison of one column' => [['type' => 'comparison', 'columns' => [self::column('kiintea')]], 'blocks[1].columns'],
+            'comparison of an unknown pricing category' => [['type' => 'comparison', 'columns' => [self::column('kiintea'), self::column('muu')]], 'blocks[1].columns[1].bucket'],
+            'step without a text' => [['type' => 'steps', 'items' => [['title' => 'Vertaa.']]], 'blocks[1].items[0].text'],
+            'live step with its own title' => [['type' => 'steps', 'items' => [['live' => 'spot-market-summary', 'title' => 'x']]], 'blocks[1].items[0].title'],
+            'unknown live step' => [['type' => 'steps', 'items' => [['live' => 'x']]], 'blocks[1].items[0].live'],
+            'link row without a title' => [['type' => 'links', 'title' => null], 'blocks[1].title'],
+            'action links with a title' => [['type' => 'links', 'style' => 'actions'], 'blocks[1].title'],
             'list as an object' => [['type' => 'lyrics', 'stanzas' => ['label' => 'x']], 'blocks[1].stanzas'],
         ];
     }
@@ -96,6 +103,8 @@ class CmsDocumentValidationTest extends TestCase
 
         $this->assertSame(['blocks[1].id'], array_keys($this->errors($this->article(['blocks' => [$blocks['prose'], $blocks['prose']]]))));
         $this->assertSame(['blocks[1].anchor'], array_keys($this->errors($this->article(['blocks' => $twice('heading')]))));
+        $comparison = ['anchor' => 'pientalo'] + $blocks['comparison'];
+        $this->assertSame(['blocks[1].anchor'], array_keys($this->errors($this->article(['blocks' => [$blocks['heading'], $comparison]]))));
         $this->assertSame(['blocks[1].widget'], array_keys($this->errors($this->article(['blocks' => $twice('widget')]))));
         // A widget brings its own heading ids, also when it comes after the heading block.
         $taken = ['anchor' => 'seasonality-heading'] + $blocks['heading'];
@@ -103,6 +112,16 @@ class CmsDocumentValidationTest extends TestCase
         $this->assertSame([], $this->errors($this->article(['blocks' => [$taken]])));
         $review = [...$this->documentOf(CmsContent::TYPE_REVIEW), 'blocks' => $twice('review_figure')];
         $this->assertSame(['blocks[1].number'], array_keys($this->errors($review, CmsContent::TYPE_REVIEW)));
+    }
+
+    public function test_only_an_article_takes_a_live_step(): void
+    {
+        $blocks = [['id' => 'a', 'type' => 'steps', 'items' => [['live' => 'spot-market-summary']]]];
+
+        $this->assertSame([], $this->errors($this->article(['blocks' => $blocks])));
+        foreach ([CmsContent::TYPE_CATEGORY, CmsContent::TYPE_REVIEW] as $type) {
+            $this->assertSame(['blocks[0].items[0].live'], array_keys($this->errors([...$this->documentOf($type), 'blocks' => $blocks], $type)));
+        }
     }
 
     public function test_references_must_exist_and_have_the_right_type(): void
@@ -170,6 +189,7 @@ class CmsDocumentValidationTest extends TestCase
         $this->assertSame(array_keys(DocumentSchema::blocks()), array_keys($schema['blocks']));
         $this->assertSame(CmsContent::TYPES, array_keys($schema['types']));
         $this->assertSame(array_keys(Widgets::BLOCK), array_keys($schema['widgets']));
+        $this->assertSame(array_keys(Widgets::STEP), array_keys($schema['live_steps']));
         $this->assertSame(['type' => 'integer', 'required' => true, 'min' => 2, 'max' => 3], $schema['blocks']['heading']['level']);
         $this->assertSame('inline_markdown', $schema['blocks']['table']['rows']['items']['items']['type']);
         $this->assertSame(DocumentSchema::MAX_BYTES, $schema['limits']['document_bytes']);
@@ -181,6 +201,12 @@ class CmsDocumentValidationTest extends TestCase
         foreach ([...DocumentSchema::HOME_ART, ...DocumentSchema::INTERLUDE_ART] as $art) {
             $this->assertFileExists(public_path(ltrim((string) parse_url(Season::art($art), PHP_URL_PATH), '/')));
         }
+    }
+
+    /** @return array<string, mixed> */
+    private static function column(string $bucket): array
+    {
+        return ['bucket' => $bucket, 'title' => 'Kenelle?', 'text' => 'Kun **voit** siirtää.', 'items' => ['**Lämpöpumppu**: lämmitä yöllä']];
     }
 
     /** @return array<string, array<string, mixed>> one valid block of each type */
@@ -196,6 +222,8 @@ class CmsDocumentValidationTest extends TestCase
             'callout' => ['style' => 'warning', 'title' => 'Jos sinulla on kvartaalisähkö', 'markdown' => 'Hintasi nousee.'],
             'definitions' => ['items' => [['term' => '”Futuurit kuiskaa jotain”', 'markdown' => 'Futuureilla käydään kauppaa.']]],
             'key_figures' => ['title' => 'Tärkeimmät luvut', 'items' => [['label' => 'Keskihinta', 'value' => '10,33 c/kWh', 'note' => '+117 %', 'tone' => 'high']]],
+            'comparison' => ['columns' => [self::column('porssisahko'), self::column('kiintea')], 'anchor' => 'kenelle', 'toc_label' => 'Kenelle'],
+            'steps' => ['title' => 'Tiivistettynä', 'items' => [['title' => 'Vertaa.', 'text' => 'Katso [hinta](/spot-price).']]],
             'links' => ['title' => 'Lue lisää', 'items' => [['label' => 'Opas', 'href' => 'cms:article-guide'], ['label' => 'Hinta', 'href' => '/spot-price']]],
             'interlude' => ['art' => 'interlude-walk'],
             'widget' => ['widget' => 'spot-seasonality'],

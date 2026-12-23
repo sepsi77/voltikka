@@ -85,6 +85,33 @@ class CmsRenderingTest extends TestCase
         $this->assertCount(1, $page->all('//*[@data-page-action-strip]'));
     }
 
+    public function test_comparison_steps_checklist_and_action_links(): void
+    {
+        $this->seedMarket();
+        $column = fn (string $bucket, string $title) => ['bucket' => $bucket, 'title' => $title, 'text' => 'Kun **voit**.', 'items' => ['**Yöllä**: lataa', 'Kesällä']];
+        $page = $this->publishedArticle([
+            ['type' => 'heading', 'level' => 2, 'text' => 'Alku', 'anchor' => 'alku'],
+            ['type' => 'comparison', 'anchor' => 'kenelle', 'toc_label' => 'Kenelle sopii', 'columns' => [$column('porssisahko', 'Kenelle pörssi?'), $column('kiintea', 'Kenelle kiinteä?')]],
+            ['type' => 'heading', 'level' => 2, 'text' => 'Loppu', 'anchor' => 'loppu'],
+            ['type' => 'steps', 'title' => 'Tiivistettynä', 'items' => [['live' => 'spot-market-summary'], ['title' => 'Vertaa.', 'text' => 'Katso [hinta](/spot-price).']]],
+            ['type' => 'definitions', 'style' => 'rows', 'items' => [['term' => 'Kesto', 'markdown' => 'Valitse aika.']]],
+            ['type' => 'links', 'style' => 'actions', 'items' => [['label' => 'Vertaa', 'href' => '/sahkosopimus']]],
+        ]);
+
+        $this->assertSame(['#alku', '#kenelle', '#loppu'], $page->values("//nav[@aria-label='Artikkelin sisältö']//a/@href"));
+        $this->assertSame('Kenelle pörssi?', $page->text($page->all("//h2[@id='kenelle']")[0]));
+        $this->assertSame(['Yöllä: lataa', 'Kesällä', 'Yöllä: lataa', 'Kesällä'], $page->texts("//*[@class='vk-lr-duo']//li"));
+        // Their blocks stay in the section of the heading before them; a comparison is on its own.
+        $last = "//section[@aria-labelledby='loppu']";
+        $this->assertSame([], $page->all("//section[@aria-labelledby]//*[@class='vk-lr-duo']"));
+        $summary = app(WidgetViews::class)->step('spot-market-summary');
+        $this->assertStringContainsString('pienempi kuin kiinteiden', $summary['text']);
+        $this->assertSame(["1 {$summary['title']} {$summary['text']}", '2 Vertaa. Katso hinta.'], $page->texts("{$last}//ol[@class='vk-lr-steps']/li"));
+        $this->assertSame(['Kesto Valitse aika.'], $page->texts("{$last}//dl/div"));
+        $this->assertSame(['Vertaa →'], $page->texts("{$last}//a[contains(@class, 'vk-action')]"));
+        $this->assertSame('2026-12-23', $page->schemas()[0]['dateModified']);
+    }
+
     public function test_the_page_states_itself_to_search_engines(): void
     {
         $parent = $this->category('sopimukset', 'Sopimukset');
@@ -182,6 +209,9 @@ class CmsRenderingTest extends TestCase
         }
         foreach (array_keys(Widgets::LEAD) as $widget) {
             $this->assertNotSame('', app(WidgetViews::class)->lead($widget));
+        }
+        foreach (array_keys(Widgets::STEP) as $widget) {
+            $this->assertNotContains('', app(WidgetViews::class)->step($widget));
         }
     }
 

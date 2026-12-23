@@ -55,6 +55,17 @@ final class WidgetViews
         };
     }
 
+    /** @return array{title: string, text: string} a live item of a `steps` block, plain */
+    public function step(string $id): array
+    {
+        return match ($id) {
+            'spot-market-summary' => [
+                'title' => $this->guides->spot()['marketSummaryHeading'],
+                'text' => $this->guides->spot()['marketConclusion'],
+            ],
+        };
+    }
+
     /** @return array{string, string}|null anchor and label */
     public function tocEntry(string $widget): ?array
     {

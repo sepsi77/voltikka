@@ -4,6 +4,7 @@ namespace App\Console\Commands\Cms;
 
 use App\Services\Cms\ContentRepository;
 use App\Services\Cms\Documents\Field;
+use App\Services\Cms\Documents\Widgets;
 use App\Services\Cms\Rendering\PreviewRenderer;
 
 class PreviewCommand extends CmsCommand
@@ -30,7 +31,7 @@ class PreviewCommand extends CmsCommand
             'id' => $content->id,
             'revision' => $revision->number,
             // Not stored in the revision: these show the database of now, as the public page does.
-            'live' => (object) PreviewRenderer::liveWidgets($revision->document),
+            'live' => (object) Widgets::live($revision->document),
             'not_shown' => 'Site header and footer, action strip, feedback question, structured data, web fonts and the video player.',
             'html' => app(PreviewRenderer::class)->render($content, $revision),
         ];

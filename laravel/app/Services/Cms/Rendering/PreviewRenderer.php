@@ -30,7 +30,7 @@ final class PreviewRenderer
             ][$content->type],
             'revision' => $revision->number,
             'isPublic' => $content->publishedRevision?->number === $revision->number,
-            'isLive' => self::liveWidgets($revision->document) !== [],
+            'isLive' => Widgets::live($revision->document) !== [],
         ]);
         $html = $this->assets->inlined(fn () => $view->render());
         // Livewire adds its script to every response in which a component rendered. The charts of a
@@ -38,19 +38,6 @@ final class PreviewRenderer
         SupportAutoInjectedAssets::$hasRenderedAComponentThisRequest = false;
 
         return $html;
-    }
-
-    /**
-     * What a preview computes from the current database: the rest of the page is the revision itself.
-     *
-     * @param  array<string, mixed>  $document
-     * @return array<string, string> widget id => what it shows
-     */
-    public static function liveWidgets(array $document): array
-    {
-        $ids = [$document['lead_widget'] ?? null, ...array_column($document['blocks'], 'widget')];
-
-        return array_intersect_key(Widgets::BLOCK + Widgets::LEAD, array_flip(array_filter($ids)));
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services\Cms\Documents;
 
 use App\Models\Cms\CmsContent;
+use App\Services\ContractCard\Enums\PricingBucket;
 
 /**
  * The one definition of every document type and block type. DocumentValidator checks documents
@@ -29,6 +30,8 @@ final class DocumentSchema
         'Heading anchors are unique in the document. "video" is reserved for the first video block, and a widget reserves the ids of its own headings.',
         'Each widget and each review figure number appears at most once in a document.',
         'Every table row has as many cells as there are headers.',
+        'A links block has a title, except with style "actions", which takes none.',
+        'A step has a title and a text, or only a live id. Live steps are for articles only.',
         'Secondary categories are unique and do not contain the primary category.',
     ];
 
@@ -50,6 +53,7 @@ final class DocumentSchema
             'lead' => Field::text(800),
             'lead_widget' => Field::enum(array_keys(Widgets::LEAD))->optional(),
             'kicker' => Field::text(80)->optional(),
+            'breadcrumb' => Field::text(80)->optional()->note('Shorter title for the breadcrumb.'),
             'slug' => Field::slug(),
             'seo_title' => Field::text(120)->note('The whole <title>, exactly as written.'),
             'seo_description' => Field::text(320),
@@ -173,6 +177,8 @@ final class DocumentSchema
                     'term' => Field::text(300),
                     'markdown' => Field::markdown(5000),
                 ]), max: 60, min: 1),
+                'style' => Field::enum(['notes', 'rows'])->optional()
+                    ->note('notes (default): the term above its text. rows: term and text side by side between lines, for a checklist.'),
             ],
             'key_figures' => [
                 'title' => Field::text(200)->optional(),
@@ -183,12 +189,32 @@ final class DocumentSchema
                     'tone' => Field::enum(['high', 'saving', 'spot', 'fixed'])->optional(),
                 ]), max: 30, min: 1),
             ],
+            'comparison' => [
+                'columns' => Field::list(Field::object([
+                    'bucket' => Field::enum(array_column(PricingBucket::cases(), 'value'))->note('Pricing category: its picture and colour.'),
+                    'title' => Field::text(120),
+                    'text' => Field::inline(1000),
+                    'items' => Field::list(Field::inline(500), max: 12, min: 1),
+                ]), max: 2, min: 2),
+                'anchor' => $anchor->optional()->note('Address of the block. With it, the section list shows the block.'),
+                'toc_label' => Field::text(120)->optional()->note('Text for the section list. Without it, the title of the first column.'),
+            ],
+            'steps' => [
+                'title' => Field::text(200)->optional(),
+                'items' => Field::list(Field::object([
+                    'title' => Field::text(200)->optional(),
+                    'text' => Field::inline(1000)->optional(),
+                    'live' => Field::enum(array_keys(Widgets::STEP))->optional()->note('The step reads its title and text from live data.'),
+                ]), max: 12, min: 1),
+            ],
             'links' => [
-                'title' => Field::text(200),
+                'title' => Field::text(200)->optional(),
                 'items' => Field::list(Field::object([
                     'label' => Field::text(200),
                     'href' => Field::link(),
                 ]), max: 30, min: 1),
+                'style' => Field::enum(['row', 'actions'])->optional()
+                    ->note('row (default): a titled link row between lines, for further reading. actions: large links with an arrow, inside the section.'),
             ],
             'interlude' => ['art' => Field::enum(self::INTERLUDE_ART)],
             'widget' => ['widget' => Field::enum(array_keys(Widgets::BLOCK))],

@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 final class ContentSearch
 {
     /** Keys whose values are identifiers or fixed words, not text that a person searches for. */
-    private const NOT_TEXT = ['id', 'type', 'style', 'tone', 'art', 'widget', 'anchor'];
+    private const NOT_TEXT = ['id', 'type', 'style', 'tone', 'art', 'widget', 'live', 'bucket', 'anchor'];
 
     public function __construct(private readonly ContentRepository $contents) {}
 

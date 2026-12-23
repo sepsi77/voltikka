@@ -10,14 +10,14 @@ use Illuminate\Support\HtmlString;
  *
  * opening   the leading video and scoreboard, full width above the reading column
  * lead      the first paragraph (or the short answer widget), when no heading comes before it
- * parts     the article: a section from each level 2 heading; widgets, interludes and link rows
- *           stand alone between sections; other blocks after one of these form a group
+ * parts     the article: a section from each level 2 heading; widgets, comparisons, interludes and
+ *           link rows stand alone between sections; other blocks after one of these form a group
  * closing   a link row that ends the document; the feedback question goes before it
- * toc       the section list: level 2 headings and the widgets that are sections
+ * toc       the section list: level 2 headings, comparisons with an anchor and the widgets that are sections
  */
 final readonly class ComposedBody
 {
-    private const STANDALONE = ['widget', 'interlude', 'links'];
+    private const STANDALONE = ['widget', 'comparison', 'interlude', 'links'];
 
     /**
      * @param  list<array<string, mixed>>  $opening
@@ -58,7 +58,7 @@ final readonly class ComposedBody
             }
         }
 
-        $closing = $blocks !== [] && end($blocks)['type'] === 'links' ? array_pop($blocks) : null;
+        $closing = $blocks !== [] && end($blocks)['type'] === 'links' && ! self::isInSection(end($blocks)) ? array_pop($blocks) : null;
 
         $parts = [];
         $toc = [];
@@ -68,9 +68,11 @@ final readonly class ComposedBody
                 $toc[] = [$block['anchor'], $block['toc_label'] ?? $block['text']];
                 $parts[] = ['anchor' => $block['anchor'], 'blocks' => [$block]];
                 $open = true;
-            } elseif (in_array($block['type'], self::STANDALONE, true)) {
+            } elseif (in_array($block['type'], self::STANDALONE, true) && ! self::isInSection($block)) {
                 if ($block['type'] === 'widget' && ($entry = $widgets->tocEntry($block['widget'])) !== null) {
                     $toc[] = $entry;
+                } elseif ($block['type'] === 'comparison' && isset($block['anchor'])) {
+                    $toc[] = [$block['anchor'], $block['toc_label'] ?? $block['columns'][0]['title']];
                 }
                 $parts[] = ['anchor' => null, 'blocks' => [$block]];
                 $open = false;
@@ -83,6 +85,12 @@ final readonly class ComposedBody
         }
 
         return new self($opening, $lead, $leadIsWidget, $parts, $closing, $toc);
+    }
+
+    /** Large action links belong to the text before them. @param  array<string, mixed>  $block */
+    private static function isInSection(array $block): bool
+    {
+        return ($block['style'] ?? null) === 'actions';
     }
 
     /** @return array{?HtmlString, string} the text of a first paragraph, and the HTML after it */

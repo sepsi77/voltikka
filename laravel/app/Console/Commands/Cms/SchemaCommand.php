@@ -46,6 +46,7 @@ class SchemaCommand extends CmsCommand
             ),
             'widgets' => (object) Widgets::BLOCK,
             'lead_widgets' => (object) Widgets::LEAD,
+            'live_steps' => (object) Widgets::STEP,
             'rules' => DocumentSchema::RULES,
             'text' => [
                 'text' => 'Plain text on one line; shown literally.',

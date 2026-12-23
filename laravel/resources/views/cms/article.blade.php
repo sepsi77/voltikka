@@ -40,7 +40,7 @@
     @endunless
 
     <div class="vk-wrap vk-lr-page">
-        @include('cms.partials.crumbs', ['current' => $document['title']])
+        @include('cms.partials.crumbs', ['current' => $document['breadcrumb'] ?? $document['title']])
 
         @foreach ($body->opening as $block)
             @include('cms.blocks.'.$block['type'])

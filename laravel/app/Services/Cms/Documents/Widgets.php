@@ -35,6 +35,11 @@ final class Widgets
         'spot-market-conclusion' => 'One sentence: which median annual cost is lower now, spot or fixed 12 months',
     ];
 
+    /** Live items for a `steps` block. */
+    public const STEP = [
+        'spot-market-summary' => 'Which median annual cost is lower now, spot or fixed 12 months',
+    ];
+
     /** The heading ids inside the widgets. A heading block of the same document cannot use them. */
     private const ANCHORS = [
         'spot-market-scoreboard' => ['markkinatilanne'],
@@ -55,6 +60,23 @@ final class Widgets
         'fixed-term-history' => ['history-heading'],
         'fixed-term-forecast' => ['forecast-heading', 'forecast-6-heading', 'forecast-12-heading', 'forecast-24-heading'],
     ];
+
+    /**
+     * Everything in a document that is computed when the page is read.
+     *
+     * @param  array<string, mixed>  $document
+     * @return array<string, string> id => what it shows
+     */
+    public static function live(array $document): array
+    {
+        $steps = array_merge(...array_map(
+            fn (array $block) => $block['type'] === 'steps' ? array_column($block['items'], 'live') : [],
+            $document['blocks'],
+        ));
+        $ids = [$document['lead_widget'] ?? null, ...array_column($document['blocks'], 'widget'), ...$steps];
+
+        return array_intersect_key(self::BLOCK + self::LEAD + self::STEP, array_flip(array_filter($ids)));
+    }
 
     /**
      * @param  list<array<string, mixed>>  $blocks

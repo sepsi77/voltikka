@@ -1,7 +1,7 @@
 {{-- The article body of a ComposedBody. --}}
 @foreach ($body->parts as $part)
     @if ($part['anchor'] !== null)
-        <section class="vk-lr-section">
+        <section class="vk-lr-section" aria-labelledby="{{ $part['anchor'] }}">
             @foreach ($part['blocks'] as $block)
                 @include('cms.blocks.'.$block['type'])
             @endforeach

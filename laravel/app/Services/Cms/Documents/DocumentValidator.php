@@ -2,6 +2,7 @@
 
 namespace App\Services\Cms\Documents;
 
+use App\Models\Cms\CmsContent;
 use App\Services\Cms\CmsException;
 use App\Services\Cms\Media\AssetRepository;
 
@@ -22,7 +23,7 @@ final class DocumentValidator
     {
         [$valid, $errors] = $this->fields->validate(DocumentSchema::fields($type), $document);
         // The rules between fields need fields that are valid on their own.
-        $errors = $errors ?: $this->crossFieldErrors($valid);
+        $errors = $errors ?: $this->crossFieldErrors($type, $valid);
         if ($errors !== []) {
             throw CmsException::invalid($errors);
         }
@@ -57,7 +58,7 @@ final class DocumentValidator
      * @param  array<string, mixed>  $document
      * @return array<string, string>
      */
-    private function crossFieldErrors(array $document): array
+    private function crossFieldErrors(string $type, array $document): array
     {
         $errors = [];
         $seen = [];
@@ -82,13 +83,51 @@ final class DocumentValidator
         foreach ($document['blocks'] as $i => $block) {
             $path = "blocks[{$i}]";
             $once('id', $block['id'], "{$path}.id", 'Repeats the id of another block.');
+            if (isset($block['anchor'])) {
+                $once('anchor', $block['anchor'], "{$path}.anchor", 'Repeats another anchor, or is reserved for the video or a widget.');
+            }
             match ($block['type']) {
-                'heading' => $once('anchor', $block['anchor'], "{$path}.anchor", 'Repeats another anchor, or is reserved for the video or a widget.'),
                 'widget' => $once('widget', $block['widget'], "{$path}.widget", 'A widget appears at most once in a document.'),
                 'review_figure' => $once('figure', $block['number'], "{$path}.number", 'A review figure appears at most once in a document.'),
                 'table' => $errors += $this->rowErrors($block, $path),
+                'links' => $errors += $this->linkTitleErrors($block, $path),
+                'steps' => $errors += $this->stepErrors($block, $path, live: $type === CmsContent::TYPE_ARTICLE),
                 default => null,
             };
+        }
+
+        return $errors;
+    }
+
+    /**
+     * @param  array<string, mixed>  $links
+     * @return array<string, string>
+     */
+    private function linkTitleErrors(array $links, string $path): array
+    {
+        return match ([($links['style'] ?? 'row') === 'actions', isset($links['title'])]) {
+            [false, false] => ["{$path}.title" => 'Is required.'],
+            [true, true] => ["{$path}.title" => 'Style "actions" takes no title; use a heading block.'],
+            default => [],
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $steps
+     * @return array<string, string>
+     */
+    private function stepErrors(array $steps, string $path, bool $live): array
+    {
+        $errors = [];
+        foreach ($steps['items'] as $i => $step) {
+            if (isset($step['live']) && ! $live) {
+                $errors["{$path}.items[{$i}].live"] = 'Only an article takes live content.';
+            }
+            foreach (['title', 'text'] as $field) {
+                if (isset($step['live']) === isset($step[$field])) {
+                    $errors["{$path}.items[{$i}].{$field}"] = isset($step['live']) ? 'A live step takes no text of its own.' : 'Is required.';
+                }
+            }
         }
 
         return $errors;

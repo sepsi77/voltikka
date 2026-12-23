@@ -5,6 +5,7 @@ namespace App\Services\Cms\Rendering;
 use App\Livewire\AboutPage;
 use App\Models\Cms\CmsContent;
 use App\Services\Cms\ContentListing;
+use App\Services\Cms\Documents\Widgets;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -32,8 +33,11 @@ final class ContentPage
             'type' => $content->type,
             'document' => $document,
             'body' => $body,
-            'crumbs' => $ancestors !== [] || $path === null || Str::startsWith($path, '/artikkeli/')
-                ? [['title' => 'Artikkelit', 'url' => '/artikkeli'], ...$ancestors] : [],
+            'crumbs' => match (true) {
+                Str::startsWith((string) $content->fixed_path, '/sahkosopimus/') => [['title' => 'Sähkösopimukset', 'url' => '/sahkosopimus']],
+                $ancestors !== [] || $path === null || Str::startsWith($path, '/artikkeli/') => [['title' => 'Artikkelit', 'url' => '/artikkeli'], ...$ancestors],
+                default => [],
+            },
         ];
         $title = $document['seo_title'] ?? $document['title'].' | Voltikka';
         $layout = ['title' => $title, 'metaDescription' => $document['seo_description'], 'canonical' => config('app.url').$path];
@@ -111,6 +115,12 @@ final class ContentPage
             return [$this->recording($song, $document, $url, $voltikka), ...$videos];
         }
 
+        // A page with live figures says how fresh they are: their date, or else the day of reading.
+        $marketDate = $this->widgets->marketDate($document);
+        $modified = $marketDate === null && Widgets::live($document) !== []
+            ? now('Europe/Helsinki')->toDateString()
+            : $document['reviewed_on'] ?? self::helsinkiDate($content->published_at);
+
         return [array_filter([
             '@context' => 'https://schema.org',
             '@type' => 'Article',
@@ -120,8 +130,9 @@ final class ContentPage
             'author' => AboutPage::maintainerSchema(),
             'publisher' => $voltikka,
             'datePublished' => $document['published_on'] ?? self::helsinkiDate($content->first_published_at),
-            'dateModified' => $document['reviewed_on'] ?? self::helsinkiDate($content->published_at),
+            'dateModified' => $modified,
             'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $url],
+            'temporalCoverage' => $marketDate,
         ]), ...$videos];
     }
 
