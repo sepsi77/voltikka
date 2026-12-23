@@ -5,6 +5,7 @@ namespace App\Services\Cms;
 use App\Models\Cms\CmsContent;
 use App\Models\Cms\CmsEvent;
 use App\Models\Cms\CmsRevision;
+use App\Services\Cms\Media\AssetReferences;
 use Closure;
 use Illuminate\Support\Facades\DB;
 
@@ -79,6 +80,7 @@ final class ContentWriter
             'request_id' => $requestId,
             'actor' => $actor->toArray(),
         ]);
+        $this->storeAssetReferences($revision);
         $content->workingRevision()->associate($revision)->save();
 
         return $revision;
@@ -140,6 +142,7 @@ final class ContentWriter
         $row->timestamps = false;
         $row->save();
         $revision->save();
+        $this->storeAssetReferences($revision);
         $row->fill(['working_revision_id' => $revision->id, 'published_revision_id' => $revision->id])->save();
         foreach ($content->events as $event) {
             $event->withoutRelations()->fill(['revision_id' => $revision->id])->save();
@@ -147,5 +150,14 @@ final class ContentWriter
         $content->paths->each->save();
 
         return CmsContent::query()->findOrFail($content->id);
+    }
+
+    /** The public media route reads these rows, so every stored revision needs them. */
+    private function storeAssetReferences(CmsRevision $revision): void
+    {
+        DB::table('cms_revision_assets')->insert(array_map(
+            fn (string $assetId) => ['revision_id' => $revision->id, 'asset_id' => $assetId],
+            AssetReferences::in($revision->document),
+        ));
     }
 }
