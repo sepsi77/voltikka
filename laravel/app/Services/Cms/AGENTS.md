@@ -68,7 +68,8 @@ guides), the monthly market reviews with their data bundles, and editing in the 
 - **Markdown is an allow-list of elements** (paragraphs, lists, quotes, bold, emphasis, links).
   Headings and images have their own blocks, so that the section list, anchors and alt text work.
   `LinkPolicy` is an allow-list of link forms. Rendering applies both again and does not trust an
-  earlier validation. A managed link is `cms:<content-id>`, optionally with `#anchor`; the renderer
+  earlier validation: a refused element keeps its text and links, and a block becomes a paragraph. `\r\n` in
+  Markdown is stored as `\n`, from the CLI as from the panel. A managed link is `cms:<content-id>`, optionally with `#anchor`; the renderer
   gives a resolver, and a link without a public target keeps only its text.
 - **A restore makes a new working revision** and never changes published state or paths. It validates
   again, because the schema or a referenced content can have changed.
@@ -263,26 +264,34 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:schema` | none |
 | `cms:list` | `type?`, `state?` (draft, published, unpublished), `query?`, `limit?` |
 | `cms:show` | `id`, `revision?` (number, `working`, `published`) |
-| `cms:save` | create: `type`, `document`, `request_id?`; save: `id`, `expected_version`, `document` |
+| `cms:save --apply` | create: `type`, `document`, `request_id?`; save: `id`, `expected_version`, `document` |
 | `cms:history` | `id` |
 | `cms:compare` | `id`, `from`, `to` |
-| `cms:restore` | `id`, `revision`, `expected_version` |
+| `cms:restore --apply` | `id`, `revision`, `expected_version` |
 | `cms:preview` | `id`, `revision?` (number, `working`, `published`); returns `html`, `live`, `not_shown` |
 | `cms:impact` | `id`, `operation?` (publish, unpublish), `revision?` |
 | `cms:publish` | `id`, `expected_version`, `impact_digest`, `revision?`, `authority` |
 | `cms:unpublish` | `id`, `expected_version`, `impact_digest`, `authority` |
-| `cms:review-import` | `version` (1), `month`, `files` (the four files in base64); returns the bundle `id` for `bundle_id` |
+| `cms:review-import --apply` | `version` (1), `month`, `files` (the four files in base64); returns the bundle `id` for `bundle_id` |
 | `cms:review-list` | `month?`; the imported data, newest first, without the files |
-| `cms:media-upload` | `file` (base64), `title`, `alt`, `caption?` |
+| `cms:media-upload --apply` | `file` (base64), `title`, `alt`, `caption?` |
 | `cms:media-list` | `query?`, `limit?` |
 | `cms:media-show` | `id` (also returns `public` and `used_by`) |
-| `cms:media-update` | `id`, `expected_version`, `title`, `alt`, `caption?` (replaces all three) |
+| `cms:media-update --apply` | `id`, `expected_version`, `title`, `alt`, `caption?` (replaces all three) |
 | `cms:media-download` | `id`, `variant?` (returns `file` in base64) |
 
 Every write also needs `actor {name, session, assignment}` and `environment`, which must equal the
 environment of the application. A command with `ACCESS = PUBLISH` needs `authority: "publish"` too. These
 are auditable statements of a trusted operator, not proof of identity; the shell access is the
 protection. There is no public write endpoint.
+
+**A write is a dry run by default** (the rule of `.greptile/config.json` for every writing command). `cms:save`, `cms:restore`, `cms:review-import`,
+`cms:media-upload` and `cms:media-update` store something only with `--apply`. Without it they run in full inside
+a transaction that is rolled back (`ContentWriter::dryRun()`): the same checks and errors, then
+`{"ok":true,"applied":false,"message":…,"would_return":{…}}`. The ids in `would_return` do not exist, so it is not
+called `data`. A stored write answers `"applied":true` with `data`. `cms:publish` and `cms:unpublish` have no
+`--apply`: their dry run is `cms:impact`, and its digest with `authority` is the gate. An action that a write
+command calls must therefore keep all its effects in the database (no file, cache or job).
 
 ```bash
 cd laravel
@@ -293,7 +302,8 @@ cat > /tmp/create.json <<'JSON'
  "document": {"title": "…", "lead": "…", "slug": "esimerkki", "seo_title": "…", "seo_description": "…",
    "blocks": [{"id": "intro", "type": "prose", "markdown": "Teksti ja [linkki](/spot-price)."}]}}
 JSON
-php artisan cms:save < /tmp/create.json          # → id, version 1
+php artisan cms:save < /tmp/create.json          # dry run: every error, nothing stored
+php artisan cms:save --apply < /tmp/create.json  # → id, version 1
 echo '{"id": "<id>"}' | php artisan cms:show     # change the document, then save it with expected_version
 echo '{"id": "<id>", "from": 1, "to": "working"}' | php artisan cms:compare
 echo '{"id": "<id>"}' | php artisan cms:history
@@ -303,7 +313,7 @@ echo '{"id": "<id>"}' | php artisan cms:impact    # read changes, blockers and n
 # {"id": "<id>", "expected_version": 1, "impact_digest": "<digest>", "authority": "publish"}.
 php artisan cms:publish < /tmp/publish.json       # → url, version, changes
 # An image without base64: stdin is the file, the JSON is an option.
-php artisan cms:media-upload --stdin-binary < kuva.png --request='{"environment": "local",
+php artisan cms:media-upload --apply --stdin-binary < kuva.png --request='{"environment": "local",
  "actor": {"name": "Claude", "session": "<session>", "assignment": "VOL-…"}, "title": "Kettu", "alt": "Kettu lukee mittaria"}'
 ```
 
@@ -313,7 +323,7 @@ production, the content and the write.** Without it, stop before the command. No
 standing production authorization.
 
 A new command extends `CmsCommand`: declare `ACCESS`, `fields()` and `perform()`. The base validates the
-request, checks the declarations, turns every exception into JSON (an unexpected one without its message)
+request, gives a private write its `--apply` and its dry run, checks the declarations, turns every exception into JSON (an unexpected one without its message)
 and prints without console styling. A failed write is reported without document text: SQL bindings, stack
 arguments, request bodies and the breadcrumbs of Livewire and command lines are off (`../../../AGENTS.md`,
 "Reported exceptions carry no values"). Never put document text into an exception message or a log context. `perform()` calls an action; it holds no rule of its own. The panel

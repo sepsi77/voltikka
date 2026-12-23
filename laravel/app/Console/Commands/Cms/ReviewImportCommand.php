@@ -14,6 +14,9 @@ class ReviewImportCommand extends CmsCommand
     /** Characters of base64 for the largest file. */
     private const MAX_BASE64 = BundleValidator::MAX_FILE_BYTES / 3 * 4;
 
+    /** Four of the largest files with every "/" of the base64 escaped, which JSON allows, and the declarations. */
+    protected const MAX_REQUEST_BYTES = 4 * 2 * self::MAX_BASE64 + 64 * 1024;
+
     protected $signature = 'cms:review-import';
 
     protected $description = 'Store the frozen chart data and CSV of one market review; it stays private until a published review refers to it';

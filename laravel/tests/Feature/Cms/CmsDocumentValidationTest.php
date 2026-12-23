@@ -194,6 +194,7 @@ class CmsDocumentValidationTest extends TestCase
         foreach ($schema['commands'] as $name => $command) {
             $authority = $command['request']['authority'] ?? null;
             $this->assertSame($command['access'] === 'publish', $authority !== null, $name);
+            $this->assertSame($command['access'] === 'write', str_starts_with($command['stores'], 'Only with the option --apply.'), $name);
             if ($authority !== null) {
                 $this->assertSame(['enum', true, ['publish']], [$authority['type'], $authority['required'], $authority['values']], $name);
             }
@@ -295,5 +296,17 @@ class CmsDocumentValidationTest extends TestCase
                 }
             },
         ]));
+    }
+
+    /** The panel sends the line breaks of a browser and an agent can send those of its editor. */
+    public function test_windows_line_breaks_become_line_feeds_in_markdown_only(): void
+    {
+        $blocks = fn (string $text) => [['id' => 'a', 'type' => 'prose', 'markdown' => $text]];
+        $stored = fn (string $text) => app(DocumentValidator::class)
+            ->validate(CmsContent::TYPE_ARTICLE, $this->article(['blocks' => $blocks($text)]))['blocks'][0]['markdown'];
+
+        $this->assertSame("Yksi.\n\n- kaksi\n- kolme\n", $stored("Yksi.\r\n\r\n- kaksi\r\n- kolme\r\n"));
+        $this->assertSame(['blocks[0].markdown'], array_keys($this->errors($this->article(['blocks' => $blocks("Yksi.\rKaksi.")]))));
+        $this->assertSame(['title'], array_keys($this->errors($this->article(['title' => "Yksi\r\nkaksi"]))));
     }
 }

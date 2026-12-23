@@ -119,7 +119,7 @@
       "id": "quarterly",
       "type": "callout",
       "style": "warning",
-      "title": "Jos sinulla on kvartaalisähkö",
+      "title": "Jos sinulla on kvartaalisopimus",
       "markdown": "Hintasi muuttuu vuodenvaihteessa."
     },
     {

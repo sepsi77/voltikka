@@ -108,4 +108,30 @@ class MarkdownTest extends TestCase
         $this->assertSame(1, substr_count($html, 'counter-reset'));
         $this->assertStringContainsString('<ol style="counter-reset: lr-num 2" start="3">', $html);
     }
+
+    /** @return array<string, array{string, string}> */
+    public static function refusedElements(): array
+    {
+        $link = '<a class="vk-text-link vk-focus" href="/x">linkki</a>';
+
+        return [
+            'heading' => ["## Otsikko [linkki](/x)\n\nTeksti", "<p>Otsikko {$link}</p>\n<p>Teksti</p>"],
+            'underlined heading' => ["Otsikko\n===", '<p>Otsikko</p>'],
+            'fenced code' => ["```php\n<b>koodi</b>\n```", "<p>&lt;b&gt;koodi&lt;/b&gt;\n</p>"],
+            'indented code' => ['    koodi', "<p>koodi\n</p>"],
+            'inline code' => ['A `<b>` ja *b*', '<p>A &lt;b&gt; ja <em>b</em></p>'],
+            'rule' => ["A\n\n***\n\nB", "<p>A</p>\n<p>B</p>"],
+            'block of HTML' => ['<div onclick="x()">a</div>', '<p>&lt;div onclick=&quot;x()&quot;&gt;a&lt;/div&gt;</p>'],
+            'inside a quote and a list' => ["> # Otsikko [linkki](/x)\n\n- # Kohta", "<blockquote>\n<p>Otsikko {$link}</p>\n</blockquote>\n<ul>\n<li>Kohta</li>\n</ul>"],
+            'bad link in a heading' => ['# [teksti](javascript:x)', '<p>teksti</p>'],
+            'picture with a link' => ['[![kuva](/x.png) lisää](/x)', '<p><a class="vk-text-link vk-focus" href="/x">kuva lisää</a></p>'],
+        ];
+    }
+
+    #[DataProvider('refusedElements')]
+    public function test_rendering_keeps_only_the_text_and_links_of_a_refused_element(string $markdown, string $html): void
+    {
+        $this->assertNotSame([], (new Markdown)->inspect($markdown, false)['problems']);
+        $this->assertSame($html, (new Markdown)->block($markdown));
+    }
 }

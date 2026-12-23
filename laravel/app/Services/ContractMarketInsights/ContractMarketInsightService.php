@@ -18,7 +18,7 @@ class ContractMarketInsightService
 {
     private const FIXED_TERM_COMPARISON_PAYLOAD_SCHEMA = 'fixed-term-offered-price-comparison-v2';
 
-    private const FIXED_TERM_ARTICLE_PAYLOAD_SCHEMA = 'fixed-term-decision-article-v9';
+    private const FIXED_TERM_ARTICLE_PAYLOAD_SCHEMA = 'fixed-term-decision-article-v10';
 
     private const FIXED_TERM_COMPARISON_SEGMENTS = [
         6 => 'fixed_term_6',
@@ -52,7 +52,7 @@ class ContractMarketInsightService
         'spot' => 'Pörssisähkö',
         'open_ended' => 'Toistaiseksi voimassa oleva',
         'market_reset' => 'Jaksoittain vaihtuva hinta',
-        'quarterly' => 'Kvartaalisähkö',
+        'quarterly' => 'Kvartaalisopimus',
         'fixed_term_6' => 'Kiinteä hinta, 6 kk',
         'fixed_term_24' => 'Kiinteä hinta, 24 kk',
         'hybrid' => 'Kulutusvaikutus',

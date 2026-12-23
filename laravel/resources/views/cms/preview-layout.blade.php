@@ -25,7 +25,7 @@
 <body class="font-sans antialiased bg-ground text-ink-body">
     <header class="cms-preview">
         <div class="vk-wrap">
-            <p><strong>Yksityinen esikatselu</strong>, {{ $typeName }}, versio {{ $revision }}, {{ $isPublic ? 'julkaistu' : 'ei julkaistu' }}.@if ($isLive) Hintaluvut ja kuvaajat on laskettu {{ now('Europe/Helsinki')->format('j.n.Y \k\l\o G.i') }}.@endif</p>
+            <p><strong>Yksityinen esikatselu</strong>, {{ $typeName }}, versio {{ $revision }}, {{ $isPublic ? 'julkaistu' : 'ei julkaistu' }}.@if ($isLive) Esikatselu on luotu {{ now('Europe/Helsinki')->format('j.n.Y \k\l\o G.i') }}. Hintaluvut ja kuvaajat ovat samat kuin sivustolla sillä hetkellä.@endif</p>
             <dl>
                 <div><dt>Otsikko hakutuloksessa:</dt><dd>{{ $title }}</dd></div>
                 <div><dt>Kuvaus hakutuloksessa:</dt><dd>{{ $metaDescription }}</dd></div>

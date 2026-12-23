@@ -33,6 +33,11 @@ class SchemaCommand extends CmsCommand
             ->map(fn (CmsCommand $command) => [
                 'description' => $command->getDescription(),
                 'access' => $command::ACCESS,
+                'stores' => match ($command::ACCESS) {
+                    CmsCommand::READ => 'Nothing.',
+                    CmsCommand::WRITE => 'Only with the option --apply. Without it, a dry run: the same checks, "applied": false and "would_return".',
+                    CmsCommand::PUBLISH => 'At once. There is no --apply: impact_digest and authority are the gate, and cms:impact is the dry run.',
+                },
                 'request' => (object) Field::describeAll($command->requestFields()),
             ])
             ->sortKeys();

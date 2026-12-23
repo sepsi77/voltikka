@@ -2,11 +2,15 @@
 
 namespace Tests\Concerns;
 
+use App\Console\Commands\Cms\CmsCommand;
 use Illuminate\Contracts\Console\Kernel;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
-/** Runs CMS commands as an agent does: JSON on stdin, JSON from stdout, and the exit code. */
+/**
+ * Runs CMS commands as an agent does: JSON on stdin, JSON from stdout, and the exit code. A private
+ * write gets --apply; give the option --apply => false for its dry run.
+ */
 trait RunsCmsCommands
 {
     /**
@@ -113,10 +117,15 @@ trait RunsCmsCommands
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, is_string($request) ? $request : json_encode((object) $request));
         rewind($stream);
+        $kernel = $this->app->make(Kernel::class);
+        $known = $kernel->all()[$command] ?? null;
+        if ($known instanceof CmsCommand && $known::ACCESS === CmsCommand::WRITE) {
+            $options += ['--apply' => true];
+        }
         $input = new ArrayInput(['command' => $command, ...$options]);
         $input->setStream($stream);
         $output = new BufferedOutput;
-        $exit = $this->app->make(Kernel::class)->handle($input, $output);
+        $exit = $kernel->handle($input, $output);
 
         return [$exit, json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)];
     }

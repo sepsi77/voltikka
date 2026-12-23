@@ -85,6 +85,8 @@ class CmsPreviewTest extends TestCase
 
         $result = $this->cms('cms:preview', ['id' => $id]);
         $this->assertEqualsCanonicalizing($widgets, array_keys($result['live']));
+        $this->assertStringContainsString('Esikatselu on luotu ', $result['html']);
+        $this->assertStringNotContainsString('laskettu '.now('Europe/Helsinki')->format('j.n.Y'), $result['html']);
         foreach ([$result['html'], $this->asAdmin("/admin/cms-preview/{$id}")->assertOk()->getContent()] as $html) {
             $this->assertLoadsNothing($html);
             $page = $this->parse($html);

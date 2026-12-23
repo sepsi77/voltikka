@@ -17,11 +17,13 @@ use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Strong;
 use League\CommonMark\Extension\InlinesOnly\InlinesOnlyExtension;
+use League\CommonMark\Node\Block\AbstractBlock;
 use League\CommonMark\Node\Block\Document;
 use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\Inline\Newline;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Node\Node;
+use League\CommonMark\Node\StringContainerInterface;
 use League\CommonMark\Parser\MarkdownParser;
 use League\CommonMark\Renderer\HtmlRenderer;
 
@@ -90,8 +92,8 @@ final class Markdown
     {
         $document = $this->parse($markdown, $inline);
         foreach ($this->nodes($document) as $node) {
-            if ($node instanceof Image) {
-                $this->unwrap($node);
+            if (! in_array($node::class, self::ALLOWED_NODES, true)) {
+                $this->replaceWithText($node);
             } elseif ($node instanceof Link) {
                 $target = self::target($node->getUrl(), $resolve);
                 if ($target === null) {
@@ -139,6 +141,20 @@ final class Markdown
         $target = $resolve === null ? null : $resolve($id);
 
         return $target === null ? null : new LinkTarget($target->url.LinkPolicy::managedFragment($href), $target->private);
+    }
+
+    /** A refused element keeps its text and its links; a block becomes one paragraph. */
+    private function replaceWithText(Node $node): void
+    {
+        if ($node instanceof StringContainerInterface) {
+            $node->appendChild(new Text($node->getLiteral()));
+        }
+        if ($node instanceof AbstractBlock && $node->hasChildren()) {
+            $paragraph = new Paragraph;
+            $paragraph->replaceChildren([...$node->children()]);
+            $node->replaceChildren([$paragraph]);
+        }
+        $this->unwrap($node);
     }
 
     private function unwrap(Node $node): void

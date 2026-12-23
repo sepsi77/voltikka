@@ -17,14 +17,17 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use LogicException;
 use RuntimeException;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\BuildsReviewBundles;
 use Tests\Concerns\RunsCmsCommands;
 use Tests\TestCase;
 
 class CmsRevisionCommandsTest extends TestCase
 {
+    use BuildsReviewBundles;
     use RefreshDatabase;
     use RunsCmsCommands;
 
@@ -363,5 +366,125 @@ class CmsRevisionCommandsTest extends TestCase
         }
         $this->expectException(LogicException::class);
         CmsContent::query()->first()->delete();
+    }
+
+    /** Rows of every CMS table, also the state row. */
+    private function stored(): array
+    {
+        $tables = array_filter(
+            array_column(Schema::getTables(), 'name'), fn (string $table) => str_starts_with($table, 'cms_'),
+        );
+        $this->assertGreaterThan(7, count($tables));
+
+        return array_map(fn (string $table) => DB::table($table)->get()->toArray(), array_combine($tables, $tables));
+    }
+
+    public function test_a_private_write_stores_nothing_without_apply(): void
+    {
+        $dry = function (string $command, array $request): array {
+            $before = $this->stored();
+            [$exit, $result] = $this->runCms($command, $this->asAgent($request), ['--apply' => false]);
+            $this->assertEquals($before, $this->stored(), $command);
+            $this->assertSame([0, ['ok', 'applied', 'message', 'would_return'], false], [$exit, array_keys($result), $result['applied']]);
+            $this->assertStringContainsString('--apply', $result['message']);
+
+            return $result['would_return'];
+        };
+        $picture = imagecreatetruecolor(20, 10);
+        ob_start();
+        imagepng($picture);
+        $file = base64_encode((string) ob_get_clean());
+        $bundledDocument = $this->cms('cms:show', ['id' => 'article-guide'])['document'];
+        $create = ['type' => 'article', 'request_id' => 'job-1', 'document' => $this->article()];
+        $upload = ['file' => $file, 'title' => 'Kuva', 'alt' => 'Kettu'];
+        $import = $this->bundleRequest('2026-12', $this->reviewFiles('2026-12'));
+
+        // The first write of an empty database, also of a bundled content without rows.
+        $this->assertSame([1, 1, false], array_values(array_intersect_key($dry('cms:save', $create), ['version' => 0, 'revision' => 0, 'repeated' => 0])));
+        $this->assertSame(2, $dry('cms:save', ['id' => 'article-guide', 'expected_version' => 1, 'document' => $bundledDocument])['version']);
+        $this->assertSame(20, $dry('cms:media-upload', $upload)['width']);
+        $this->assertSame('2026-12', $dry('cms:review-import', $import)['month']);
+        $this->assertSame(0, DB::table('cms_state')->count());
+
+        // The same requests with --apply: the dry runs left nothing that they could repeat.
+        [$exit, $applied] = $this->runCms('cms:save', $this->asAgent($create));
+        $this->assertSame([0, true, true, false], [$exit, $applied['ok'], $applied['applied'], $applied['data']['repeated']]);
+        $asset = $this->cms('cms:media-upload', $this->asAgent($upload));
+        $this->assertFalse($asset['repeated']);
+        $this->assertFalse($this->cms('cms:review-import', $import)['repeated']);
+
+        // And with rows.
+        $this->assertTrue($dry('cms:save', $create)['repeated']);
+        $this->assertSame(2, $dry('cms:restore', ['id' => $applied['data']['id'], 'revision' => 1, 'expected_version' => 1])['version']);
+        $this->assertSame('Uusi', $dry('cms:media-update', ['id' => $asset['id'], 'expected_version' => 1, 'title' => 'Uusi', 'alt' => 'Kettu'])['title']);
+    }
+
+    public function test_a_dry_run_gives_the_errors_of_the_real_write(): void
+    {
+        $id = $this->create('article', $this->article());
+        $save = ['id' => $id, 'expected_version' => 1, 'document' => $this->article()];
+        foreach ([
+            ['expected_version' => 9] + $save,
+            ['document' => ['title' => 'Vain otsikko']] + $save,
+            ['environment' => 'production'] + $save,
+            ['id' => 'missing'] + $save,
+        ] as $request) {
+            $request = $this->asAgent($request);
+            $dry = $this->cmsError('cms:save', $request, ['--apply' => false]);
+            $this->assertSame($this->cmsError('cms:save', $request), $dry);
+        }
+        $this->assertSame(1, DB::transactionLevel(), 'only the transaction of the test');
+    }
+
+    public function test_only_private_writes_have_apply(): void
+    {
+        foreach ($this->app->make(Kernel::class)->all() as $name => $command) {
+            if ($command instanceof CmsCommand) {
+                $this->assertSame($command::ACCESS === CmsCommand::WRITE, $command->getDefinition()->hasOption('apply'), $name);
+            }
+        }
+    }
+
+    /** A reader sees the state before a write or after it, never a part of each. */
+    public function test_a_write_between_two_reads_gives_no_mixed_state(): void
+    {
+        $other = $this->create('article', $this->article());
+        $publish = $this->publishRequest($other);
+        $unpublish = $this->publishRequest('article-guide', 'unpublish');
+        $between = null;
+        DB::listen(function (QueryExecuted $query) use (&$between) {
+            if ($between !== null && preg_match('/from ["`]cms_(contents|paths)["`]/', $query->sql) === 1) {
+                [$write, $between] = [$between, null];
+                $write();
+            }
+        });
+        $repository = app(ContentRepository::class);
+        $between = function () use ($publish, $unpublish) {
+            $this->cms('cms:unpublish', $unpublish);
+            $this->cms('cms:publish', $publish);
+        };
+
+        $this->assertContains($repository->published()->pluck('id')->all(), [['article-guide'], [$other]]);
+        $this->assertNull($between);
+        $this->assertSame([$other], $repository->published()->pluck('id')->all());
+        $this->assertSame([$other], $repository->published('article')->pluck('id')->all());
+        $this->assertSame([], $repository->published('review')->all());
+        $this->assertEqualsCanonicalizing([$other, 'article-guide'], $repository->all()->pluck('id')->all());
+    }
+
+    public function test_the_first_save_of_a_bundled_content_keeps_its_path_for_a_reader(): void
+    {
+        $shown = $this->cms('cms:show', ['id' => 'article-guide']);
+        $save = $this->asAgent(['id' => 'article-guide', 'expected_version' => 1, 'document' => $shown['document']]);
+        $done = false;
+        DB::listen(function (QueryExecuted $query) use (&$done, $save) {
+            if (! $done && preg_match('/from ["`]cms_(contents|paths)["`]/', $query->sql) === 1) {
+                $done = true;
+                $this->cms('cms:save', $save);
+            }
+        });
+
+        $this->assertSame('article-guide', app(ContentRepository::class)->pathOwner($shown['path']));
+        $this->assertTrue($done);
     }
 }

@@ -98,7 +98,7 @@ class ArticleFixedTermContractTest extends TestCase
             ->assertSeeText('Määräaikainen vai pörssisähkö?')
             ->assertSeeText('Määräaikainen vai toistaiseksi voimassa oleva sopimus?')
             ->assertSeeText('Määräaikainen vai jaksoittain vaihtuva hinta?')
-            ->assertSeeText('Määräaikainen vai kvartaalisähkö?')
+            ->assertSeeText('Määräaikainen vai kvartaalisopimus?')
             ->assertSeeText('Määräaikainen vai kulutusvaikutussopimus?')
             ->assertSeeText('sähköenergian ja sopimuksen kuukausimaksut')
             ->assertSeeText('Sähkönsiirto ei kuulu vertailuun.')

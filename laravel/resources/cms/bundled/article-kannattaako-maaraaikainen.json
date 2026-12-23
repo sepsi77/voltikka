@@ -9,7 +9,7 @@
     "published_at": "2026-01-31T10:00:00Z",
     "document": {
         "title": "Kannattaako määräaikainen sähkösopimus?",
-        "lead": "Vertaamme täysin kiinteähintaista 12 kuukauden sopimusta pörssisähköön, toistaiseksi voimassa olevaan sopimukseen, jaksoittain vaihtuvaan hintaan, kvartaalisähköön ja kulutusvaikutukseen.",
+        "lead": "Vertaamme täysin kiinteähintaista 12 kuukauden sopimusta pörssisähköön, toistaiseksi voimassa olevaan sopimukseen, jaksoittain vaihtuvaan hintaan, kvartaalisopimukseen ja kulutusvaikutukseen.",
         "breadcrumb": "Määräaikainen sähkösopimus",
         "slug": "kannattaako-maaraaikainen",
         "seo_title": "Kannattaako määräaikainen sähkösopimus? | Voltikka",
@@ -32,7 +32,7 @@
             {
                 "id": "vertailun-pohja",
                 "type": "prose",
-                "markdown": "Määräaikaisuus kertoo sopimusajan. Se ei yksin kerro, miten hinta määräytyy. Tässä kiinteä 12 kuukauden sopimus toimii vertailukohtana, ja sen energiahinta pysyy samana koko vuoden.\n\nMukana ovat myös pörssisähkö, toistaiseksi voimassa oleva sopimus, jaksoittain vaihtuva hinta, kvartaalisähkö ja kulutusvaikutus. Kiinteät 6 ja 24 kuukauden sopimukset auttavat vertaamaan sopimusaikoja.\n\nVuosikustannus lasketaan seuraaville 12 kuukaudelle 5 000 kWh:n kulutuksella. Se sisältää sähköenergian ja sopimuksen kuukausimaksut. Sähkönsiirto ei kuulu vertailuun. Mediaanikustannus on ryhmän keskimmäinen vuosikustannus."
+                "markdown": "Määräaikaisuus kertoo sopimusajan. Se ei yksin kerro, miten hinta määräytyy. Tässä kiinteä 12 kuukauden sopimus toimii vertailukohtana, ja sen energiahinta pysyy samana koko vuoden.\n\nMukana ovat myös pörssisähkö, toistaiseksi voimassa oleva sopimus, jaksoittain vaihtuva hinta, kvartaalisopimus ja kulutusvaikutus. Kiinteät 6 ja 24 kuukauden sopimukset auttavat vertaamaan sopimusaikoja.\n\nVuosikustannus lasketaan seuraaville 12 kuukaudelle 5 000 kWh:n kulutuksella. Se sisältää sähköenergian ja sopimuksen kuukausimaksut. Sähkönsiirto ei kuulu vertailuun. Mediaanikustannus on ryhmän keskimmäinen vuosikustannus."
             },
             {
                 "id": "fixed-term-annual",

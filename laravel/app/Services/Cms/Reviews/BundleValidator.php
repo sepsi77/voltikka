@@ -224,7 +224,8 @@ final class BundleValidator
             if ($cells === [null]) {
                 $this->fail($path, 'Is an empty row.');
             } elseif (str_starts_with($cells[0], '#')) {
-                $comments .= implode(',', $cells)."\n";
+                // A spreadsheet fills the row with empty cells.
+                $comments .= rtrim(implode(',', $cells), ',')."\n";
             } elseif ($header === null) {
                 $header = $cells;
                 $this->same($path, $header, self::CSV_HEADER);
@@ -237,9 +238,10 @@ final class BundleValidator
         fclose($stream);
 
         $month = $this->first->format('Y-m');
-        preg_match_all('~/markkinakatsaus/(\d{4}-\d{2})~', $comments, $sources);
-        if (array_unique($sources[1]) !== [$month]) {
-            $this->fail("{$file}.#", "The source comment must name https://voltikka.fi/markkinakatsaus/{$month} and no other month.");
+        $source = "https://voltikka.fi/markkinakatsaus/{$month}";
+        preg_match_all('~\S*/markkinakatsaus\S*~i', $comments, $sources);
+        if (array_unique($sources[0]) !== [$source]) {
+            $this->fail("{$file}.#", "The source comment must name {$source} with nothing attached to it, and no other review address.");
         }
         $this->monthKeys($file, $values);
         if (isset($values['spot_mean']) && $mean !== null && abs((float) $values['spot_mean'] - round($mean, 2)) > 1e-9) {

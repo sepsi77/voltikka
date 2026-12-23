@@ -7,8 +7,9 @@ use App\Services\Cms\Markdown\Markdown;
 use App\Services\Cms\References\ReferenceCheckers;
 
 /**
- * Walks a value against its Field definitions. It converts nothing: a wrong type is an error. It
- * returns the value with the keys in schema order, without optional nulls.
+ * Walks a value against its Field definitions. It converts no type: a wrong type is an error. It
+ * returns the value with the keys in schema order, without optional nulls, and with \n as the line
+ * feed of Markdown, because a browser and some editors send \r\n.
  */
 final class FieldValidator
 {
@@ -65,7 +66,9 @@ final class FieldValidator
         return match ($field->type) {
             'text' => $this->line($field, $value, $path),
             'inline_markdown' => $this->markdownText($field, $this->line($field, $value, $path), $path, inline: true),
-            'markdown' => $this->markdownText($field, $this->string($field, $value, $path), $path, inline: false),
+            'markdown' => $this->markdownText(
+                $field, $this->string($field, is_string($value) ? str_replace("\r\n", "\n", $value) : $value, $path), $path, inline: false,
+            ),
             'string' => $this->patternText($field, $value, $path),
             'date' => is_string($value)
                 && preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $value, $part) === 1

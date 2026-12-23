@@ -181,7 +181,21 @@ class CmsReviewTest extends TestCase
                 $d['series'][1]['label'] = 'Muu';
             }), 'kuva-3.json.series[1].label'],
             ['luvut.csv', $replace('tunnus,kuvaus', 'tunnus,nimi'), 'luvut.csv[3]'],
-            ['luvut.csv', $replace('markkinakatsaus/2026-11', 'markkinakatsaus/2026-10'), 'luvut.csv.#'],
+            ...array_map(fn (string $source) => ['luvut.csv', $replace('https://voltikka.fi/markkinakatsaus/2026-11', $source), 'luvut.csv.#'], [
+                'https://voltikka.fi/markkinakatsaus/2026-10',
+                'https://voltikka.fi/markkinakatsaus/2026-11-old',
+                'https://voltikka.fi/markkinakatsaus/2026-111',
+                'https://voltikka.fi/markkinakatsaus/2026-11/x',
+                'https://voltikka.fi/markkinakatsaus/2026-11.csv',
+                'https://voltikka.fi/markkinakatsaus/2026-11?x=1',
+                'https://voltikka.fi/markkinakatsaus',
+                'https://voltikka.fi/x/markkinakatsaus/2026-11',
+                'https://voltikka.fi.evil.example/markkinakatsaus/2026-11',
+                'http://voltikka.fi/markkinakatsaus/2026-11',
+                'voltikka.fi/markkinakatsaus/2026-11',
+                'https://voltikka.fi/markkinakatsaus/2026-11 ja https://voltikka.fi/markkinakatsaus/2026-11/x',
+                'Voltikka',
+            ]),
             ['luvut.csv', $replace('7.77', '7.78'), 'luvut.csv.spot_mean'],
             ['luvut.csv', $replace('-12', '-12,5'), 'luvut.csv[5]'],
             ['luvut.csv', $replace('change_from_october', 'change_from_september'), 'luvut.csv.spot_change_from_october'],
@@ -313,6 +327,10 @@ class CmsReviewTest extends TestCase
         $broken['files']['luvut.csv'] = 'AAAAA';
         $this->assertSame(['files.luvut.csv'], array_keys($this->cmsError('cms:review-import', $broken)['fields']));
         $this->assertSame('environment_mismatch', $this->cmsError('cms:review-import', ['environment' => 'production'] + $request)['code']);
+
+        $files = array_fill_keys(array_keys($request['files']), str_repeat('////', 100_000));
+        // The largest files with every slash escaped are read; what is wrong with them is said for each.
+        $this->assertSame('validation_failed', $this->cmsError('cms:review-import', json_encode(['files' => $files] + $request))['code']);
 
         $first = $this->cms('cms:review-import', $request);
         $again = $this->cms('cms:review-import', $request);

@@ -75,7 +75,7 @@ final class FixedTermGuide
             ['segment_key' => 'fixed_term_12', 'label' => 'Kiinteä 12 kk', 'predictability' => 'Korkea', 'level' => 3, 'explanation' => 'Energiahinta pysyy samana 12 kuukautta.'],
             ['segment_key' => 'open_ended', 'label' => 'Toistaiseksi voimassa oleva', 'predictability' => 'Kohtalainen', 'level' => 2, 'explanation' => 'Nykyinen hinta tunnetaan, mutta myyjä voi muuttaa sitä.'],
             ['segment_key' => 'market_reset', 'label' => 'Jaksoittain vaihtuva', 'predictability' => 'Kohtalainen', 'level' => 2, 'explanation' => 'Hinta vahvistetaan jakso kerrallaan.'],
-            ['segment_key' => 'quarterly', 'label' => 'Kvartaalisähkö', 'predictability' => 'Kohtalainen', 'level' => 2, 'explanation' => 'Hinta vaihtuu yleensä kolmen kuukauden välein.'],
+            ['segment_key' => 'quarterly', 'label' => 'Kvartaalisopimus', 'predictability' => 'Kohtalainen', 'level' => 2, 'explanation' => 'Hinta vaihtuu yleensä kolmen kuukauden välein.'],
             ['segment_key' => 'spot', 'label' => 'Pörssisähkö', 'predictability' => 'Matala', 'level' => 1, 'explanation' => 'Hinta seuraa markkinaa ja kulutuksen ajoitusta.'],
             ['segment_key' => 'hybrid', 'label' => 'Kulutusvaikutus', 'predictability' => 'Kohtalainen', 'level' => 2, 'explanation' => 'Perushinta tunnetaan, mutta kulutusvaikutus jää avoimeksi.'],
         ])->map(fn ($row) => [

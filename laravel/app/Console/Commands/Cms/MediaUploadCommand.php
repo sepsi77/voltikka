@@ -17,8 +17,8 @@ class MediaUploadCommand extends CmsCommand
     /** Base64 takes 4 characters for 3 bytes. */
     private const MAX_BASE64 = (ImageProcessor::MAX_BYTES - ImageProcessor::MAX_BYTES % 3) / 3 * 4 + 4;
 
-    /** Room for the largest file also when the JSON escapes each "/" of the base64. */
-    protected const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+    /** The largest file with every "/" of the base64 escaped, which JSON allows, and the texts. */
+    protected const MAX_REQUEST_BYTES = 2 * self::MAX_BASE64 + 64 * 1024;
 
     protected $signature = 'cms:media-upload
         {--stdin-binary : stdin is the image file itself; give the request without "file" in --request}
@@ -42,6 +42,8 @@ class MediaUploadCommand extends CmsCommand
 
     protected function readRequest(): array
     {
+        // Artisan can run the same command object again.
+        $this->file = null;
         if (! $this->option('stdin-binary')) {
             if ($this->option('request') !== null) {
                 throw new CmsException(CmsError::InvalidRequest, '--request is allowed only with --stdin-binary.');

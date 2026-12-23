@@ -28,14 +28,13 @@ final class ContentRepository
     /** @return Collection<int, CmsContent> */
     public function all(?string $type = null): Collection
     {
-        $bundled = $this->bundledWithoutRow($type);
         $rows = CmsContent::query()
             ->with(['workingRevision', 'publishedRevision', 'paths'])
             ->when($type !== null, fn ($query) => $query->where('type', $type))
             ->get()
             ->toBase();
 
-        return $rows->concat($bundled)->unique('id')->values();
+        return $rows->concat($this->bundledWithout($rows, $this->bundledIds($type)));
     }
 
     /**
@@ -45,15 +44,18 @@ final class ContentRepository
      */
     public function published(?string $type = null): Collection
     {
-        $bundled = $this->bundledWithoutRow($type);
+        $ids = $this->bundledIds($type);
+        // Also the unpublished rows of bundled content: they say that its file is out of use.
         $rows = CmsContent::query()
             ->with(['publishedRevision', 'paths'])
-            ->whereNotNull('published_revision_id')
+            ->where(fn ($query) => $query->whereNotNull('published_revision_id')->orWhereIn('id', $ids))
             ->when($type !== null, fn ($query) => $query->where('type', $type))
             ->get()
             ->toBase();
 
-        return $rows->concat($bundled)->unique('id')->sortBy('id')->values();
+        return $rows->whereNotNull('published_revision_id')
+            ->concat($this->bundledWithout($rows, $ids))
+            ->sortBy('id')->values();
     }
 
     /**
@@ -96,28 +98,30 @@ final class ContentRepository
     /** The content that owns a current or former path, also when it is bundled or unpublished. */
     public function pathOwner(string $path): ?string
     {
-        $owner = CmsPath::query()->where('path', $path)->value('content_id');
-        if ($owner !== null) {
-            return $owner;
-        }
         $bundledOwner = $this->bundled->paths()[$path] ?? null;
+        // A stored content owns only its stored paths. It is read before the paths: a content that gets
+        // its rows in between then still owns the path.
+        $stored = $bundledOwner !== null && CmsContent::query()->whereKey($bundledOwner)->exists();
 
-        // A stored content owns only its stored paths.
-        return $bundledOwner !== null && CmsContent::query()->whereKey($bundledOwner)->exists() ? null : $bundledOwner;
+        return CmsPath::query()->where('path', $path)->value('content_id') ?? ($stored ? null : $bundledOwner);
+    }
+
+    /** @return list<string> */
+    private function bundledIds(?string $type): array
+    {
+        return array_keys($type === null ? $this->bundled->types() : array_intersect($this->bundled->types(), [$type]));
     }
 
     /**
-     * Read it before the rows: a content that gets its row in between is then in both, and the row wins.
+     * One read of the rows must decide both what is stored and what comes from a file. With two reads,
+     * a first write between them shows a content in neither state or brings its file back.
      *
+     * @param  Collection<int, CmsContent>  $rows  every stored content of $ids
+     * @param  list<string>  $ids
      * @return Collection<int, CmsContent>
      */
-    private function bundledWithoutRow(?string $type): Collection
+    private function bundledWithout(Collection $rows, array $ids): Collection
     {
-        $ids = collect($this->bundled->types())
-            ->filter(fn (string $bundledType) => $type === null || $bundledType === $type)
-            ->keys();
-        $stored = $ids->isEmpty() ? collect() : CmsContent::query()->whereKey($ids->all())->pluck('id');
-
-        return $ids->diff($stored)->map(fn (string $id) => $this->bundled->find($id))->values();
+        return collect($ids)->diff($rows->pluck('id'))->map(fn (string $id) => $this->bundled->find($id))->values();
     }
 }

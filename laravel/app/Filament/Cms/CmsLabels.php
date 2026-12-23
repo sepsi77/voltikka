@@ -198,7 +198,7 @@ final class CmsLabels
         'fixed-term-vs-spot' => 'Määräaikainen ja pörssisähkö',
         'fixed-term-vs-open-ended' => 'Määräaikainen ja toistaiseksi voimassa oleva',
         'fixed-term-vs-reset' => 'Määräaikainen ja jaksoittain vaihtuva hinta',
-        'fixed-term-vs-quarterly' => 'Määräaikainen ja kvartaalisähkö',
+        'fixed-term-vs-quarterly' => 'Määräaikainen ja kvartaalisopimus',
         'fixed-term-vs-hybrid' => 'Määräaikainen ja kulutusvaikutus',
         'fixed-term-current' => 'Määräaikaisten hinnat nyt',
         'fixed-term-duration' => 'Mitä 6, 12 ja 24 kuukautta tarkoittavat nyt',

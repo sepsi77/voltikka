@@ -43,6 +43,7 @@ and `laravel/resources/market-reviews/<month>/`. Do not add an edition there. Se
 ## The site page of an edition (CMS, from December 2026)
 
 The CMS commands are JSON on stdin and stdout; fields and blocks: `echo '{}' | php artisan cms:schema`.
+A private write stores something only with `--apply`; without it, it is a dry run with the same checks.
 Save this script as `editions/<month>/work/review.sh` and run it one step at a time from `laravel/`
 (`bash $E/work/review.sh import`). It stops at the first answer that is not `ok`. It shows the impact only of the
 revision that you last saved and previewed, and it publishes only the impact whose digest was approved.
@@ -57,10 +58,11 @@ ARTISAN="php artisan"
 WHO='{"environment": "local", "actor": {"name": "Claude", "session": "<session>", "assignment": "VOL-…"}}'
 mkdir -p "$W" "$E/site"
 
-# cms <command> <name>: the request is stdin, a good answer goes to $W/<name>.json, another one stops the script.
+# cms "<command> [--apply]" <name>: the request is stdin, a good answer goes to $W/<name>.json, another one stops the
+# script. A private write without --apply is a dry run ("applied": false), which is no good answer here.
 cms() {
-  $ARTISAN "cms:$1" > "$W/answer.json" || true
-  [ "$(jq -r .ok "$W/answer.json")" = true ] || { cat "$W/answer.json" >&2; return 1; }
+  $ARTISAN cms:$1 > "$W/answer.json" || true
+  [ "$(jq -r '.ok and .applied != false' "$W/answer.json")" = true ] || { cat "$W/answer.json" >&2; return 1; }
   mv "$W/answer.json" "$W/$2.json"
 }
 b64() { base64 < "$1" | tr -d '\n'; }
@@ -79,20 +81,20 @@ import) # changes no page; every broken rule comes back with its place
   jq -n --argjson who "$WHO" --arg month $MONTH --arg k1 "$(b64 "$E/site/kuva-1.json")" --arg k2 "$(b64 "$E/site/kuva-2.json")" \
     --arg k3 "$(b64 "$E/site/kuva-3.json")" --arg csv "$(b64 "$E/site/luvut.csv")" \
     '$who + {version: 1, month: $month, files: {"kuva-1.json": $k1, "kuva-2.json": $k2, "kuva-3.json": $k3, "luvut.csv": $csv}}' \
-    | cms review-import bundle
+    | cms "review-import --apply" bundle
   jq .data "$W/bundle.json" ;;
 draft) # the first save, private: review.json is the document with month and without bundle_id
   jq --argjson who "$WHO" --slurpfile b "$W/bundle.json" --arg request "review-$MONTH" \
-    '$who + {type: "review", request_id: $request, document: (. + {bundle_id: $b[0].data.id})}' "$E/review.json" | cms save saved
+    '$who + {type: "review", request_id: $request, document: (. + {bundle_id: $b[0].data.id})}' "$E/review.json" | cms "save --apply" saved
   preview ;;
-change) # a jq filter on the stored document; $bundle is the id of the last import
+change) # a jq filter on the stored document ('.' changes nothing); $bundle is the id of the last import
   jq -n --arg id "${ID:-$(saved id)}" '{$id}' | cms show show
-  jq --argjson who "$WHO" --arg bundle "$(jq -r .data.id "$W/bundle.json" || true)" "\$who + {id: .data.id,
-    expected_version: .data.version, document: (.data.document | $2)}" "$W/show.json" | cms save saved
+  jq --argjson who "$WHO" --arg bundle "$(jq -r .data.id "$W/bundle.json" 2> /dev/null || true)" "\$who + {id: .data.id,
+    expected_version: .data.version, document: (.data.document | ${2:-.})}" "$W/show.json" | cms "save --apply" saved
   preview ;;
 impact) # read changes, blockers and notices; ask for the approval with the digest
   [ "$(jq -c '.data | [.id, .revision]' "$W/preview.json")" = "$(jq -c '.data | [.id, .revision]' "$W/saved.json")" ] \
-    || { echo "Stop: your last save has no preview. Run change . and read it." >&2; exit 1; }
+    || { echo "Stop: your last save has no preview. Run change '.' and read it." >&2; exit 1; }
   jq '.data | {id, revision}' "$W/saved.json" | cms impact impact
   [ "$(jq .data.version "$W/impact.json")" = "$(saved version)" ] \
     || { rm "$W/impact.json"; echo "Stop: somebody saved after revision $(saved revision)." >&2; exit 1; }
@@ -117,7 +119,7 @@ esac
    so it keeps the work of others. Read the new preview.
 4. `impact`, and `publish <digest>` after the approval. The request for approval names the content, the revision and
    the digest of the impact, and the approval is for that digest only. If somebody saved in between, both stop: run
-   `change .`, read that preview, and ask again with the new digest.
+   `change '.'`, read that preview, and ask again with the new digest.
 
 - **Correction of a published figure:** correct the files, `import` (a new bundle), then
   `change '.bundle_id = $bundle | .corrections += [{"date": "2027-01-12", "text": "…"}]'` with the corrected text
@@ -125,8 +127,9 @@ esac
   first; other data without a new note is refused. A correction of the text alone is not checked: add the note yourself.
 - **In a later session** without `work/`: `echo '{"month": "2026-12"}' | php artisan cms:review-list` gives the
   imported bundles, also those of the admin panel (or run `import` again: the same files return the same bundle), and
-  `echo '{"type": "review"}' | php artisan cms:list` gives the id for `ID=<id> bash … change`.
-- **Video:** upload the poster with `cms:media-upload`, then put a `video` block (`poster_asset_id`, `youtube_id`,
+  `echo '{"type": "review"}' | php artisan cms:list` gives the id for `ID=<id> bash $E/work/review.sh change '.'`. That
+  saves the stored document again as a new revision, and gives the script its version and a preview to continue from.
+- **Video:** upload the poster with `cms:media-upload --apply`, then put a `video` block (`poster_asset_id`, `youtube_id`,
   `uploaded_on`, `duration`, `duration_label`) first in `blocks`. It can come after the publication (steps 3 and 4).
 - **What the November text became:** scoreboard = first `key_figures`; the main claim = `callout` style `stance`;
   "Neuvomme" = `callout` style `advice`; other boxes = `note` and `warning`; a home type = level 2 `heading` with `home`;

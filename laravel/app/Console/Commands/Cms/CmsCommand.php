@@ -5,32 +5,42 @@ namespace App\Console\Commands\Cms;
 use App\Services\Cms\Actor;
 use App\Services\Cms\CmsError;
 use App\Services\Cms\CmsException;
+use App\Services\Cms\ContentWriter;
 use App\Services\Cms\Documents\Field;
 use App\Services\Cms\Documents\FieldValidator;
 use Illuminate\Console\Command;
 use JsonException;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Input\StreamableInputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
 /**
  * One CMS operation for agents: one JSON object on stdin, one JSON object on stdout, exit 0 or 1.
- * Its access level decides which declarations the request needs. See app/Services/Cms/AGENTS.md.
+ * Its access level decides which declarations the request needs and what lets it store something.
+ * See app/Services/Cms/AGENTS.md.
  */
 abstract class CmsCommand extends Command
 {
     public const READ = 'read';
 
-    /** A private change: needs `actor` and `environment`. */
+    /** A private change: needs `actor` and `environment`, and stores something only with `--apply`. */
     public const WRITE = 'write';
 
-    /** A change of the public site: also needs `authority: "publish"`. */
+    /** A change of the public site: also needs `authority: "publish"`, and the `impact_digest` in place of `--apply`. */
     public const PUBLISH = 'publish';
 
     public const ACCESS = self::READ;
 
     /** Bytes. A command that takes a file raises it. */
     protected const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+
+    protected function configure(): void
+    {
+        if (static::ACCESS === self::WRITE) {
+            $this->addOption('apply', null, InputOption::VALUE_NONE, 'Store the result; without it the command only shows what it would do');
+        }
+    }
 
     /** @return array<string, Field> the fields of this operation, without the declarations */
     abstract protected function fields(): array;
@@ -65,7 +75,17 @@ abstract class CmsCommand extends Command
     final public function handle(): int
     {
         try {
-            $result = ['ok' => true, 'data' => $this->perform($this->request())];
+            $request = $this->request();
+            $result = ['ok' => true] + match (true) {
+                static::ACCESS === self::READ => ['data' => $this->perform($request)],
+                static::ACCESS === self::PUBLISH || $this->option('apply') => ['applied' => true, 'data' => $this->perform($request)],
+                // Not "data": its ids and versions do not exist.
+                default => [
+                    'applied' => false,
+                    'message' => 'Dry run: nothing was stored. Send the same request with --apply to store it.',
+                    'would_return' => app(ContentWriter::class)->dryRun(fn () => $this->perform($request)),
+                ],
+            };
             $json = $this->encode($result);
         } catch (Throwable $exception) {
             if (! $exception instanceof CmsException) {
@@ -139,10 +159,12 @@ abstract class CmsCommand extends Command
     /** @return array<string, mixed> */
     final protected function decodeRequest(string $json): array
     {
-        if (trim($json) === '') {
+        // Without trim(), which copies a request that can be 28 MB.
+        $start = $json[strspn($json, " \t\r\n")] ?? null;
+        if ($start === null) {
             return [];
         }
-        if (! str_starts_with(ltrim($json), '{')) {
+        if ($start !== '{') {
             throw new CmsException(CmsError::InvalidRequest, 'The request must be one JSON object.');
         }
         try {

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Cms;
 
+use App\Console\Commands\Cms\MediaUploadCommand;
 use App\Models\Cms\CmsAsset;
 use App\Models\Cms\CmsAssetVariant;
 use App\Models\Cms\CmsContent;
@@ -15,6 +16,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Process\Process;
 use Tests\Concerns\RunsCmsCommands;
 use Tests\TestCase;
@@ -416,5 +419,66 @@ class CmsMediaTest extends TestCase
         ('image'.$format)($image);
 
         return (string) ob_get_clean();
+    }
+
+    /**
+     * JSON allows "\/", so the base64 of a file can take twice its length. All of it, the request,
+     * the decoded text and the file, must fit in the default memory limit of the CLI.
+     */
+    public function test_the_largest_file_is_accepted_with_every_slash_escaped(): void
+    {
+        $code = <<<'PHP'
+            require 'vendor/autoload.php';
+            $app = require 'bootstrap/app.php';
+            $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+            $kernel->bootstrap();
+            if (config('database.connections.'.config('database.default').'.database') !== ':memory:') {
+                exit('Not the test database.');
+            }
+            $kernel->call('migrate', ['--force' => true]);
+            ob_start();
+            imagejpeg(imagecreatetruecolor(1300, 700));
+            $file = str_pad(ob_get_clean(), App\Services\Cms\Media\ImageProcessor::MAX_BYTES, "\xFF");
+            $stream = fopen('php://temp/maxmemory:0', 'r+');
+            fwrite($stream, '{"environment":"testing","actor":{"name":"a","session":"b","assignment":"c"},"title":"Kuva","alt":"Kettu","file":"');
+            foreach (str_split($file, 3 * 65536) as $part) {
+                fwrite($stream, str_replace('/', '\/', base64_encode($part)));
+            }
+            fwrite($stream, "\"}\n");
+            unset($file, $part);
+            rewind($stream);
+            $input = new Symfony\Component\Console\Input\ArrayInput(['command' => 'cms:media-upload', '--apply' => true]);
+            $input->setStream($stream);
+            $output = new Symfony\Component\Console\Output\BufferedOutput;
+            $kernel->handle($input, $output);
+            $answer = json_decode($output->fetch(), true);
+            echo json_encode([fstat($stream)['size'] > 27_000_000, $answer['ok'] ? $answer['data']['width'] : $answer['error']]);
+            PHP;
+        $process = new Process([PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code], base_path(), timeout: 60);
+        $process->run();
+
+        $this->assertSame('[true,1300]', $process->getOutput(), $process->getErrorOutput());
+    }
+
+    public function test_an_upload_does_not_remember_the_file_of_the_one_before(): void
+    {
+        $command = app(MediaUploadCommand::class);
+        $command->setLaravel($this->app);
+        $run = function (string $stdin, array $options) use ($command): array {
+            $stream = fopen('php://memory', 'r+');
+            fwrite($stream, $stdin);
+            rewind($stream);
+            $input = new ArrayInput(['--apply' => true, ...$options]);
+            $input->setStream($stream);
+            $output = new BufferedOutput;
+            $command->run($input, $output);
+
+            return json_decode($output->fetch(), true);
+        };
+        $first = $run(self::picture(30, 20), ['--stdin-binary' => true, '--request' => json_encode($this->asAgent(['title' => 'A', 'alt' => 'A']))]);
+        $second = $run(json_encode($this->uploadRequest(self::picture(40, 20))), []);
+
+        $this->assertSame([true, 30], [$first['ok'], $first['data']['width'] ?? null]);
+        $this->assertSame([true, 40], [$second['ok'], $second['data']['width'] ?? null], json_encode($second));
     }
 }

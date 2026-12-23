@@ -42,6 +42,29 @@ final class ContentWriter
     }
 
     /**
+     * Runs an operation in full, with its mutations, and takes everything back.
+     *
+     * The lock comes first for the same reason as in locked(). The missing state row of an empty
+     * database is then inserted inside the transaction, so also that row goes.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $operation
+     * @return T
+     */
+    public function dryRun(Closure $operation): mixed
+    {
+        DB::beginTransaction();
+        try {
+            DB::table('cms_state')->where('id', self::STATE_ID)->lockForUpdate()->first();
+
+            return $operation();
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    /**
      * The stored content for a mutation; call it inside locked(). Bundled content gets its rows here.
      *
      * @throws CmsException not_found, version_conflict
