@@ -3,6 +3,7 @@
 namespace Tests\Feature\Cms;
 
 use App\Services\Cms\Documents\Widgets;
+use App\Services\Cms\Rendering\RenderContext;
 use App\Services\Cms\Rendering\WidgetViews;
 use DOMElement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -209,6 +210,56 @@ class CmsRenderingTest extends TestCase
         $one = $queries([$fixedTerm[0]], 'yksi');
         $this->assertGreaterThan(0, $one);
         $this->assertSame($one, $queries($fixedTerm, 'kaikki'));
+    }
+
+    /** Another widget of the same guide can have newer data, which this page does not show. */
+    public function test_the_market_date_is_the_date_of_the_figures_on_the_page(): void
+    {
+        $this->seedMarket();
+        DB::table('contract_price_daily_statistics')->where(['stat_date' => '2026-12-21', 'metric_key' => 'annual_cost'])->delete();
+        $row = (array) DB::table('contract_price_daily_statistics')->where(['stat_date' => '2026-12-21', 'segment_key' => 'fixed_term_12', 'metric_key' => 'energy_price'])->first();
+        DB::table('contract_price_daily_statistics')->insert(['id' => null, 'segment_key' => 'fixed_term_6'] + $row);
+        $dates = function (string ...$widgets): array {
+            $page = $this->publishedArticle(
+                array_map(fn (string $widget) => ['type' => 'widget', 'widget' => $widget], $widgets),
+                ['slug' => $slug = implode('-', $widgets)],
+                "/artikkeli/{$slug}",
+            );
+
+            return [$page->schemas()[0]['temporalCoverage'] ?? null, $page->texts("//dl[@class='vk-lr-dates']//dd")[0] ?? null];
+        };
+
+        foreach (['verdict', 'annual', 'risk', 'vs-spot', 'vs-open-ended', 'vs-reset', 'vs-quarterly', 'vs-hybrid'] as $widget) {
+            $this->assertSame(['2026-12-14', '14.12.2026'], $dates("fixed-term-{$widget}"), $widget);
+        }
+        $this->assertSame(['2026-12-21', '21.12.2026'], $dates('fixed-term-current'));
+        $this->assertSame(['2026-12-21', '21.12.2026'], $dates('fixed-term-history'));
+        $this->assertSame(['2026-12-21', '21.12.2026'], $dates('fixed-term-annual', 'fixed-term-current'));
+        // There is no stored forecast, so the page has no date to state.
+        $this->assertSame([null, null], $dates('fixed-term-forecast'));
+    }
+
+    public function test_the_poster_of_a_video_has_the_size_and_the_addresses_of_its_files(): void
+    {
+        foreach ([[700, 394, ['700']], [1280, 720, ['1280', '960']]] as [$width, $height, $variants]) {
+            $asset = $this->cms('cms:media-upload', $this->asAgent(['file' => $this->png($width, $height), 'title' => "Kansi {$width}", 'alt' => 'Kettu']))['id'];
+            $page = $this->publishedArticle([
+                ['type' => 'video', 'youtube_id' => 'IGBJ1NcPGkI', 'title' => 'Video', 'uploaded_on' => '2026-12-07', 'duration' => 'PT3M', 'duration_label' => '3:00', 'poster_asset_id' => $asset, 'caption' => 'Video.'],
+            ], ['slug' => "video-{$width}"], "/artikkeli/video-{$width}");
+
+            $poster = '//a[contains(@class, "mr-video-poster")]//img';
+            $this->assertSame([(string) $width, (string) $height], [...$page->values("{$poster}/@width"), ...$page->values("{$poster}/@height")]);
+            $srcset = implode(', ', array_map(fn (string $size) => "/media/{$asset}/{$size}.webp {$size}w", $variants));
+            $this->assertSame(count($variants) > 1 ? [$srcset] : [], array_map(
+                fn (string $value) => str_replace(url('/'), '', $value), $page->values("{$poster}/@srcset"),
+            ));
+
+            // The home page shows the same facts for a review.
+            $video = RenderContext::forPublic()->video(['poster_asset_id' => $asset, 'youtube_id' => 'IGBJ1NcPGkI', 'title' => 'Video', 'duration_label' => '3:00']);
+            $home = new LoadedPage((string) $this->blade('<x-market-review.home-feature :review="$review" />', ['review' => ['label' => 'joulukuu 2026', 'title' => 'Joulukuu', 'teaser' => 'Hinta.', 'video' => $video]]));
+            $this->assertSame([[(string) $width], [(string) $height]], [$home->values('//img/@width'), $home->values('//img/@height')]);
+            $this->assertSame($page->values("{$poster}/@srcset"), $home->values('//img/@srcset'));
+        }
     }
 
     public function test_unsafe_content_is_refused_and_stored_unsafe_content_is_escaped(): void

@@ -19,6 +19,14 @@
     // The song page reuses this block with its own player label (VOL-61).
     $playerLabel = $video['player_label'] ?? 'Sähkömarkkinakatsaus';
     $show = $video !== null && ($id !== null || $draft);
+    // A CMS video brings the facts of its picture. The files of the older reviews have these two sizes.
+    // The @if below starts at the line start, because their HTML must not change by a space.
+    $picture = $show ? $video['picture'] ?? [
+        'src' => $video['poster'],
+        'srcset' => $video['poster_960'].' 960w, '.$video['poster'].' 1280w',
+        'width' => 1280,
+        'height' => 720,
+    ] : null;
 @endphp
 @if ($show)
     <section id="{{ $anchor }}" class="mr-video" aria-labelledby="{{ $headingId }}">
@@ -36,12 +44,14 @@
                 <div class="mr-video-poster">
             @endif
                     <img
-                        src="{{ $video['poster'] }}"
-                        srcset="{{ $video['poster_960'] }} 960w, {{ $video['poster'] }} 1280w"
+                        src="{{ $picture['src'] }}"
+@if ($picture['srcset'])
+                        srcset="{{ $picture['srcset'] }}"
                         sizes="(min-width: 1280px) 1232px, calc(100vw - 32px)"
+@endif
                         alt=""
-                        width="1280"
-                        height="720"
+                        width="{{ $picture['width'] }}"
+                        height="{{ $picture['height'] }}"
                         decoding="async"
                     >
                     <span class="mr-video-play" aria-hidden="true">

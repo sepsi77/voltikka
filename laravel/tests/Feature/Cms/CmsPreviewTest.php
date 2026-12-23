@@ -4,9 +4,11 @@ namespace Tests\Feature\Cms;
 
 use App\Models\User;
 use App\Services\Cms\Documents\Widgets;
+use App\Services\Cms\Rendering\PreviewRenderer;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\BuildsReviewBundles;
@@ -23,7 +25,14 @@ class CmsPreviewTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Carbon::setTestNow('2026-12-23 10:00:00');
         config(['cms.bundled_path' => base_path('tests/Fixtures/none')]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function test_only_an_administrator_opens_a_preview(): void
@@ -81,6 +90,10 @@ class CmsPreviewTest extends TestCase
             $page = $this->parse($html);
             $this->assertCount(0, $page->query('//iframe | //*[@srcset]'));
             $this->assertGreaterThanOrEqual(4, $page->query('//img[starts-with(@src, "data:image/")]')->length);
+            $this->assertStringNotContainsString('embed:', $html);
+            // The poster and the image block, once each.
+            $file = DB::table('cms_asset_variants')->where(['asset_id' => $image, 'name' => '1280'])->value('data');
+            $this->assertSame(2, substr_count($html, $file));
             // The chart code is inside, once, and the charts of the page use it.
             $this->assertCount(1, $page->query('//script[@type="module" and contains(., "Chart.js v4")]'));
             $this->assertNotCount(0, $page->query('//canvas'));
@@ -108,6 +121,7 @@ class CmsPreviewTest extends TestCase
             $this->assertSame($title, trim($this->parse($html)->query('//h1')->item(0)->textContent));
         }
         $this->assertStringContainsString('Kylmä joulukuu', $html);
+        $this->assertStringContainsString('</strong>, kategoria, versio 1', $this->cms('cms:preview', ['id' => $category])['html']);
 
         $data = $this->importBundle('2026-12');
         $charts = $this->create('review', $this->reviewDocument('2026-12', ['bundle_id' => $data]));
@@ -117,6 +131,44 @@ class CmsPreviewTest extends TestCase
         $this->assertSame(1, $page->query('//div[@data-line-chart="seller-set-index"]')->length);
         $this->assertSame(3, $page->query('//canvas[@data-review-chart="bill-outlook"] | //canvas[@data-review-chart="daily-drivers"]')->length);
         $this->assertSame(1, $page->query('//a[starts-with(@href, "data:text/csv") and @download="voltikka-markkinakatsaus-2026-12.csv"]')->length);
+    }
+
+    /** The size of the files is known before the first one is read: production has 128 MB of memory. */
+    public function test_a_preview_with_too_many_picture_bytes_says_so_and_loads_none(): void
+    {
+        ob_start();
+        imagepng(imagecreatetruecolor(1280, 720));
+        $image = $this->cms('cms:media-upload', $this->asAgent(['file' => base64_encode((string) ob_get_clean()), 'title' => 'Kuva', 'alt' => 'Kettu']))['id'];
+        $size = fn (int $bytes) => DB::table('cms_asset_variants')->where('asset_id', $image)->update(['bytes' => $bytes]);
+        $limit = PreviewRenderer::MAX_PICTURE_BYTES;
+
+        $article = $this->create('article', $this->article(['blocks' => [
+            ['id' => 'v', 'type' => 'video', 'youtube_id' => 'IGBJ1NcPGkI', 'title' => 'Video', 'uploaded_on' => '2026-12-07', 'duration' => 'PT3M', 'duration_label' => '3:00', 'poster_asset_id' => $image, 'caption' => 'Video.'],
+            ['id' => 'i', 'type' => 'image', 'asset_id' => $image],
+        ]]));
+        $size(intdiv($limit, 2) - 200_000);
+        $this->cms('cms:preview', ['id' => $article]);
+
+        // The same file twice: each use counts.
+        $size(intdiv($limit, 2) + 1);
+        DB::enableQueryLog();
+        $error = $this->cmsError('cms:preview', ['id' => $article]);
+        $response = $this->asAdmin("/admin/cms-preview/{$article}")->assertStatus(422);
+        $this->assertSame(['validation_failed', $limit], [$error['code'], $error['details']['max_picture_bytes']]);
+        $this->assertGreaterThan($limit, $error['details']['picture_bytes']);
+        $this->assertStringContainsString('the limit is 10 MB', $error['message']);
+        $this->assertSame($error['message'], $response->getContent());
+        $this->assertStringStartsWith('text/plain', $response->headers->get('Content-Type'));
+        $this->assertEqualsCanonicalizing(['private', 'no-store'], explode(', ', $response->headers->get('Cache-Control')));
+        $this->assertSame([], array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'cms_asset_variants') && preg_match('~\*|"data"~', $query['query'])));
+
+        // The pictures of a listing count too.
+        $category = $this->create('category', ['title' => 'Talvi', 'slug' => 'talvi', 'seo_title' => 'Talvi', 'seo_description' => 'Talvi.', 'blocks' => []]);
+        $this->publish($category);
+        foreach (['yksi', 'kaksi'] as $slug) {
+            $this->publish($this->create('article', $this->article(['slug' => $slug, 'primary_category_id' => $category, 'blocks' => [['id' => 'i', 'type' => 'image', 'asset_id' => $image]]])));
+        }
+        $this->assertSame('validation_failed', $this->cmsError('cms:preview', ['id' => $category])['code']);
     }
 
     private function assertLoadsNothing(string $html): void

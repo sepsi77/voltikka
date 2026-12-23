@@ -25,6 +25,12 @@
     content: "· ";
 }
 
+/* The title comes from an editor, here and on the home page: a long word breaks, it is never cut. */
+.mr-title,
+.mr-feature .home-heading {
+    overflow-wrap: anywhere;
+}
+
 @media (min-width: 1024px) {
     .mr-title {
         font-size: 84px;
@@ -203,7 +209,7 @@
 }
 
 @media (min-width: 1024px) {
-    .mr-score-row { flex-wrap: nowrap; gap: 72px; }
+    .mr-score-row { gap: 24px 72px; }
     .mr-score-value { font-size: 64px; line-height: 62px; }
     .mr-score-arrow { display: block; }
     .mr-score-item--summer { padding-left: 24px; }
@@ -534,8 +540,7 @@
     .mr-compare tbody td,
     .mr-compare tbody tr.mr-compare-total th,
     .mr-compare tbody tr.mr-compare-total td { padding: 0; border: 0; }
-    .mr-compare thead th:first-child,
-    .mr-compare thead th:last-child { display: none; }
+    .mr-compare thead th:not(.mr-compare-head) { display: none; }
     .mr-compare tbody th,
     .mr-compare .mr-diff { grid-column: 1 / -1; }
     .mr-compare tbody th { margin-bottom: 6px; }

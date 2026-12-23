@@ -4,15 +4,14 @@
  * listings of a category.
  */
 
-/* An article title comes from an editor, so a long Finnish compound must not leave the screen. */
+/* The words come from an editor, so a long Finnish compound must not leave the screen: it breaks as
+   in .vk-hero-h1, without the browser's hyphenation. In the body, `break-word` keeps table columns. */
 .cms-title {
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
 }
 
-@media (max-width: 639px) {
-    .cms-title {
-        hyphens: auto;
-    }
+.cms-body {
+    overflow-wrap: break-word;
 }
 
 /* Page without a section list: the reading column alone. */
@@ -32,6 +31,16 @@
 .cms-body :is(.mr-table-wrap, .vk-lr-table-wrap, .cms-figures, .vk-song-notes, .mr-advice, .mr-cases, .cms-figure)
     + :is(.mr-table-wrap, .vk-lr-table-wrap, .cms-figures, .vk-song-notes, .mr-advice, .mr-cases, .cms-figure) {
     margin-top: 20px;
+}
+
+/* A list inside a list item or a quote. The outermost lists have .vk-lr-list or .vk-lr-numlist. */
+.cms-body :is(li, .cms-quote) > :is(ul, ol) {
+    padding-left: 20px;
+    list-style: disc;
+}
+
+.cms-body :is(li, .cms-quote) > ol {
+    list-style: decimal;
 }
 
 /* A quote: its first paragraph as .vk-lr-quote-text, the rest as .vk-lr-quote-after. */
@@ -79,7 +88,7 @@
 }
 
 .cms-figure img {
-    width: 100%;
+    max-width: 100%;
     height: auto;
     border-radius: 12px;
 }
@@ -149,7 +158,7 @@
 }
 
 .cms-row-picture {
-    width: 100%;
+    max-width: 100%;
     height: auto;
     border-radius: 10px;
 }
@@ -168,7 +177,7 @@
 
     .cms-row-picture {
         flex-shrink: 0;
-        width: 300px;
+        max-width: 300px;
     }
 }
 

@@ -114,6 +114,10 @@ final class Markdown
             if ($class !== null) {
                 $node->data->set('attributes/class', $class);
             }
+            // The large numerals of an outermost list are a CSS counter, which does not read `start`.
+            if ($node instanceof ListBlock && ($start = $node->getListData()->start ?? 1) !== 1) {
+                $node->data->set('attributes/style', 'counter-reset: lr-num '.($start - 1));
+            }
         }
 
         return trim((new HtmlRenderer($this->environment($inline)))->renderDocument($document)->getContent());

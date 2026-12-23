@@ -83,14 +83,18 @@ final class RenderContext
         return $this->targets[$contentId];
     }
 
-    /** @return array{src: string, srcset: ?string, width: int, height: int} the picture of an asset for <img> */
+    /**
+     * The picture of an asset for <img>. In a preview PreviewRenderer replaces `src` with the file itself.
+     *
+     * @return array{src: string, srcset: ?string, width: int, height: int}
+     */
     public function picture(string $assetId): array
     {
         $pictures = $this->assets->findOrFail($assetId)->pictures();
         $widest = $pictures->first();
 
         return [
-            'src' => $this->preview ? $this->assets->dataUri($widest) : $widest->url(),
+            'src' => $this->preview ? PreviewRenderer::embed($widest) : $widest->url(),
             // A preview holds each file once.
             'srcset' => $this->preview || $pictures->count() < 2 ? null
                 : $pictures->map(fn (CmsAssetVariant $variant) => $variant->url().' '.$variant->width.'w')->implode(', '),
@@ -107,13 +111,13 @@ final class RenderContext
      */
     public function video(array $block): array
     {
-        $poster = $this->picture($block['poster_asset_id'])['src'];
+        $picture = $this->picture($block['poster_asset_id']);
 
         return [
             ...$block,
             'youtube_id' => $this->preview ? null : $block['youtube_id'],
-            'poster' => $poster,
-            'poster_960' => $this->preview ? $poster : ($this->asset($block['poster_asset_id'])->variant('960')?->url() ?? $poster),
+            'poster' => $picture['src'],
+            'picture' => $picture,
             'player_label' => $block['player_label'] ?? $block['title'],
         ];
     }

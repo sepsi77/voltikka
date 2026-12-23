@@ -99,4 +99,13 @@ class MarkdownTest extends TestCase
         $this->assertSame('1. Ei lista', (new Markdown)->inline('1. Ei lista'));
         $this->assertSame("<ol>\n<li>Lista</li>\n</ol>", (new Markdown)->block('1. Lista'));
     }
+
+    /** The lists of the site draw their own numbers with a CSS counter, which ignores `start`. */
+    public function test_a_numbered_list_starts_at_the_number_of_the_text(): void
+    {
+        $html = (new Markdown)->block("3. Kolmas\n4. Neljäs\n\nTeksti.\n\n1. Ensimmäinen\n\nTeksti.\n\n- Merkki");
+
+        $this->assertSame(1, substr_count($html, 'counter-reset'));
+        $this->assertStringContainsString('<ol style="counter-reset: lr-num 2" start="3">', $html);
+    }
 }
