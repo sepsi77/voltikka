@@ -27,7 +27,9 @@ final class DocumentSchema
         'null and a missing key mean the same for an optional field. A missing optional list is stored as [].',
         'Block ids are unique in the document. Keep the id of a block when you move or edit it: compare and errors use it.',
         'Error paths count from 0: blocks[3].rows[1] is the second row of the fourth block.',
-        'Heading anchors are unique in the document. "video" is reserved for the first video block, and a widget reserves the ids of its own headings.',
+        'Heading anchors are unique in the document. Every video block and widget reserves the ids of its own section and headings; "video" is always reserved.',
+        'The home picture of a heading needs level 2.',
+        'duration and duration_label of a video are the same length of time.',
         'Each widget and each review figure number appears at most once in a document.',
         'Every table row has as many cells as there are headers.',
         'A links block has a title, except with style "actions", which takes none.',
@@ -64,7 +66,7 @@ final class DocumentSchema
             'published_on' => Field::date()->optional(),
             'reviewed_on' => Field::date()->optional(),
             'primary_category_id' => Field::reference('category')->optional()
-                ->note('Decides the URL. Without it the article lives at /artikkeli/{slug}.'),
+                ->note('Decides the URL, or /artikkeli/{slug} without it. An article with a fixed_path (see cms:show) keeps that URL and is only listed in the category.'),
             'secondary_category_ids' => Field::list(Field::reference('category'), 20)->optional(),
             'blocks' => Field::blocks(self::blockTypes(except: ['review_figure']), self::MAX_BLOCKS),
         ];
@@ -97,17 +99,24 @@ final class DocumentSchema
             'published_on' => Field::date(),
             'next_on' => Field::date()->optional(),
             'bundle_id' => Field::reference('review_bundle')->optional()
-                ->note('The data of the figures and the CSV, from cms:review-import. Needed for publication, and of the same month.'),
+                ->note('The data of the figures and the CSV, from cms:review-import. Must be of the month of the review. A draft can be saved without it, a publication needs it.'),
             'corrections' => Field::list(Field::object([
                 'date' => Field::date(),
                 'text' => Field::inline(1000),
             ]), 50)->optional()
-                ->note('Dated notes that the page shows. Other data than the last published data needs a new note, and a published note stays.'),
+                ->note('Dated notes that the page shows. Append only: the list starts with the notes of the last publication, unchanged. '
+                    .'Other data than the last published data needs at least one new note.'),
             // A published edition is frozen, so it takes no live widget.
             'blocks' => Field::blocks(self::blockTypes(except: ['widget']), self::MAX_BLOCKS)
                 ->note('The first video stands above the text and on the home page. A key_figures block that comes first, or first after that video, '
                     .'is the scoreboard. The next key_figures block with a title gets the CSV link.'),
         ];
+    }
+
+    /** @return array<string, Field> every field of one block type */
+    public static function block(string $type): array
+    {
+        return ['id' => Field::id(), 'type' => Field::enum([$type]), ...self::blocks()[$type]];
     }
 
     /**
@@ -130,7 +139,7 @@ final class DocumentSchema
                 'home' => Field::object([
                     'art' => Field::enum(self::HOME_ART),
                     'kwh' => Field::integer(1, 1_000_000),
-                ])->optional()->note('Home picture and yearly consumption above the heading.'),
+                ])->optional()->note('Home picture and yearly consumption above the heading. Only with level 2.'),
             ],
             'table' => [
                 'caption' => Field::text(300)->optional(),

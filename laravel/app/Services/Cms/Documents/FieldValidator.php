@@ -189,11 +189,7 @@ final class FieldValidator
 
                 continue;
             }
-            $valid[$index] = $this->object(
-                ['id' => Field::id(), 'type' => Field::enum([$type]), ...DocumentSchema::blocks()[$type]],
-                $block,
-                $blockPath,
-            );
+            $valid[$index] = $this->object(DocumentSchema::block($type), $block, $blockPath);
         }
 
         return $valid;

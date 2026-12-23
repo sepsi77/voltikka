@@ -27,6 +27,7 @@ class SchemaCommand extends CmsCommand
             fn (string $type) => Field::describeAll(DocumentSchema::fields($type)),
             CmsContent::TYPES,
         ));
+        $blocks = array_keys(DocumentSchema::blocks());
         $commands = collect(Artisan::all())
             ->filter(fn ($command) => $command instanceof CmsCommand)
             ->map(fn (CmsCommand $command) => [
@@ -40,10 +41,10 @@ class SchemaCommand extends CmsCommand
             'environment' => app()->environment(),
             'commands' => $commands->all(),
             'types' => $types,
-            'blocks' => array_map(
-                fn (array $fields) => Field::describeAll(['id' => Field::id(), ...$fields]),
-                DocumentSchema::blocks(),
-            ),
+            'blocks' => array_combine($blocks, array_map(
+                fn (string $type) => Field::describeAll(DocumentSchema::block($type)),
+                $blocks,
+            )),
             'widgets' => (object) Widgets::BLOCK,
             'lead_widgets' => (object) Widgets::LEAD,
             'live_steps' => (object) Widgets::STEP,

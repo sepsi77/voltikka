@@ -55,8 +55,8 @@ abstract class CmsCommand extends Command
                 ->note('The environment that you mean to change. Must be equal to the environment of this application.');
         }
         if (static::ACCESS === self::PUBLISH) {
-            $fields['authority'] = Field::text(20)->optional()
-                ->note('"publish", and only when your assignment authorizes this publication.');
+            $fields['authority'] = Field::enum(['publish'])
+                ->note('Send it only when your assignment authorizes this change of the public site.');
         }
 
         return $fields;
@@ -97,13 +97,18 @@ abstract class CmsCommand extends Command
     private function request(): array
     {
         [$request, $errors] = app(FieldValidator::class)->validate($this->requestFields(), $this->readRequest());
+        // It has an error code of its own, after the other checks.
+        $unauthorized = static::ACCESS === self::PUBLISH && isset($errors['authority']);
+        if ($unauthorized) {
+            unset($errors['authority']);
+        }
         if ($errors !== []) {
             throw CmsException::invalid($errors, 'The request is not valid.');
         }
         if (static::ACCESS !== self::READ && $request['environment'] !== app()->environment()) {
             throw new CmsException(CmsError::EnvironmentMismatch, 'This application runs in "'.app()->environment()."\", not in \"{$request['environment']}\".");
         }
-        if (static::ACCESS === self::PUBLISH && ($request['authority'] ?? null) !== 'publish') {
+        if ($unauthorized) {
             throw new CmsException(CmsError::AuthorityRequired, 'This changes the public site. Send authority "publish" only when your assignment authorizes it.');
         }
 

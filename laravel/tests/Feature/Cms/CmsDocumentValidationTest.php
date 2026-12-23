@@ -186,6 +186,17 @@ class CmsDocumentValidationTest extends TestCase
         $schema = $this->cms('cms:schema');
 
         $this->assertSame(array_keys(DocumentSchema::blocks()), array_keys($schema['blocks']));
+        foreach ($schema['blocks'] as $type => $fields) {
+            $this->assertSame(['id', 'type'], array_slice(array_keys($fields), 0, 2));
+            $this->assertSame(['type' => 'enum', 'required' => true, 'values' => [$type]], $fields['type']);
+        }
+        foreach ($schema['commands'] as $name => $command) {
+            $authority = $command['request']['authority'] ?? null;
+            $this->assertSame($command['access'] === 'publish', $authority !== null, $name);
+            if ($authority !== null) {
+                $this->assertSame(['enum', true, ['publish']], [$authority['type'], $authority['required'], $authority['values']], $name);
+            }
+        }
         $this->assertSame(CmsContent::TYPES, array_keys($schema['types']));
         $this->assertSame(array_keys(Widgets::BLOCK), array_keys($schema['widgets']));
         $this->assertSame(array_keys(Widgets::STEP), array_keys($schema['live_steps']));

@@ -68,6 +68,7 @@ final class ContentWriter
         Actor $actor,
         ?CmsRevision $restoredFrom = null,
         ?string $requestId = null,
+        ?string $requestDigest = null,
     ): CmsRevision {
         $content->version++;
         $revision = CmsRevision::query()->create([
@@ -78,6 +79,7 @@ final class ContentWriter
             'document' => $document,
             'restored_from_id' => $restoredFrom?->id,
             'request_id' => $requestId,
+            'request_digest' => $requestDigest,
             'actor' => $actor->toArray(),
         ]);
         $this->storeAssetReferences($revision);

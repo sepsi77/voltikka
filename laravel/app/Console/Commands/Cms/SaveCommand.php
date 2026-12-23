@@ -22,8 +22,8 @@ class SaveCommand extends CmsCommand
             'id' => Field::id()->optional()->note('Save this content. Leave it out to create a new one.'),
             'expected_version' => Field::integer(1, 4_294_967_295)->optional()->note('Required with id: the version that you read.'),
             'type' => Field::enum(CmsContent::TYPES)->optional()->note('Required without id.'),
-            'request_id' => Field::pattern('[A-Za-z0-9._:-]+', 64, 'letters, digits and . _ : -')->optional()
-                ->note('Only without id: a retry with the same value returns the first result instead of a second draft.'),
+            'request_id' => Field::pattern('[a-z0-9._:-]+', 64, 'lowercase a-z, digits and . _ : -')->optional()
+                ->note('Only without id: the same request again, with the same value, returns the first result instead of a second draft.'),
             'document' => Field::document()->note('The complete document; see types and blocks in cms:schema.'),
         ];
     }

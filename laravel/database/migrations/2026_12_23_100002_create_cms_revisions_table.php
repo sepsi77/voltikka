@@ -20,6 +20,8 @@ return new class extends Migration
             $table->longText('document');
             $table->foreignId('restored_from_id')->nullable()->constrained('cms_revisions');
             $table->string('request_id', 64)->nullable()->unique();
+            // The submitted type and document of that request, as a SHA-256: only the same request is a retry.
+            $table->char('request_digest', 64)->nullable();
             $table->json('actor');
             $table->dateTime('created_at');
 

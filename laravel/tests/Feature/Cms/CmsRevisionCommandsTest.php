@@ -6,6 +6,7 @@ use App\Console\Commands\Cms\CmsCommand;
 use App\Models\Cms\CmsContent;
 use App\Models\Cms\CmsEvent;
 use App\Models\Cms\CmsRevision;
+use App\Services\Cms\Actions\CreateContent;
 use App\Services\Cms\Actions\SaveContent;
 use App\Services\Cms\Actor;
 use App\Services\Cms\ContentRepository;
@@ -126,8 +127,43 @@ class CmsRevisionCommandsTest extends TestCase
         $this->assertSame([...$first, 'repeated' => true], $this->cms('cms:save', $request));
         $this->assertSame(1, CmsContent::query()->count());
 
-        $error = $this->cmsError('cms:save', ['document' => $this->article(['title' => 'Muu'])] + $request);
-        $this->assertSame(['request_id'], array_keys($error['fields']));
+        foreach ([['document' => $this->article(['title' => 'Muu'])], ['type' => 'category']] as $other) {
+            $error = $this->cmsError('cms:save', $other + $request);
+            $this->assertSame(['request_id'], array_keys($error['fields']));
+        }
+    }
+
+    public function test_a_retry_is_the_same_request_whatever_the_library_and_the_key_order_say(): void
+    {
+        ob_start();
+        imagepng(imagecreatetruecolor(20, 10));
+        $asset = $this->cms('cms:media-upload', $this->asAgent(['file' => base64_encode((string) ob_get_clean()), 'title' => 'Kuva', 'alt' => 'Vanha']))['id'];
+        $document = $this->article(['blocks' => [['id' => 'kuva', 'type' => 'image', 'asset_id' => $asset], ['id' => 'loppu', 'type' => 'prose', 'markdown' => 'Loppu.']]]);
+        $request = $this->asAgent(['type' => 'article', 'request_id' => 'job-8', 'document' => $document]);
+        $first = $this->cms('cms:save', $request);
+        // The first save copied the default alt text, which is another one now.
+        $this->cms('cms:media-update', $this->asAgent(['id' => $asset, 'expected_version' => 1, 'title' => 'Kuva', 'alt' => 'Uusi']));
+
+        $this->assertSame([...$first, 'repeated' => true], $this->cms('cms:save', $request));
+        $reordered = array_reverse(['blocks' => array_map(fn (array $block) => array_reverse($block, true), $document['blocks'])] + $document, true);
+        $this->assertSame([...$first, 'repeated' => true], $this->cms('cms:save', ['document' => $reordered] + $request));
+        $this->assertSame('Vanha', $this->cms('cms:show', ['id' => $first['id']])['document']['blocks'][0]['alt']);
+
+        // The order of a list is content.
+        $moved = ['blocks' => array_reverse($document['blocks'])] + $document;
+        $this->assertSame(['request_id'], array_keys($this->cmsError('cms:save', ['document' => $moved] + $request)['fields']));
+        $this->assertSame(1, CmsContent::query()->count());
+    }
+
+    public function test_the_case_of_a_request_id_does_not_make_a_second_draft(): void
+    {
+        $request = $this->asAgent(['type' => 'article', 'request_id' => 'Job-9', 'document' => $this->article()]);
+        $this->assertSame(['request_id'], array_keys($this->cmsError('cms:save', $request)['fields']));
+
+        // The panel sends an id with a ULID, which has capitals.
+        $create = fn (string $id) => app(CreateContent::class)->handle('article', $this->article(), Actor::admin('Ylläpito'), $id);
+        $first = $create('admin-01ABC');
+        $this->assertSame([false, true, $first->content->id], [$first->repeated, ($again = $create('admin-01abc'))->repeated, $again->content->id]);
     }
 
     public function test_bundled_content_is_readable_without_rows(): void
