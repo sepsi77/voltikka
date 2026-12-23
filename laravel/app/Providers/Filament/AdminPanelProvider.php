@@ -5,6 +5,8 @@ namespace App\Providers\Filament;
 use App\Filament\Exports\ContractOrderClickCsvExport;
 use App\Filament\Exports\PageFeedbackCsvExport;
 use App\Filament\Exports\PressJournalistCsvExport;
+use App\Http\Controllers\Cms\AdminMediaFileController;
+use App\Http\Controllers\Cms\AdminMediaUploadController;
 use App\Http\Controllers\Cms\PreviewController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -71,6 +73,11 @@ class AdminPanelProvider extends PanelProvider
                 Route::get('/cms-preview/{content}/{revision?}', PreviewController::class)
                     ->where('revision', '[1-9][0-9]*|working|published')
                     ->name('cms-preview');
+                // Livewire uploads stay closed (config/livewire.php), so a file comes with a normal form.
+                Route::post('/cms-media-upload', AdminMediaUploadController::class)
+                    ->name('cms-media-upload');
+                Route::get('/cms-media-file/{asset}/{variant}', AdminMediaFileController::class)
+                    ->name('cms-media-file');
             });
     }
 }
