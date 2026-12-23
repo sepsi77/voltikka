@@ -698,9 +698,10 @@ class SpotPrice extends Component
             $this->hourlyPrices = $priceData['hourlyPrices'];
             $this->quarterPricesByHour = $priceData['quarterPricesByHour'];
 
-            // An import can commit between the lookup and the build.
-            foreach ($this->hourlyPrices as $price) {
-                $this->latestActualTimestamp = max($this->latestActualTimestamp, $price['timestamp']);
+            // Publication during the build can include D+2 midnight, outside the chart query.
+            $last = $this->hourlyPrices[array_key_last($this->hourlyPrices)] ?? null;
+            if ($last !== null && $last['timestamp'] > $this->latestActualTimestamp) {
+                $this->latestActualTimestamp = $this->findLatestActualTimestamp();
             }
         } catch (\Exception $e) {
             $this->error = 'Hintatietojen lataaminen epäonnistui. Yritä myöhemmin uudelleen.';
@@ -732,14 +733,13 @@ class SpotPrice extends Component
      */
     private function rememberForLatestActual(string $key, int $seconds, \Closure $build): array
     {
+        $generation = [Carbon::now(self::TIMEZONE)->toDateString(), $this->latestActualTimestamp];
         $cached = Cache::get($key);
-        if (is_array($cached)
-            && array_key_exists('latestActualTimestamp', $cached)
-            && $cached['latestActualTimestamp'] === $this->latestActualTimestamp) {
+        if (($cached['generation'] ?? null) === $generation) {
             return $cached;
         }
 
-        $data = ['latestActualTimestamp' => $this->latestActualTimestamp] + $build();
+        $data = ['generation' => $generation] + $build();
         Cache::put($key, $data, $seconds);
 
         return $data;

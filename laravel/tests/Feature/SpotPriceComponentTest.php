@@ -1742,6 +1742,9 @@ class SpotPriceComponentTest extends TestCase
         for ($hour = 0; $hour < 24; $hour++) {
             $this->createCsvForecast(21, $hour);
         }
+        for ($hour = 0; $hour <= 6; $hour++) {
+            $this->createCsvForecast(22, $hour);
+        }
         $this->renderedTomorrowStrip();
         Cache::forget('spot_price:current:v1');
 
@@ -1751,12 +1754,29 @@ class SpotPriceComponentTest extends TestCase
             if (! $published && str_contains($query->sql, 'spot_prices_hour')) {
                 $published = true;
                 $this->createFullDayPrices(2026, 1, 21);
+                $this->createSpotPrice(2026, 1, 22, 0, 4.0);
             }
         });
 
-        $strip = $this->renderedTomorrowStrip();
+        $page = Livewire::test(SpotPrice::class);
+        $strip = array_column($page->viewData('dayStrips'), null, 'key')['tomorrow'];
         $this->assertTrue($published);
+        $this->assertSame(range(1, 6), array_column($page->get('forecastPrices'), 'helsinki_hour'));
         $this->assertSame(array_fill(0, 24, false), array_column($strip['prices'], 'isForecast'));
+    }
+
+    public function test_midnight_moves_the_official_market_day_tail_into_tomorrows_chart(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-01-20 23:59:50', self::TIMEZONE));
+        $this->createFullDayPrices(2026, 1, 21);
+        $this->createSpotPrice(2026, 1, 22, 0, 4.0);
+        $this->createCsvForecast(22, 1);
+        $this->renderedTomorrowStrip();
+
+        Carbon::setTestNow(Carbon::parse('2026-01-21 00:00:10', self::TIMEZONE));
+        $strip = $this->renderedTomorrowStrip();
+        $this->assertSame('hybrid', $strip['provenance']);
+        $this->assertSame(5.02, $strip['prices'][0]['price_with_vat']);
     }
 
     /**
