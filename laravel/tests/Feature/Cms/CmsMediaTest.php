@@ -454,7 +454,8 @@ class CmsMediaTest extends TestCase
             $answer = json_decode($output->fetch(), true);
             echo json_encode([fstat($stream)['size'] > 27_000_000, $answer['ok'] ? $answer['data']['width'] : $answer['error']]);
             PHP;
-        $process = new Process([PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code], base_path(), timeout: 60);
+        $memory = ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:'];
+        $process = new Process([PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code], base_path(), $memory, timeout: 60);
         $process->run();
 
         $this->assertSame('[true,1300]', $process->getOutput(), $process->getErrorOutput());
