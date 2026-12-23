@@ -179,6 +179,12 @@
     --lr-num: var(--color-fox-deep);
 }
 
+/* A smaller part of a section: the older reviews had a section of its own for each. */
+.cms-review .vk-lr-section > * + .mr-sub-title,
+.cms-review .vk-lr-section > * + .cms-figures:has(.mr-sub-head) {
+    margin-top: 36px;
+}
+
 .cms-corrections {
     display: flex;
     flex-direction: column;

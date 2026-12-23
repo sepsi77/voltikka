@@ -6,9 +6,8 @@ Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltik
 
 Built so far: content identity, revisions, history, compare, restore, the document schema, the
 media library, publication with paths, redirects, category listings and sitemap, public pages, private
-previews, the CLI operations for them, and the first bundled articles: the song page and both contract
-guides. Not built yet: review imports (the market review pages do not read CMS reviews yet, and a review
-preview shows a note instead of its frozen figures).
+previews, the CLI operations for them, the first bundled articles (the song page and both contract
+guides), and the monthly market reviews with their data bundles.
 
 ## Files
 
@@ -17,8 +16,8 @@ preview shows a note instead of its frozen figures).
   `Actions/`: the only writers (`CreateContent`, `SaveContent`, `RestoreRevision`, `PublishContent`,
   `UnpublishContent`).
 - `Publication/`: `ImpactCalculator` computes the `Impact` of a publish or unpublish; `PublishedTree`
-  derives paths; `TypePublicationChecks` is the one place for checks of one type (the review slice adds its
-  bundle and correction checks there).
+  derives paths; `TypePublicationChecks` is the one place for checks of one type (month, data and
+  corrections of a review).
 - `PublicContent`: a path → content, redirect or nothing; a content id → its public path (the resolver for
   `cms:` links). `ContentListing`: category and `/artikkeli` listings. `CmsSitemap`: sitemap entries.
 - `NavigationLinks`: the paths of the articles that the top bar, the footer and the home page name.
@@ -30,6 +29,8 @@ preview shows a note instead of its frozen figures).
   parts), `RenderContext` (links and images for this reader), `WidgetViews` and `GuideData` (live widgets),
   `TableCells`, `ListingPicture`, `PreviewRenderer`. Views: `../../../resources/views/cms/`.
 - `ContentView`, `ContentSearch`, `ContentHistory`, `RevisionComparison`: the read operations.
+- `Reviews/`: `BundleValidator`, `ReviewFacts` (a review document as an edition), `PublishedReviews` (read once a request).
+  `Rendering/ReviewPage`: its page and preview. See "Market reviews".
 - `CmsException` with the closed `CmsError` list; `Actor`.
 - `../../Models/Cms/`, `../../Console/Commands/Cms/` (base `CmsCommand`), `../../../config/cms.php`.
 
@@ -59,7 +60,7 @@ preview shows a note instead of its frozen figures).
 - **Limit: 512 KiB for one encoded document**, 300 blocks, and a limit for each field. A longer value is
   refused with a message, never cut.
 - **Unknown means refused.** An unknown field, block type, widget, link form or reference kind is an
-  error. A reference kind without a registered checker (now `review_bundle`) is refused
+  error. A reference kind without a registered checker is refused
   too. A new slice registers its checker in `AppServiceProvider` (`ReferenceCheckers`).
 - **Widgets take no input** and appear at most once. Add an id to `Widgets` only together with its
   component. Categories and reviews take no widgets; a published review is frozen.
@@ -154,6 +155,35 @@ addresses.
   (with the heading ids that it brings), `WidgetViews`, and its text for `live`. Block styles: `cms:schema`. Tests compare the lists.
 - Local pages load GTM if `.env` has `GTM_CONTAINER_ID`. Start a server for page checks with it empty.
 
+## Market reviews
+
+One review is a document (`type: review`) and one row of `cms_review_bundles` with the exact bytes of its four
+files: `kuva-1.json` to `kuva-3.json` and `luvut.csv`. How an edition is made, with commands: `../../../../market-review/AGENTS.md`.
+
+- **An import changes no page.** The document names its bundle in `bundle_id`, and only a publication makes the
+  text, figures and CSV public, all together. The same files of the same month return the stored bundle
+  (`repeated`). Bundles are never changed or deleted: old revisions need them.
+- **The files are base64 in the request**, so the stored bytes are exact (also the BOM of the CSV), and the
+  public CSV is the imported file.
+- **`BundleValidator` mirrors `market-review/tools/site_payloads.py`**: change both together. It checks days,
+  months, labels and lengths against the month, the number lists, the fixed colours and labels, the month keys
+  and source comment of the CSV, and that `spot_mean` equals the mean of figure 2. It refuses the words EEX,
+  JAO and futures in a CSV row. That is a guard against a slip, not a licence check: a value without the word gets through.
+  The October and November files pass every rule (tested).
+- **Published data changes only with a note.** `TypePublicationChecks` compares the bundle with the last
+  published one, also after an unpublish. Another bundle needs one more entry in `corrections`, and a published
+  entry cannot be removed. The check does not see a changed figure in the text. The page shows the notes.
+- **A review keeps its month after its first publication**, and a month of `config/market_reviews.php` cannot
+  be published here: `/markkinakatsaus/YYYY-MM` has one owner.
+- `App\Support\MarketReviews` is the one reader. The menu asks `exist()`, which does not touch the database while
+  a public edition is in the config.
+- Both sources share the page shell (`livewire/market-review.blade.php`), the components `x-market-review.*` and the
+  figures in `resources/views/market-reviews/figures/`. A change there can change October and November: `CmsReviewTest`
+  pins their article by hash. A deliberate change of a shared part updates the hash and says so.
+- `ReviewPage` places three things by their order: the first video goes above the text, a first `key_figures` is the
+  scoreboard, and the next one with a title gets the CSV link. Without such a list the link has its own line.
+- The synthetic edition of the tests (`tests/Fixtures/cms-review/`, `BuildsReviewBundles`) is never bundled or published.
+
 ## Media
 
 `Media/`: `AssetRepository` (the only reader), `ImageProcessor`, `BundledAssets`, `AssetReferences`,
@@ -209,6 +239,7 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:impact` | `id`, `operation?` (publish, unpublish), `revision?` |
 | `cms:publish` | `id`, `expected_version`, `impact_digest`, `revision?`, `authority` |
 | `cms:unpublish` | `id`, `expected_version`, `impact_digest`, `authority` |
+| `cms:review-import` | `version` (1), `month`, `files` (the four files in base64); returns the bundle `id` for `bundle_id` |
 | `cms:media-upload` | `file` (base64), `title`, `alt`, `caption?` |
 | `cms:media-list` | `query?`, `limit?` |
 | `cms:media-show` | `id` (also returns `public` and `used_by`) |

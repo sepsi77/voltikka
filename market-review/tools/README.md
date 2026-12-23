@@ -126,6 +126,9 @@ from frozen JSON, not from these SVGs. Write the JSON with
 `python3 -I site_payloads.py 2026-10 ../editions/2026-10/consumer-outlook-2026-11.json ../../laravel/database/database.sqlite ../../laravel/resources/market-reviews/2026-10`
 (kuva-1 bill outlook, kuva-2 daily drivers, kuva-3 daily price index of the review month). The
 script refuses to overwrite existing files; `--force` only before publication.
+From December 2026 the output folder is `../editions/<month>/site` (make it first), and the files go to the
+CMS with `cms:review-import` (`../AGENTS.md`, "The site page of an edition"). `BundleValidator` in Laravel checks
+the same shape: change the script and the validator together.
 The SVG scripts stay for drafts and use the site token colours and Figtree.
 
 ## November 2026 (edition with futures 30.11., contracts 1.12.)
