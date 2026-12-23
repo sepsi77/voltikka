@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fi">
+<meta charset="utf-8">
+<title>Miten sähkön hinta muodostuu Suomessa?</title>
+<style>
+@font-face{font-family:Bricolage;src:url(out/node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2);font-weight:100 900}
+@font-face{font-family:Figtree;src:url(out/node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2);font-weight:100 900}
+body{margin:0;background:#14213a;overflow:hidden}
+canvas{width:100vw;height:100vh;display:block}
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script src="out/timeline.js"></script>
+<script>
+const c = document.querySelector('canvas').getContext('2d');
+const ink='#14213a', fox='#9e3c10', green='#14694f', blue='#2b5f8c', ground='#f5f6f1', white='#fff';
+const {beats, cues, duration} = film;
+const files = {
+    village:'scenes/home-hero-plate-v1', cabin:'scenes/omalasku-end-night-v1',
+    lake:'scenes/winter-evening-v1', wash:'illustrations/laundry-v1',
+    car:'illustrations/ev-charging-v1', map:'illustrations/map-finland-talvi-v1',
+    home:'illustrations/home-house-v1'
+};
+const art = {};
+function picture(src) {
+    const img = new Image();
+    img.src=src;
+    img.hidden=true;
+    document.body.append(img);
+    return img;
+}
+for (const [key,file] of Object.entries(files)) art[key]=picture('../../design/'+file+'.png');
+const frames={};
+const options=new URLSearchParams(location.search);
+for(const shot of ['opening','closing']){
+    if(options.has(shot)) frames[shot]=Array.from({length:120},(_,n)=>picture('out/'+shot+'/'+String(n+1).padStart(4,'0')+'.png'));
+}
+document.fonts.load('800 100px Bricolage');
+document.fonts.load('650 65px Figtree');
+function put(text,x,y,size,color=ink,max=1690,align='left',bold=true) {
+    c.font=bold?'800 '+size+'px Bricolage':'650 '+size+'px Figtree';
+    const w=c.measureText(text).width;
+    if(w>max) c.font=bold?'800 '+(size*max/w)+'px Bricolage':'650 '+(size*max/w)+'px Figtree';
+    c.fillStyle=color; c.textAlign=align; c.textBaseline='middle';
+    c.fillText(text,x,y);
+}
+function rect(x,y,w,h,color) { c.fillStyle=color; c.fillRect(x,y,w,h) }
+function line(points,color,width,dash=[]) {
+    c.beginPath(); c.strokeStyle=color; c.lineWidth=width; c.lineCap='round'; c.lineJoin='round';
+    c.setLineDash(dash); for(const [x,y] of points)c.lineTo(x,y); c.stroke(); c.setLineDash([]);
+}
+function disc(x,y,r,color){
+    c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,2*Math.PI); c.fill();
+}
+function artAt(name,x,y,w){
+    const img=art[name], h=w*img.naturalHeight/img.naturalWidth;
+    c.drawImage(img,x-w/2,y-h/2,w,h);
+}
+function ease(x){ x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x) }
+function snow(t,wind){
+    for(let j=1;j<168;j++){
+        const z=(j*13%31)/31;
+        const x=((j*987+wind*(80+z*310)*t)%2020+2020)%2020-50;
+        const y=(j*113+t*(40+z*130))%1120-20;
+        line([[x,y],[x+wind*(3+z*9),y+3]],'#ffffffaa',1+z*5);
+    }
+}
+function character(shot,t){
+    const close=shot==='closing';
+    const n=Math.min(119,Math.floor(t*24));
+    c.drawImage(close?art.cabin:art.lake,0,0,1920,1080);
+    if(!close&&n>=89) rect(0,0,1920,1080,'#12254842');
+    if(close||n<89){
+        const x=close?620:n<60?490+13*n:690+20*(n-60);
+        const y=close?865:n<60?831:1006;
+        c.save(); c.translate(x,y); c.scale(1,.125);
+        const grad=c.createRadialGradient(0,0,0,0,0,close?474:376);
+        grad.addColorStop(0,'#142957aa');grad.addColorStop(1,'#14295700');
+        rect(-500,-500,1000,1000,grad);c.restore();
+    }
+    c.drawImage(frames[shot][n],0,0);
+    snow(t,close?.12:.48);
+    if(close)put('Voltikka',1320,213,130,white,600,'center');
+}
+function turbine(x,y,s,t){
+    c.save(); c.translate(x,y); c.scale(s,s);
+    line([[0,270],[0,0]],ink,19);
+    line([[0,270],[0,0]],'#c1d3de',12);
+    c.rotate(.7*t);
+    for(let i=0;i<3;i++){
+        c.rotate(Math.PI*2/3);
+        c.beginPath(); c.moveTo(0,0);c.lineTo(-15,-53);c.quadraticCurveTo(-9,-125,0,-201);
+        c.quadraticCurveTo(10,-85,6,-45);c.closePath();c.fillStyle=blue;c.fill();
+    }
+    disc(0,0,19,ink);disc(0,0,12,white);c.restore();
+}
+function heading(text){
+    put(text,110,123,103,ink,1710);
+    line([[112,206],[249,201],[378,207],[535,202]],'#c4501c',10);
+}
+function captions(t){
+    const cue=cues.find(q=>q.start<=t&&t<q.end);
+    if(!cue||options.has('board'))return;
+    const h=cue.lines.length*71+32;
+    c.font='650 60px Figtree';
+    const w=Math.max(...cue.lines.map(s=>c.measureText(s).width))+78;
+    rect(960-w/2,1026-h,w,h,'#0d1e35f5');
+    cue.lines.forEach((s,k)=>put(s,960,1026-h+52+k*71,60,white,1720,'center',false));
+}
+</script>
+<script src="scenes.js"></script>
+</html>
