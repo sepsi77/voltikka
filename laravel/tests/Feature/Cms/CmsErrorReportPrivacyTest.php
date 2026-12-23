@@ -5,7 +5,6 @@ namespace Tests\Feature\Cms;
 use App\Models\Cms\CmsRevision;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Sentry\Event;
 use Sentry\Laravel\ServiceProvider;
@@ -94,8 +93,9 @@ class CmsErrorReportPrivacyTest extends TestCase
 
     private function failRevisionInserts(): void
     {
-        $table = (new CmsRevision)->getTable();
-        DB::unprepared("CREATE TRIGGER fail_revision BEFORE INSERT ON {$table} BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        CmsRevision::creating(function (CmsRevision $revision): void {
+            $revision->content_id = 'missing'; // the foreign key refuses the row
+        });
     }
 
     private function assertReportedWithoutText(string $answer): void
@@ -109,7 +109,7 @@ class CmsErrorReportPrivacyTest extends TestCase
         // The failure itself is reported, once in each place.
         $this->assertEqualsCanonicalizing(['event', 'log'], $types);
         foreach ([...$payloads, $log] as $report) {
-            $this->assertStringContainsString('disk full', $report);
+            $this->assertStringContainsString('SQLSTATE[23000]', $report);
             $this->assertStringContainsString('insert into', $report);
         }
         foreach ([...array_combine($types, $payloads), 'laravel.log' => $log, 'answer' => $answer] as $place => $report) {
