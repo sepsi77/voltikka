@@ -8,7 +8,8 @@ use Illuminate\Support\HtmlString;
 /**
  * How the flat block list of a document becomes a long-read page:
  *
- * opening   the leading video and scoreboard, full width above the reading column
+ * opening   the leading video and scoreboard, full width above the reading column; in a review, a
+ *           key_figures block that comes first is the scoreboard
  * lead      the first paragraph (or the short answer widget), when no heading comes before it
  * parts     the article: a section from each level 2 heading; widgets, comparisons, interludes and
  *           link rows stand alone between sections; other blocks after one of these form a group
@@ -38,12 +39,13 @@ final readonly class ComposedBody
     public static function of(string $type, array $blocks, RenderContext $context, WidgetViews $widgets): self
     {
         $video = array_find_key($blocks, fn (array $block) => $block['type'] === 'video');
-        if ($video !== null) {
+        // The first video of a review is in the page shell (ReviewPage).
+        if ($video !== null && $type !== CmsContent::TYPE_REVIEW) {
             $blocks[$video]['first'] = true;
         }
 
         $opening = [];
-        while ($blocks !== [] && ($blocks[0]['type'] === 'video' || ($blocks[0]['widget'] ?? null) === 'spot-market-scoreboard')) {
+        while ($blocks !== [] && self::isOpening($type, $blocks[0], $opening === [])) {
             $opening[] = array_shift($blocks);
         }
 
@@ -85,6 +87,14 @@ final readonly class ComposedBody
         }
 
         return new self($opening, $lead, $leadIsWidget, $parts, $closing, $toc);
+    }
+
+    /** @param  array<string, mixed>  $block */
+    private static function isOpening(string $type, array $block, bool $isFirst): bool
+    {
+        return $type === CmsContent::TYPE_REVIEW
+            ? $isFirst && $block['type'] === 'key_figures'
+            : $block['type'] === 'video' || ($block['widget'] ?? null) === 'spot-market-scoreboard';
     }
 
     /** Large action links belong to the text before them. @param  array<string, mixed>  $block */

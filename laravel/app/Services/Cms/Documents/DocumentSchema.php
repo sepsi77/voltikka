@@ -96,13 +96,17 @@ final class DocumentSchema
             'teaser' => Field::text(200),
             'published_on' => Field::date(),
             'next_on' => Field::date()->optional(),
-            'bundle_id' => Field::reference('review_bundle')->optional(),
+            'bundle_id' => Field::reference('review_bundle')->optional()
+                ->note('The data of the figures and the CSV, from cms:review-import. Needed for publication, and of the same month.'),
             'corrections' => Field::list(Field::object([
                 'date' => Field::date(),
                 'text' => Field::inline(1000),
-            ]), 50)->optional(),
+            ]), 50)->optional()
+                ->note('Dated notes that the page shows. Other data than the last published data needs a new note, and a published note stays.'),
             // A published edition is frozen, so it takes no live widget.
-            'blocks' => Field::blocks(self::blockTypes(except: ['widget']), self::MAX_BLOCKS),
+            'blocks' => Field::blocks(self::blockTypes(except: ['widget']), self::MAX_BLOCKS)
+                ->note('The first video stands above the text and on the home page. A key_figures block that comes first, or first after that video, '
+                    .'is the scoreboard. The next key_figures block with a title gets the CSV link.'),
         ];
     }
 
@@ -168,7 +172,8 @@ final class DocumentSchema
                 ])->optional()->note('The song as a recording. With it and a video block, the page is a MusicRecording for search engines.'),
             ],
             'callout' => [
-                'style' => Field::enum(['note', 'advice', 'warning']),
+                'style' => Field::enum(['note', 'advice', 'warning', 'stance'])
+                    ->note('stance: the title is one large sentence with the main message of the section.'),
                 'title' => Field::text(300),
                 'markdown' => Field::markdown(5000)->optional(),
             ],
@@ -221,6 +226,7 @@ final class DocumentSchema
             'review_figure' => [
                 'number' => Field::integer(1, 3),
                 'caption' => Field::text(500)->optional(),
+                'alt' => Field::text(500)->optional()->note('What the chart shows, for a reader who does not see it.'),
             ],
         ];
     }

@@ -12,18 +12,23 @@ use Illuminate\Support\Str;
 
 /**
  * The page of a content, from its published document or, in a preview, from any revision. The views
- * are resources/views/cms/: article (also a review in a preview), category and index.
+ * are resources/views/cms/: article, category and index. A review comes here only for its preview.
  */
 final class ContentPage
 {
     public function __construct(
         private readonly WidgetViews $widgets,
         private readonly ContentListing $listing,
+        private readonly ReviewPage $review,
     ) {}
 
     /** @param  array<string, mixed>  $document */
     public function view(CmsContent $content, array $document, RenderContext $context): View
     {
+        if ($content->type === CmsContent::TYPE_REVIEW) {
+            return $this->review->preview($content, $document, $context);
+        }
+
         $body = ComposedBody::of($content->type, $document['blocks'], $context, $this->widgets);
         $ancestors = $context->ancestors($content->type, $document);
         $path = $content->currentPath();

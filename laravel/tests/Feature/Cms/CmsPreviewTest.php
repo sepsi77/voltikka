@@ -9,12 +9,14 @@ use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\BuildsReviewBundles;
 use Tests\Concerns\RunsCmsCommands;
 use Tests\TestCase;
 
 /** The private preview: who can open it, and that its one HTML string needs no other file or site. */
 class CmsPreviewTest extends TestCase
 {
+    use BuildsReviewBundles;
     use RefreshDatabase;
     use RunsCmsCommands;
 
@@ -100,11 +102,21 @@ class CmsPreviewTest extends TestCase
             ['id' => 'k', 'type' => 'review_figure', 'number' => 1],
         ]]);
 
-        foreach ([$category => 'Talvi', $review => 'Kylmä joulukuu'] as $id => $title) {
+        foreach ([$category => 'Talvi', $review => 'Sähkömarkkinakatsaus joulukuu 2026'] as $id => $title) {
             $html = $this->cms('cms:preview', ['id' => $id])['html'];
             $this->assertLoadsNothing($html);
             $this->assertSame($title, trim($this->parse($html)->query('//h1')->item(0)->textContent));
         }
+        $this->assertStringContainsString('Kylmä joulukuu', $html);
+
+        $data = $this->importBundle('2026-12');
+        $charts = $this->create('review', $this->reviewDocument('2026-12', ['bundle_id' => $data]));
+        $html = $this->cms('cms:preview', ['id' => $charts])['html'];
+        $this->assertLoadsNothing($html);
+        $page = $this->parse($html);
+        $this->assertSame(1, $page->query('//div[@data-line-chart="seller-set-index"]')->length);
+        $this->assertSame(3, $page->query('//canvas[@data-review-chart="bill-outlook"] | //canvas[@data-review-chart="daily-drivers"]')->length);
+        $this->assertSame(1, $page->query('//a[starts-with(@href, "data:text/csv") and @download="voltikka-markkinakatsaus-2026-12.csv"]')->length);
     }
 
     private function assertLoadsNothing(string $html): void

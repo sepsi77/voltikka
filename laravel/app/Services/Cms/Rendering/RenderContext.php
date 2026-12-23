@@ -99,6 +99,25 @@ final class RenderContext
         ];
     }
 
+    /**
+     * A video block for <x-market-review.video>. A preview asks YouTube for nothing, so it has no id.
+     *
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    public function video(array $block): array
+    {
+        $poster = $this->picture($block['poster_asset_id'])['src'];
+
+        return [
+            ...$block,
+            'youtube_id' => $this->preview ? null : $block['youtube_id'],
+            'poster' => $poster,
+            'poster_960' => $this->preview ? $poster : ($this->asset($block['poster_asset_id'])->variant('960')?->url() ?? $poster),
+            'player_label' => $block['player_label'] ?? $block['title'],
+        ];
+    }
+
     public function asset(string $assetId): CmsAsset
     {
         return $this->assets->findOrFail($assetId);

@@ -14,11 +14,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Tests\Concerns\BuildsReviewBundles;
 use Tests\Concerns\RunsCmsCommands;
 use Tests\TestCase;
 
 class CmsPublicationTest extends TestCase
 {
+    use BuildsReviewBundles;
     use RefreshDatabase;
     use RunsCmsCommands;
 
@@ -401,10 +403,7 @@ class CmsPublicationTest extends TestCase
     public function test_a_review_takes_the_address_of_its_month_once(): void
     {
         config(['market_reviews.editions' => ['2026-11' => ['published_on' => '2026-12-05']]]);
-        $review = fn (string $month) => $this->create('review', [
-            'month' => $month, 'title' => 'Katsaus', 'lead' => 'Tiivistys.', 'seo_description' => 'Kuvaus.',
-            'teaser' => 'Yksi rivi.', 'published_on' => '2027-01-07', 'blocks' => [],
-        ]);
+        $review = fn (string $month) => $this->create('review', $this->reviewDocument($month, ['bundle_id' => $this->importBundle($month)]));
 
         $id = $review('2026-12');
         $this->assertSame('/markkinakatsaus/2026-12', $this->publish($id)['path']);

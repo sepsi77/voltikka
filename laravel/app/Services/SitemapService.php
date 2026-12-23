@@ -219,16 +219,17 @@ class SitemapService
         }
 
         $baseUrl = config('app.url');
+        $lastmod = fn (array $review) => $review['corrected_on'] ?? $review['published_on'];
         $urls = [[
             'loc' => $baseUrl.'/markkinakatsaus',
-            'lastmod' => reset($published)['published_on'],
+            'lastmod' => $lastmod(reset($published)),
             'changefreq' => 'monthly',
             'priority' => 0.8,
         ]];
         foreach ($published as $month => $review) {
             $urls[] = [
                 'loc' => $baseUrl.'/markkinakatsaus/'.$month,
-                'lastmod' => $review['published_on'],
+                'lastmod' => $lastmod($review),
                 'changefreq' => 'yearly',
                 'priority' => 0.6,
             ];

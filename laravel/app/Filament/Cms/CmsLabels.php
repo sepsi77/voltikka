@@ -159,6 +159,7 @@ final class CmsLabels
         'note' => 'Huomautus',
         'advice' => 'Neuvo',
         'warning' => 'Varoitus',
+        'stance' => 'Kanta',
         'notes' => 'Selitykset',
         'rows' => 'Rivit',
         'row' => 'Linkkirivi',

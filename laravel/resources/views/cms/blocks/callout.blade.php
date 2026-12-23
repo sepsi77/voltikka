@@ -1,4 +1,9 @@
-@if ($block['style'] === 'advice')
+@if ($block['style'] === 'stance')
+    <p class="mr-stance">{{ $block['title'] }}</p>
+    @isset($block['markdown'])
+        <div class="vk-lr-text cms-flow">{{ $context->flow($block['markdown']) }}</div>
+    @endisset
+@elseif ($block['style'] === 'advice')
     <div class="mr-advice">
         <p class="mr-caps mr-caps--fox">Neuvomme</p>
         <p class="mr-stance">{{ $block['title'] }}</p>

@@ -3,6 +3,8 @@
 namespace App\Services\Cms\Publication;
 
 use App\Models\Cms\CmsContent;
+use App\Models\Cms\CmsEvent;
+use App\Models\Cms\CmsReviewBundle;
 
 /**
  * The one place for publication checks that belong to one content type. The checks that every type
@@ -18,20 +20,45 @@ final class TypePublicationChecks
     public function blockers(CmsContent $content, array $document): array
     {
         return match ($content->type) {
-            CmsContent::TYPE_REVIEW => $this->review($document),
+            CmsContent::TYPE_REVIEW => $this->review($content, $document),
             default => [],
         };
     }
 
     /**
+     * A published review is a frozen record: it keeps its month, and other data than readers saw
+     * last, also before an unpublish, needs a dated note.
+     *
      * @param  array<string, mixed>  $document
      * @return list<Finding>
      */
-    private function review(array $document): array
+    private function review(CmsContent $content, array $document): array
     {
-        // Reviews that ship with the code have no cms_paths row, so the path check cannot see them.
-        return array_key_exists($document['month'], (array) config('market_reviews.editions'))
-            ? [new Finding(Finding::PATH_TAKEN, "The review of {$document['month']} is already part of the site.", 'month')]
-            : [];
+        $month = $document['month'];
+        $bundle = isset($document['bundle_id']) ? CmsReviewBundle::query()->find($document['bundle_id'], ['id', 'month']) : null;
+        $last = $content->events->last(fn (CmsEvent $event) => $event->event === CmsEvent::PUBLISHED)?->revision->document;
+        $notes = fn (array $document) => count($document['corrections'] ?? []);
+
+        return array_values(array_filter([
+            // Reviews that ship with the code have no cms_paths row, so the path check cannot see them.
+            array_key_exists($month, (array) config('market_reviews.editions'))
+                ? new Finding(Finding::PATH_TAKEN, "The review of {$month} is already part of the site.", 'month') : null,
+            $last !== null && $last['month'] !== $month
+                ? new Finding('month_fixed', "This review was published for {$last['month']}. Another month needs its own review.", 'month') : null,
+            match (true) {
+                $bundle === null => new Finding('bundle_missing', 'A review needs its data. Import it with cms:review-import and set bundle_id.', 'bundle_id'),
+                $bundle->month !== $month => new Finding('bundle_month', "The bundle holds the data of {$bundle->month}, not of {$month}.", 'bundle_id'),
+                default => null,
+            },
+            match (true) {
+                $last === null => null,
+                // The same files always have the same bundle id.
+                ($last['bundle_id'] ?? null) !== $bundle?->id && $notes($document) <= $notes($last) => new Finding(
+                    'correction_missing', 'The data differs from the last published data. Add a dated entry to corrections that tells the reader what changed.', 'corrections',
+                ),
+                $notes($document) < $notes($last) => new Finding('correction_removed', 'A published correction note cannot be removed.', 'corrections'),
+                default => null,
+            },
+        ]));
     }
 }

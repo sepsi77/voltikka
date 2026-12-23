@@ -152,7 +152,6 @@ class CmsDocumentValidationTest extends TestCase
         $review = [...$this->documentOf(CmsContent::TYPE_REVIEW), 'bundle_id' => 'bundle-1'];
 
         $this->assertSame(['social_image.asset_id', 'blocks[0].asset_id'], array_keys($this->errors($article)));
-        // No checker is registered for review bundles yet.
         $this->assertSame(['bundle_id'], array_keys($this->errors($review, CmsContent::TYPE_REVIEW)));
         // No lead widget has a component yet.
         $this->assertSame(['lead_widget'], array_keys($this->errors($this->article(['lead_widget' => 'market-conclusion']))));
@@ -219,7 +218,7 @@ class CmsDocumentValidationTest extends TestCase
             'image' => ['asset_id' => 'asset-1', 'alt' => 'Kettu', 'caption' => 'Kuva: [Voltikka](/tietoa)', 'decorative' => false],
             'video' => ['youtube_id' => 'IGBJ1NcPGkI', 'title' => 'Vartti kerrallaan', 'uploaded_on' => '2026-12-07', 'duration' => 'PT3M30S', 'duration_label' => '3:30', 'poster_asset_id' => 'asset-1', 'caption' => 'Musiikkivideo.', 'player_label' => 'Vartti kerrallaan'],
             'lyrics' => ['stanzas' => [['label' => 'Säkeistö 1', 'lines' => ['Mä nään sun käyrässä piikin taas,']]], 'recording' => ['name' => 'Vartti kerrallaan', 'duration' => 'PT3M25S', 'published_on' => '2026-12-07']],
-            'callout' => ['style' => 'warning', 'title' => 'Jos sinulla on kvartaalisähkö', 'markdown' => 'Hintasi nousee.'],
+            'callout' => ['style' => 'stance', 'title' => 'Talvesta tulee kallis.', 'markdown' => 'Hintasi nousee.'],
             'definitions' => ['items' => [['term' => '”Futuurit kuiskaa jotain”', 'markdown' => 'Futuureilla käydään kauppaa.']]],
             'key_figures' => ['title' => 'Tärkeimmät luvut', 'items' => [['label' => 'Keskihinta', 'value' => '10,33 c/kWh', 'note' => '+117 %', 'tone' => 'high']]],
             'comparison' => ['columns' => [self::column('porssisahko'), self::column('kiintea')], 'anchor' => 'kenelle', 'toc_label' => 'Kenelle'],
@@ -227,7 +226,7 @@ class CmsDocumentValidationTest extends TestCase
             'links' => ['title' => 'Lue lisää', 'items' => [['label' => 'Opas', 'href' => 'cms:article-guide'], ['label' => 'Hinta', 'href' => '/spot-price']]],
             'interlude' => ['art' => 'interlude-walk'],
             'widget' => ['widget' => 'spot-seasonality'],
-            'review_figure' => ['number' => 1, 'caption' => 'Arvioitu energia.'],
+            'review_figure' => ['number' => 1, 'caption' => 'Arvioitu energia.', 'alt' => 'Talvi on kallein.'],
         ];
 
         return array_combine(array_keys($blocks), array_map(

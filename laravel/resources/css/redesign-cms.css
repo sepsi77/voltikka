@@ -171,3 +171,19 @@
         width: 300px;
     }
 }
+
+/* ---------- Market review ---------- */
+
+/* A numbered list of reasons, as .mr-reasons. */
+.cms-review {
+    --lr-num: var(--color-fox-deep);
+}
+
+.cms-corrections {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+    padding-bottom: 24px;
+    border-bottom: 1.5px solid var(--color-edge);
+}

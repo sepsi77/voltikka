@@ -65,7 +65,7 @@
     ];
     // The monthly market review link appears only while a review is visible (a draft is
     // visible only with market_reviews.show_drafts), so production never links to a 404.
-    if (\App\Support\MarketReviews::latest() !== null) {
+    if (\App\Support\MarketReviews::exist()) {
         $dataLinks[] = ['label' => 'Sähkömarkkinakatsaus', 'href' => '/markkinakatsaus', 'active' => request()->is('markkinakatsaus*')];
     }
 
