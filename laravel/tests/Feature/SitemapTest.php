@@ -14,15 +14,17 @@ class SitemapTest extends TestCase
 {
     use RefreshDatabase;
 
-    private string $sitemapPublicPath;
+    private string $directory;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->sitemapPublicPath = storage_path('framework/testing/sitemap-public-'.spl_object_id($this));
-        File::ensureDirectoryExists($this->sitemapPublicPath);
-        app()->usePublicPath($this->sitemapPublicPath);
+        $this->directory = storage_path('framework/testing/sitemap-'.spl_object_id($this));
+        File::ensureDirectoryExists("{$this->directory}/public");
+        File::ensureDirectoryExists("{$this->directory}/storage/app");
+        app()->usePublicPath("{$this->directory}/public");
+        app()->useStoragePath("{$this->directory}/storage");
 
         // Clear sitemap cache before each test
         Cache::forget(SitemapService::CACHE_KEY);
@@ -77,7 +79,7 @@ class SitemapTest extends TestCase
 
     protected function tearDown(): void
     {
-        File::deleteDirectory($this->sitemapPublicPath);
+        File::deleteDirectory($this->directory);
 
         parent::tearDown();
     }
@@ -356,23 +358,13 @@ class SitemapTest extends TestCase
             ->assertSuccessful();
     }
 
-    public function test_sitemap_artisan_command_creates_file(): void
+    /** The web server would answer /sitemap.xml with a file in public/, and a publication would not change it. */
+    public function test_sitemap_artisan_command_writes_its_file_outside_the_public_folder(): void
     {
-        // Clean up any existing file
-        $path = public_path('sitemap.xml');
-        if (file_exists($path)) {
-            unlink($path);
-        }
+        $this->artisan('sitemap:generate')->assertSuccessful();
 
-        $this->artisan('sitemap:generate')
-            ->assertSuccessful();
-
-        $this->assertFileExists($path);
-
-        // Clean up
-        if (file_exists($path)) {
-            unlink($path);
-        }
+        $this->assertFileDoesNotExist(public_path('sitemap.xml'));
+        $this->assertStringContainsString('<urlset', file_get_contents(storage_path('app/sitemap.xml')));
     }
 
     public function test_sitemap_artisan_command_outputs_url_count(): void

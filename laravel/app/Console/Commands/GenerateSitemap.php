@@ -16,7 +16,7 @@ class GenerateSitemap extends Command
     /**
      * The console command description.
      */
-    protected $description = 'Generate XML sitemap for SEO pages';
+    protected $description = 'Write the current sitemap to storage/app/sitemap.xml and clear the cached /sitemap.xml';
 
     /**
      * Execute the console command.
@@ -27,7 +27,9 @@ class GenerateSitemap extends Command
 
         Cache::forget(SitemapService::CACHE_KEY);
 
-        $path = $sitemapService->saveToFile();
+        // Never in public/: the web server would answer /sitemap.xml with this file, and a CMS
+        // publication would no longer change that address (SitemapController).
+        $path = $sitemapService->saveToFile(storage_path('app/sitemap.xml'));
         $count = $sitemapService->getUrlCount();
 
         $this->info("Sitemap generated with {$count} URLs.");
