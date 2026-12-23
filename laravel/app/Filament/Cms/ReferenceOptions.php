@@ -4,6 +4,7 @@ namespace App\Filament\Cms;
 
 use App\Models\Cms\CmsAsset;
 use App\Models\Cms\CmsContent;
+use App\Models\Cms\CmsReviewBundle;
 use App\Services\Cms\ContentRepository;
 use App\Services\Cms\Media\AssetRepository;
 
@@ -20,6 +21,7 @@ final class ReferenceOptions
             'asset' => self::assets(),
             'social_asset' => self::assets(social: true),
             CmsContent::TYPE_ARTICLE, CmsContent::TYPE_CATEGORY => self::contents($kind),
+            'review_bundle' => self::bundles(),
             default => null,
         };
     }
@@ -32,6 +34,18 @@ final class ReferenceOptions
             ->mapWithKeys(fn (CmsContent $content) => [$content->id => $content->workingRevision->document['title']
                 .($content->state() === CmsContent::STATE_PUBLISHED ? '' : ' (ei julkinen)')])
             ->sort(SORT_NATURAL | SORT_FLAG_CASE)->all());
+    }
+
+    /** @return array<string, string> the newest first; the files stay in the database */
+    private static function bundles(): array
+    {
+        return once(fn () => CmsReviewBundle::query()->latest('month')->latest('id')->get(['id', 'month', 'actor', 'created_at'])
+            ->mapWithKeys(fn (CmsReviewBundle $bundle) => [$bundle->id => sprintf(
+                '%s, tuotu %s, %s',
+                $bundle->month,
+                $bundle->created_at->timezone('Europe/Helsinki')->format('j.n.Y H.i'),
+                $bundle->actor['name'],
+            )])->all());
     }
 
     /** @return array<string, string> */

@@ -4,6 +4,7 @@ namespace App\Filament\Cms;
 
 use App\Services\Cms\Documents\DocumentSchema;
 use App\Services\Cms\Documents\Field;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Field as FormField;
@@ -15,6 +16,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -133,6 +135,22 @@ final class DocumentForm
             ->reorderableWithButtons()
             ->collapsible()
             ->columnSpanFull();
+    }
+
+    /**
+     * Shows the blocks of an existing document closed. Filament opens every block when one is added;
+     * this keeps the filled ones closed and opens only the new, empty one.
+     */
+    public static function closed(Builder $blocks): Builder
+    {
+        $keepClosed = fn (Action $action) => $action->after(fn (Builder $component) => $component->collapsed(
+            fn (Schema $item) => self::firstText(
+                DocumentSchema::blocks()[$item->getParentComponent()->getName()],
+                (array) $item->getRawState(),
+            ) !== null,
+        ));
+
+        return $blocks->collapsed()->addAction($keepClosed)->addBetweenAction($keepClosed);
     }
 
     /** The type and the first text of a block, so that a collapsed block can be recognised. */

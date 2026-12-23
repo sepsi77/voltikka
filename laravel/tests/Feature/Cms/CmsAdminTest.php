@@ -107,6 +107,15 @@ class CmsAdminTest extends TestCase
         $this->get('/artikkeli/lammitys-talvella')->assertOk()->assertSee('Seppo muutti otsikon');
     }
 
+    public function test_an_added_block_is_the_only_open_one(): void
+    {
+        $page = $this->edit($this->create('article', $this->article()));
+        $this->assertSame([true, true], $this->closedBlocks($page));
+
+        $page->callAction(TestAction::make('add')->schemaComponent('blocks')->arguments(['block' => 'heading']));
+        $this->assertSame([true, true, false], $this->closedBlocks($page));
+    }
+
     public function test_an_administrator_creates_each_type_and_a_second_click_makes_no_second_draft(): void
     {
         $page = Livewire::test(CreateCmsContent::class, ['type' => 'category']);
@@ -319,6 +328,14 @@ class CmsAdminTest extends TestCase
     private function edit(string $id): Testable
     {
         return Livewire::test(EditCmsContent::class, ['record' => $id]);
+    }
+
+    /** @return list<bool> */
+    private function closedBlocks(Testable $page): array
+    {
+        $blocks = $page->instance()->getSchema('form')->getFlatComponents(withHidden: true)['blocks'];
+
+        return array_values(array_map($blocks->isCollapsed(...), $blocks->getItems()));
     }
 
     private function publicationPage(string $id, string $operation): Testable

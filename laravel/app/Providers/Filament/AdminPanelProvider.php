@@ -7,6 +7,7 @@ use App\Filament\Exports\PageFeedbackCsvExport;
 use App\Filament\Exports\PressJournalistCsvExport;
 use App\Http\Controllers\Cms\AdminMediaFileController;
 use App\Http\Controllers\Cms\AdminMediaUploadController;
+use App\Http\Controllers\Cms\AdminReviewImportController;
 use App\Http\Controllers\Cms\PreviewController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -76,6 +77,8 @@ class AdminPanelProvider extends PanelProvider
                 // Livewire uploads stay closed (config/livewire.php), so a file comes with a normal form.
                 Route::post('/cms-media-upload', AdminMediaUploadController::class)
                     ->name('cms-media-upload');
+                Route::post('/cms-review-import', AdminReviewImportController::class)
+                    ->name('cms-review-import');
                 Route::get('/cms-media-file/{asset}/{variant}', AdminMediaFileController::class)
                     ->name('cms-media-file');
             });

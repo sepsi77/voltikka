@@ -11,7 +11,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Http\UploadedFile;
 
 /**
- * A normal multipart form that posts to MediaUploadController. It is not a Filament upload field,
+ * A normal multipart form that posts to AdminMediaUploadController. It is not a Filament upload field,
  * because config/livewire.php refuses every Livewire upload.
  */
 class UploadCmsMedia extends Page

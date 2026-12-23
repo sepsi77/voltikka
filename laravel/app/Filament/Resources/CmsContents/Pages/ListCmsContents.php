@@ -20,13 +20,20 @@ class ListCmsContents extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return array_map(
-            fn (string $type) => Action::make("create-{$type}")
-                ->label('Uusi '.mb_strtolower(CmsLabels::TYPES[$type]))
-                ->icon(Heroicon::OutlinedPlus)
-                ->url(CmsContentResource::getUrl('create', ['type' => $type])),
-            CmsContent::TYPES,
-        );
+        return [
+            Action::make('review-import')
+                ->label('Tuo katsauksen aineisto')
+                ->icon(Heroicon::OutlinedArrowUpTray)
+                ->color('gray')
+                ->url(CmsContentResource::getUrl('review-import')),
+            ...array_map(
+                fn (string $type) => Action::make("create-{$type}")
+                    ->label('Uusi '.mb_strtolower(CmsLabels::TYPES[$type]))
+                    ->icon(Heroicon::OutlinedPlus)
+                    ->url(CmsContentResource::getUrl('create', ['type' => $type])),
+                CmsContent::TYPES,
+            ),
+        ];
     }
 
     public function table(Table $table): Table

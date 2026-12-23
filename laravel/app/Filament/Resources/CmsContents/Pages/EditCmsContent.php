@@ -111,7 +111,7 @@ class EditCmsContent extends Page
                 ->columns(2)
                 ->collapsible()
                 ->columnSpanFull(),
-            $blocks[0]->collapsed($this->contentId !== ''),
+            DocumentForm::closed($blocks[0]),
         ]);
     }
 

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CmsContents;
 use App\Filament\Resources\CmsContents\Pages\CmsContentHistory;
 use App\Filament\Resources\CmsContents\Pages\CreateCmsContent;
 use App\Filament\Resources\CmsContents\Pages\EditCmsContent;
+use App\Filament\Resources\CmsContents\Pages\ImportCmsReview;
 use App\Filament\Resources\CmsContents\Pages\ListCmsContents;
 use App\Filament\Resources\CmsContents\Pages\PublishCmsContent;
 use App\Models\Cms\CmsContent;
@@ -38,6 +39,7 @@ class CmsContentResource extends Resource
         return [
             'index' => ListCmsContents::route('/'),
             'create' => CreateCmsContent::route('/create/{type}'),
+            'review-import' => ImportCmsReview::route('/review-import'),
             'edit' => EditCmsContent::route('/{record}/edit'),
             'history' => CmsContentHistory::route('/{record}/history'),
             'publish' => PublishCmsContent::route('/{record}/{operation}'),
