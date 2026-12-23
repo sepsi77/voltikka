@@ -124,6 +124,49 @@ class CmsPublicationTest extends TestCase
         $this->assertStringNotContainsString('/artikkeli/lampo', $this->get('/sitemap.xml')->getContent());
     }
 
+    public function test_moving_an_ancestor_moves_the_nested_article_and_every_link_to_it(): void
+    {
+        $housing = $this->publishedCategory('asuminen');
+        $heating = $this->publishedCategory('lammitys', ['parent_id' => $housing]);
+        $article = $this->create('article', $this->article(['primary_category_id' => $heating, 'slug' => 'vinkit', 'blocks' => [
+            ['id' => 'talo', 'type' => 'heading', 'level' => 2, 'text' => 'Talo', 'anchor' => 'talo'],
+        ]]));
+        $this->publish($article);
+        $reader = $this->create('article', $this->article(['slug' => 'lukija', 'blocks' => [
+            ['id' => 'p', 'type' => 'prose', 'markdown' => "Lue [vinkit](cms:{$article}#talo)."],
+        ]]));
+        $this->publish($reader);
+        $top = $this->publishedCategory('koti');
+        $revisions = CmsRevision::query()->whereIn('content_id', [$heating, $article, $reader])->count();
+        // Of each moved content, its path below the moved category.
+        $below = [$housing => '', $heating => '/lammitys', $article => '/lammitys/vinkit'];
+
+        $former = [];
+        $base = '/artikkeli/asuminen';
+        foreach ([[['slug' => 'talous'], '/artikkeli/talous'], [['parent_id' => $top], '/artikkeli/koti/talous']] as [$change, $newBase]) {
+            $this->save($housing, $change);
+            $this->assertEqualsCanonicalizing(
+                array_map(fn (string $id, string $rest) => [$id, $base.$rest, $newBase.$rest, $this->version($id)], array_keys($below), $below),
+                array_map(fn (array $moved) => [$moved['id'], $moved['old_path'], $moved['new_path'], $moved['version']], $this->cms('cms:impact', ['id' => $housing])['changes']),
+            );
+            $this->publish($housing);
+            $former[] = $base;
+            $base = $newBase;
+
+            $sitemap = $this->get('/sitemap.xml')->assertOk()->getContent();
+            foreach ($below as $rest) {
+                $this->get($base.$rest)->assertOk()->assertSee('<link rel="canonical" href="'.config('app.url').$base.$rest.'">', false);
+                $this->assertSame(1, substr_count($sitemap, "{$base}{$rest}</loc>"), $base.$rest);
+                foreach ($former as $old) {
+                    $this->get($old.$rest)->assertStatus(301)->assertRedirect($base.$rest);
+                    $this->assertStringNotContainsString("{$old}{$rest}</loc>", $sitemap);
+                }
+            }
+            $this->get('/artikkeli/lukija')->assertOk()->assertSee('href="'.$base.'/lammitys/vinkit#talo"', false);
+        }
+        $this->assertSame($revisions, CmsRevision::query()->whereIn('content_id', [$heating, $article, $reader])->count(), 'A move writes no revision.');
+    }
+
     public function test_one_taken_path_blocks_the_whole_move(): void
     {
         $a = $this->publishedCategory('a');

@@ -179,7 +179,7 @@ class CmsMediaTest extends TestCase
         $id = $this->saveWithImage($asset['id']);
         $this->get($url)->assertNotFound();
 
-        $this->publishRevision($id, 1);
+        $this->publish($id);
         $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertSame($asset['variants'][0]['sha256'], hash('sha256', $response->getContent()));
         $this->assertEqualsCanonicalizing(['no-cache', 'private'], explode(', ', $response->headers->get('Cache-Control')));
@@ -193,18 +193,37 @@ class CmsMediaTest extends TestCase
         }
 
         // A draft without the image leaves the published revision, and its file, alone.
-        $this->cms('cms:save', $this->asAgent(['id' => $id, 'expected_version' => 1, 'document' => $this->article()]));
+        $this->save($id, ['blocks' => []]);
         $this->get($url)->assertOk();
-        $this->publishRevision($id, 2);
+        $this->publish($id);
         $this->get($url, ['If-None-Match' => $etag])->assertNotFound();
+    }
+
+    public function test_a_shared_file_is_public_until_its_last_publication_ends(): void
+    {
+        $asset = $this->upload(self::picture(1600, 900));
+        $url = $asset['variants'][0]['url'];
+        $first = $this->saveWithImage($asset['id'], ['alt' => 'Kettu säätää', 'caption' => 'Ensin.']);
+        $second = $this->saveWithImage($asset['id'], ['alt' => 'Kettu lepää', 'caption' => 'Sitten.'], ['slug' => 'toinen']);
+        $unpublish = fn (string $id) => $this->cms('cms:unpublish', $this->publishRequest($id, 'unpublish'));
+
+        $this->publish($first);
+        $this->publish($second);
+        $this->get('/artikkeli/lammitys-talvella')->assertOk()->assertSee($url)->assertSee('alt="Kettu säätää"', false)->assertSee('Ensin.')->assertDontSee('Kettu lepää');
+        $this->get('/artikkeli/toinen')->assertOk()->assertSee($url)->assertSee('alt="Kettu lepää"', false)->assertSee('Sitten.')->assertDontSee('Kettu säätää');
+        $etag = $this->get($url)->assertOk()->headers->get('ETag');
+
+        $unpublish($first);
+        $this->get($url)->assertOk();
+        $unpublish($second);
+        $this->get($url, ['If-None-Match' => $etag])->assertNotFound();
+        $this->assertFalse($this->cms('cms:media-show', ['id' => $asset['id']])['public']);
 
         // A restore refers to the same file again; it stays private until a publication.
-        $this->cms('cms:restore', $this->asAgent(['id' => $id, 'revision' => 1, 'expected_version' => 2]));
-        $this->get($url)->assertNotFound();
-        $this->publishRevision($id, 3);
+        $this->cms('cms:restore', $this->asAgent(['id' => $first, 'revision' => 1, 'expected_version' => $this->version($first)]));
+        $this->get($url, ['If-None-Match' => $etag])->assertNotFound();
+        $this->publish($first);
         $this->get($url)->assertOk();
-        $this->publishRevision($id, null);
-        $this->get($url)->assertNotFound();
     }
 
     public function test_a_preview_reads_a_private_file_without_the_public_address(): void
@@ -225,7 +244,7 @@ class CmsMediaTest extends TestCase
         $data = random_bytes(ImageProcessor::MAX_VARIANT_BYTES);
         $assets->storeVariant($id, ['name' => '1280', 'width' => 1280, 'height' => 720, 'bytes' => strlen($data), 'sha256' => hash('sha256', $data), 'data' => $data]);
         $this->assertTrue($assets->bytes($assets->findOrFail($id)->variant('1280')) === $data);
-        $this->publishRevision($this->saveWithImage($id), 1);
+        $this->publish($this->saveWithImage($id));
         $url = "/media/{$id}/1280.webp";
         $this->get($url)->assertOk();
 
@@ -372,19 +391,15 @@ class CmsMediaTest extends TestCase
         return $this->asAgent(['file' => base64_encode($file), 'title' => 'Kuva', 'alt' => 'Kettu']);
     }
 
-    /** @param  array<string, mixed>  $fields */
-    private function saveWithImage(string $assetId, array $fields = []): string
+    /**
+     * @param  array<string, mixed>  $fields  of the image block
+     * @param  array<string, mixed>  $article
+     */
+    private function saveWithImage(string $assetId, array $fields = [], array $article = []): string
     {
-        return $this->cms('cms:save', $this->asAgent(['type' => 'article', 'document' => $this->article(
-            ['blocks' => [['id' => 'kuva', 'type' => 'image', 'asset_id' => $assetId, ...$fields]]],
-        )]))['id'];
-    }
-
-    /** Only the state that the media route reads; publication has its own tests. */
-    private function publishRevision(string $id, ?int $number): void
-    {
-        $content = CmsContent::query()->findOrFail($id);
-        $content->update(['published_revision_id' => $number === null ? null : $content->revisions()->where('number', $number)->value('id')]);
+        return $this->create('article', $this->article(
+            $article + ['blocks' => [['id' => 'kuva', 'type' => 'image', 'asset_id' => $assetId, ...$fields]]],
+        ));
     }
 
     private static function picture(int $width, int $height, string $format = 'png'): string
