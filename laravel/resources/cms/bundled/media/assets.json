@@ -1,0 +1,79 @@
+{
+    "asset-vartti-kerrallaan": {
+        "title": "Vartti kerrallaan: musiikkivideon kansikuva",
+        "alt": "Piirretty pörssisähkön hintapylväs ja villapaitainen laulaja, otsikkona Vartti kerrallaan",
+        "created_at": "2026-12-07T00:00:00Z",
+        "variants": [
+            {
+                "name": "1280",
+                "file": "images/songs/vartti-kerrallaan/video.webp",
+                "width": 1280,
+                "height": 720,
+                "bytes": 46492,
+                "sha256": "4ab4a601f34ff81de7d44337d55da20cd9b07d10451c88144d86f06ac5840df6"
+            },
+            {
+                "name": "960",
+                "file": "images/songs/vartti-kerrallaan/video-960.webp",
+                "width": 960,
+                "height": 540,
+                "bytes": 34202,
+                "sha256": "703e43c5da4ccd4e7260b8840f61bf7272064ed93f36db66b827eb6a44b12a8d"
+            },
+            {
+                "name": "social",
+                "file": "images/songs/vartti-kerrallaan/og.jpg",
+                "width": 1200,
+                "height": 630,
+                "bytes": 107529,
+                "sha256": "e9a162040796932d30ea44049a7fbaad1bc22b006060394c6ae278dce2d0d83a"
+            }
+        ]
+    },
+    "asset-katsaus-2026-10": {
+        "title": "Sähkömarkkinakatsaus lokakuu 2026: videon kansikuva",
+        "alt": "Kettu katsoo kaukoputkella syysyön tähtitaivasta, otsikkona Lokakuu 2026",
+        "created_at": "2026-11-06T00:00:00Z",
+        "variants": [
+            {
+                "name": "1280",
+                "file": "images/market-reviews/2026-10/video.webp",
+                "width": 1280,
+                "height": 720,
+                "bytes": 130162,
+                "sha256": "e57a67ac5ea122aa3949153b44dcaad52dc1246844453d076e8753ba2cffe269"
+            },
+            {
+                "name": "960",
+                "file": "images/market-reviews/2026-10/video-960.webp",
+                "width": 960,
+                "height": 540,
+                "bytes": 79912,
+                "sha256": "2cf9c0d05e8c0a46bf638bbb8bed830d5e0b1406b164cd656b0e95d0274e435d"
+            }
+        ]
+    },
+    "asset-katsaus-2026-11": {
+        "title": "Sähkömarkkinakatsaus marraskuu 2026: videon kansikuva",
+        "alt": "Kettu katsoo kaukoputkella syysyön tähtitaivasta, otsikkona Marraskuu 2026",
+        "created_at": "2026-12-05T00:00:00Z",
+        "variants": [
+            {
+                "name": "1280",
+                "file": "images/market-reviews/2026-11/video.webp",
+                "width": 1280,
+                "height": 720,
+                "bytes": 137266,
+                "sha256": "94ee59c451d118e0099e604698549fcb8a64566730915e0eff2aa1133d05c57a"
+            },
+            {
+                "name": "960",
+                "file": "images/market-reviews/2026-11/video-960.webp",
+                "width": 960,
+                "height": 540,
+                "bytes": 85580,
+                "sha256": "095a19d5b8a6103669aa180a57056cd319ef4eecf14922c7866feada3beb4d54"
+            }
+        ]
+    }
+}

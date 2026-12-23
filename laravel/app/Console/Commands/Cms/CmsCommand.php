@@ -111,27 +111,39 @@ abstract class CmsCommand extends Command
     }
 
     /** @return array<string, mixed> */
-    private function readRequest(): array
+    protected function readRequest(): array
+    {
+        return $this->decodeRequest($this->stdin(static::MAX_REQUEST_BYTES));
+    }
+
+    final protected function stdin(int $maxBytes): string
     {
         $stream = $this->input instanceof StreamableInputInterface ? $this->input->getStream() : null;
         // Without a pipe there is no request; do not wait for a person to type one.
         if ($stream === null && stream_isatty(STDIN)) {
-            return [];
+            return '';
         }
-        $json = (string) stream_get_contents($stream ?? STDIN, static::MAX_REQUEST_BYTES + 1);
-        if (strlen($json) > static::MAX_REQUEST_BYTES) {
-            throw new CmsException(CmsError::InvalidRequest, 'The request is larger than '.static::MAX_REQUEST_BYTES.' bytes.');
+        $content = (string) stream_get_contents($stream ?? STDIN, $maxBytes + 1);
+        if (strlen($content) > $maxBytes) {
+            throw new CmsException(CmsError::InvalidRequest, "The input is larger than {$maxBytes} bytes.");
         }
+
+        return $content;
+    }
+
+    /** @return array<string, mixed> */
+    final protected function decodeRequest(string $json): array
+    {
         if (trim($json) === '') {
             return [];
         }
         if (! str_starts_with(ltrim($json), '{')) {
-            throw new CmsException(CmsError::InvalidRequest, 'The request on stdin must be one JSON object.');
+            throw new CmsException(CmsError::InvalidRequest, 'The request must be one JSON object.');
         }
         try {
             return json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw new CmsException(CmsError::InvalidRequest, 'The request on stdin is not valid JSON: '.$exception->getMessage().'.');
+            throw new CmsException(CmsError::InvalidRequest, 'The request is not valid JSON: '.$exception->getMessage().'.');
         }
     }
 

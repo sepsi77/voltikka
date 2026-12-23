@@ -54,7 +54,7 @@ final class DocumentSchema
             'seo_title' => Field::text(120),
             'seo_description' => Field::text(320),
             'social_image' => Field::object([
-                'asset_id' => Field::reference('asset'),
+                'asset_id' => Field::reference('social_asset')->note('An asset with a "social" variant.'),
                 'alt' => Field::text(300),
             ])->optional(),
             'published_on' => Field::date()->optional(),
@@ -131,7 +131,7 @@ final class DocumentSchema
             ],
             'image' => [
                 'asset_id' => Field::reference('asset'),
-                'alt' => Field::text(300)->optional()->note('Overrides the alt text of the asset.'),
+                'alt' => Field::text(300)->optional()->note('Without it, the save stores the default alt text of the asset here, unless the image is decorative.'),
                 'caption' => Field::inline(500)->optional(),
                 'decorative' => Field::boolean()->optional(),
             ],

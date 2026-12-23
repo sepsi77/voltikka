@@ -272,7 +272,7 @@ php artisan retail-premiums:cross-check           # Read-only: compare fixed-ter
 php artisan retail-premiums:calibrate             # Read-only: measure market-reset pass-through (beta) per company and cadence
 
 # Content management (VOL-62, in progress; JSON on stdin and stdout, see laravel/app/Services/Cms/AGENTS.md)
-echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore
+echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore and cms:media-upload|list|show|update|download
 
 # Utilities
 php artisan logos:optimize           # Optimize company logos to WebP

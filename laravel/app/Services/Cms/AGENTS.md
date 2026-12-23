@@ -4,9 +4,9 @@ Articles, categories and monthly reviews as data. Agents are the main users (JSO
 Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltikka`,
 `tasks/VOL-62/plan.md` and `tasks/VOL-62/architecture.md`.
 
-Built so far: content identity, revisions, history, compare, restore, the document schema and the
-private CLI operations. Not built yet: publication and public URLs, rendering and preview, media,
-review imports, Filament. Nothing here changes a public page yet.
+Built so far: content identity, revisions, history, compare, restore, the document schema, the
+private CLI operations and the media library. Not built yet: publication and public URLs, rendering and
+preview, review imports, Filament. Nothing here changes a public page yet.
 
 ## Files
 
@@ -47,7 +47,7 @@ review imports, Filament. Nothing here changes a public page yet.
 - **Limit: 512 KiB for one encoded document**, 300 blocks, and a limit for each field. A longer value is
   refused with a message, never cut.
 - **Unknown means refused.** An unknown field, block type, widget, link form or reference kind is an
-  error. A reference kind without a registered checker (now `asset` and `review_bundle`) is refused
+  error. A reference kind without a registered checker (now `review_bundle`) is refused
   too. A new slice registers its checker in `AppServiceProvider` (`ReferenceCheckers`).
 - **Widgets take no input** and appear at most once. Add an id to `Widgets` only together with its
   component. Categories and reviews take no widgets; a published review is frozen.
@@ -64,6 +64,40 @@ review imports, Filament. Nothing here changes a public page yet.
 - A draft can refer to another draft. Category cycles, slug and month collisions and the public state of
   references are publication checks: they need the current paths, which a save does not decide.
 - Every `cms_*` table is outside the local production sync (`DevelopmentDatabase`), by prefix.
+
+## Media
+
+`Media/`: `AssetRepository` (the only reader), `ImageProcessor`, `BundledAssets`, `AssetReferences`,
+`AssetMetadata`, `AssetView`. Writers: `Actions/UploadAsset`, `Actions/UpdateAsset`. Public files:
+`app/Http/Controllers/Cms/MediaController.php`.
+
+- **Files are rows** (`cms_asset_variants.data`, MEDIUMBLOB), so the database backup holds them. On
+  2026-12-23 a dump with the options of the backup package and the MariaDB client of the production image,
+  restored into another MySQL 9.7 database, kept every hash. No `--hex-blob` is necessary.
+- **The upload itself is not stored.** Each variant is encoded again from the pixels, after the EXIF
+  rotation, so no metadata or foreign bytes get through. Colour profiles are dropped too: use sRGB files.
+  Variants: WebP at 1280 and 960 px, never enlarged (a smaller image has one variant at its own width),
+  and `social`, a cropped 1200 × 630 JPEG, only from a source of at least that size. `social_image` takes
+  only an asset with that variant (reference kind `social_asset`).
+- **The header is checked before the decode** (kind, 24 megapixels, 10,000 px a side), because a small file
+  can decode to a huge bitmap. The processor raises the memory limit to 512 MB for its process.
+- The SHA-256 of the upload is unique: the same file returns the existing asset (`repeated: true`) with its
+  own metadata. Files never change and nothing is deleted, because an old revision can need them.
+- **A library edit never changes a page.** `DocumentValidator` copies the default alt text into an image
+  block that has none (unless it is `decorative`), so a revision holds its complete text and the renderer
+  needs no fallback. The caption of an asset is only a suggestion; a page shows only the block's caption.
+- `ContentWriter` writes `cms_revision_assets` for every stored revision. `AssetReferences` finds the
+  fields by the name suffix `asset_id`; a new asset field must keep it (tested).
+- **`/media/{asset}/{variant}.webp|jpg` answers only while a published revision refers to the asset**
+  (`cms_contents.published_revision_id`), and otherwise the same 404 as for an unknown id. `private,
+  no-cache` with an ETag: each use asks again and Cloudflare keeps no copy, so a file is gone at once after
+  its last published use. Do not add a long max-age.
+- Rendering: `CmsAsset::pictures()` (widest first: src and srcset), `social()`, `CmsAssetVariant::url()`.
+  A preview uses `AssetRepository::dataUri()`, because the public address of a private file is a 404.
+- **Bundled assets** (`resources/cms/bundled/media/assets.json`) give bundled content its existing files
+  under `public/`. The id starts with `asset-`; `url()` is the static address, so the page keeps its image
+  URLs, and the file is always public. They have no rows and cannot be edited. The file states size and
+  hash of each variant; a test compares them with the files.
 
 ## CLI
 
@@ -82,6 +116,11 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:history` | `id` |
 | `cms:compare` | `id`, `from`, `to` |
 | `cms:restore` | `id`, `revision`, `expected_version` |
+| `cms:media-upload` | `file` (base64), `title`, `alt`, `caption?` |
+| `cms:media-list` | `query?`, `limit?` |
+| `cms:media-show` | `id` (also returns `public` and `used_by`) |
+| `cms:media-update` | `id`, `expected_version`, `title`, `alt`, `caption?` (replaces all three) |
+| `cms:media-download` | `id`, `variant?` (returns `file` in base64) |
 
 Every write also needs `actor {name, session, assignment}` and `environment`, which must equal the
 environment of the application. A command with `ACCESS = PUBLISH` needs `authority: "publish"` too. These
@@ -101,6 +140,9 @@ php artisan cms:save < /tmp/create.json          # → id, version 1
 echo '{"id": "<id>"}' | php artisan cms:show     # change the document, then save it with expected_version
 echo '{"id": "<id>", "from": 1, "to": "working"}' | php artisan cms:compare
 echo '{"id": "<id>"}' | php artisan cms:history
+# An image without base64: stdin is the file, the JSON is an option.
+php artisan cms:media-upload --stdin-binary < kuva.png --request='{"environment": "local",
+ "actor": {"name": "Claude", "session": "<session>", "assignment": "VOL-…"}, "title": "Kettu", "alt": "Kettu lukee mittaria"}'
 ```
 
 Deployed application: `ssh breezily-vps docker exec -i <web container> php artisan cms:show < request.json`

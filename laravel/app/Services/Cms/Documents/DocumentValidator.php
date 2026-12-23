@@ -3,11 +3,15 @@
 namespace App\Services\Cms\Documents;
 
 use App\Services\Cms\CmsException;
+use App\Services\Cms\Media\AssetRepository;
 
 /** Checks one complete document of a content type and returns it in its stored form. */
 final class DocumentValidator
 {
-    public function __construct(private readonly FieldValidator $fields) {}
+    public function __construct(
+        private readonly FieldValidator $fields,
+        private readonly AssetRepository $assets,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -23,12 +27,30 @@ final class DocumentValidator
             throw CmsException::invalid($errors);
         }
 
+        $valid['blocks'] = array_map($this->withAltText(...), $valid['blocks']);
         $bytes = strlen(json_encode($valid, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
         if ($bytes > DocumentSchema::MAX_BYTES) {
             throw CmsException::invalid([], "The document is {$bytes} bytes; the limit is ".DocumentSchema::MAX_BYTES.'.');
         }
 
         return $valid;
+    }
+
+    /**
+     * Copies the default alt text of the asset into an image block that has none. So a revision
+     * holds its complete text, and a later edit in the library cannot change a published page.
+     *
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    private function withAltText(array $block): array
+    {
+        if ($block['type'] !== 'image' || isset($block['alt']) || ($block['decorative'] ?? false)) {
+            return $block;
+        }
+
+        // Before the other optional fields, as the schema orders them.
+        return array_slice($block, 0, 3) + ['alt' => $this->assets->findOrFail($block['asset_id'])->alt] + $block;
     }
 
     /**

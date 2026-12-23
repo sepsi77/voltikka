@@ -11,11 +11,12 @@ trait RunsCmsCommands
 {
     /**
      * @param  array<string, mixed>|string  $request
+     * @param  array<string, mixed>  $options  command options, such as --request
      * @return array<string, mixed> the `data` of a successful result
      */
-    protected function cms(string $command, array|string $request = []): array
+    protected function cms(string $command, array|string $request = [], array $options = []): array
     {
-        [$exit, $result] = $this->runCms($command, $request);
+        [$exit, $result] = $this->runCms($command, $request, $options);
         $this->assertSame([0, true], [$exit, $result['ok']], json_encode($result, JSON_UNESCAPED_UNICODE));
 
         return $result['data'];
@@ -23,11 +24,12 @@ trait RunsCmsCommands
 
     /**
      * @param  array<string, mixed>|string  $request
+     * @param  array<string, mixed>  $options  command options, such as --request
      * @return array<string, mixed> the `error` of a failed result
      */
-    protected function cmsError(string $command, array|string $request = []): array
+    protected function cmsError(string $command, array|string $request = [], array $options = []): array
     {
-        [$exit, $result] = $this->runCms($command, $request);
+        [$exit, $result] = $this->runCms($command, $request, $options);
         $this->assertSame([1, false], [$exit, $result['ok']], json_encode($result, JSON_UNESCAPED_UNICODE));
 
         return $result['error'];
@@ -66,14 +68,15 @@ trait RunsCmsCommands
 
     /**
      * @param  array<string, mixed>|string  $request
+     * @param  array<string, mixed>  $options
      * @return array{int, array<string, mixed>}
      */
-    private function runCms(string $command, array|string $request): array
+    private function runCms(string $command, array|string $request, array $options = []): array
     {
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, is_string($request) ? $request : json_encode((object) $request));
         rewind($stream);
-        $input = new ArrayInput(['command' => $command]);
+        $input = new ArrayInput(['command' => $command, ...$options]);
         $input->setStream($stream);
         $output = new BufferedOutput;
         $exit = $this->app->make(Kernel::class)->handle($input, $output);

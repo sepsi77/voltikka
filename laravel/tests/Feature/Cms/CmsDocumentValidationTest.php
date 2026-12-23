@@ -120,13 +120,14 @@ class CmsDocumentValidationTest extends TestCase
         $this->assertSame(['featured_article_ids[1]'], array_keys($featured(['article-guide', 'article-guide'])));
     }
 
-    public function test_a_reference_without_a_checker_is_refused(): void
+    public function test_an_unknown_reference_is_refused(): void
     {
         $image = self::validBlocks()['image'];
         $article = $this->article(['social_image' => ['asset_id' => 'asset-1', 'alt' => 'x'], 'blocks' => [$image]]);
         $review = [...$this->documentOf(CmsContent::TYPE_REVIEW), 'bundle_id' => 'bundle-1'];
 
         $this->assertSame(['social_image.asset_id', 'blocks[0].asset_id'], array_keys($this->errors($article)));
+        // No checker is registered for review bundles yet.
         $this->assertSame(['bundle_id'], array_keys($this->errors($review, CmsContent::TYPE_REVIEW)));
         // No lead widget has a component yet.
         $this->assertSame(['lead_widget'], array_keys($this->errors($this->article(['lead_widget' => 'market-conclusion']))));
@@ -227,7 +228,7 @@ class CmsDocumentValidationTest extends TestCase
         return [];
     }
 
-    /** The media and review checkers come with their own code; here they accept every id. */
+    /** The media and review checkers have their own tests; here they accept every id. */
     private function acceptAssetsAndBundles(): void
     {
         $this->app->bind(ReferenceCheckers::class, fn ($app) => new ReferenceCheckers([
