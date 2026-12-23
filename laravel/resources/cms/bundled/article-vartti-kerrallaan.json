@@ -1,0 +1,250 @@
+{
+    "id": "article-vartti-kerrallaan",
+    "type": "article",
+    "paths": {
+        "current": "/artikkeli/vartti-kerrallaan",
+        "aliases": [
+            "/vartti-kerrallaan"
+        ]
+    },
+    "published_at": "2026-12-07T10:00:00Z",
+    "document": {
+        "title": "Vartti kerrallaan",
+        "lead": "Rakkauslaulu pörssisähkölle, joka herättää kolmelta pesemään pyykkiä, pimentää talon hintapiikin aikaan ja joskus jopa maksaa sinulle. Mutta keskimäärin, kulta, se on halvempi.",
+        "kicker": "Voltikan musiikkivideo",
+        "slug": "vartti-kerrallaan",
+        "seo_title": "Vartti kerrallaan – laulu pörssisähköstä: video ja sanat | Voltikka",
+        "seo_description": "Vartti kerrallaan on Voltikan rakkauslaulu pörssisähkölle. Katso musiikkivideo, lue sanat ja mistä laulun hintapiikit, nollahinnat ja Estlink 2 kertovat.",
+        "social_image": {
+            "asset_id": "asset-vartti-kerrallaan",
+            "alt": "Piirretty pörssisähkön hintapylväs ja villapaitainen laulaja, otsikkona Vartti kerrallaan"
+        },
+        "secondary_category_ids": [],
+        "blocks": [
+            {
+                "id": "musiikkivideo",
+                "type": "video",
+                "youtube_id": "IGBJ1NcPGkI",
+                "title": "Vartti kerrallaan – laulu pörssisähköstä (musiikkivideo)",
+                "uploaded_on": "2026-12-07",
+                "duration": "PT3M30S",
+                "duration_label": "3:30",
+                "poster_asset_id": "asset-vartti-kerrallaan",
+                "caption": "Musiikkivideo, 3 min 30 s. Video toistuu YouTubesta, kun painat sitä.",
+                "player_label": "Vartti kerrallaan"
+            },
+            {
+                "id": "johdanto",
+                "type": "prose",
+                "markdown": "**Vartti kerrallaan** kertoo ihmisestä, joka elää pörssisähkön tahdissa. Hän katsoo huomisen hinnat heti, kun ne julkaistaan, pesee pyykit yöllä ja lämmittää varaajan, kun hinta painuu nollaan. Jokainen säe viittaa johonkin, minkä pörssisähkön käyttäjä tunnistaa: Olkiluoto 3:n katkoihin, tammikuun 2024 ennätyshintaan ja Estlink 2:n katkeamiseen jouluna 2024."
+            },
+            {
+                "id": "sanat",
+                "type": "heading",
+                "level": 2,
+                "text": "Sanat",
+                "anchor": "sanat"
+            },
+            {
+                "id": "laulun-sanat",
+                "type": "lyrics",
+                "stanzas": [
+                    {
+                        "label": "Säkeistö 1",
+                        "lines": [
+                            "Mä nään sun käyrässä piikin taas,",
+                            "pakkasta kolmekymmentä ja tyyntä koko maas.",
+                            "Huomisen hinnat tuli vähän ennen kahta,",
+                            "mä päivitän sivua, en sille mitään mahda.",
+                            "Lattialämmitys pois ja villasukat jalkaan,",
+                            "sä päätät, milloin mä syön ja milloin meen saunaan.",
+                            "Olkiluoto kolme, älä laukea nyt."
+                        ]
+                    },
+                    {
+                        "label": "Kertosäe",
+                        "lines": [
+                            "Mä elän vartin kerrallaan,",
+                            "pyykit pyörii kolmelta, kun muut nukkuu vaan.",
+                            "Varaaja kuumaksi, kun hinta painuu nollaan,",
+                            "Home Assistant valvoo, kun mä nukahdan.",
+                            "Kun hinta menee miinukselle, mulle maksetaan",
+                            "(paitsi siirto ja vero) – mä elän vartin kerrallaan."
+                        ]
+                    },
+                    {
+                        "label": "Säkeistö 2",
+                        "lines": [
+                            "Meil oli leuto syksy ja vettä tekoaltaissa,",
+                            "mut hydrologinen tase kääntyi, ja nyt ollaan pulassa.",
+                            "Forsmark on huollossa ja Fenno-Skan on poikki,",
+                            "mä luen tuuliennustetta kuin horoskooppii.",
+                            "Mä katson tuulivoiman tuotantoa Fingridin sivulta.",
+                            "Tuuli, puhalla mulle vielä."
+                        ]
+                    },
+                    {
+                        "label": "Kertosäe",
+                        "lines": [
+                            "Mä elän vartin kerrallaan,",
+                            "sähköauto latautuu, kun Suomi nukkuu vaan.",
+                            "Viides tammikuuta, kello seitsemän illalla,",
+                            "kaks euroo kolkytviis, ja mä istuin pimeällä.",
+                            "Se on kilowattitunti, ei kilowatti, muistakaa –",
+                            "mä elän vartin kerrallaan."
+                        ]
+                    },
+                    {
+                        "label": "Säkeistö 3",
+                        "lines": [
+                            "Joulupäivänä yks tankkeri hukkas ankkurin,",
+                            "se raahas Suomenlahden pohjaa, ja Estlink kakkonen katkes.",
+                            "Tallinnassa neljätoista senttiä, Helsingissä nolla,",
+                            "mä lämmitin saunan kolme kertaa päivässä.",
+                            "Ihan vahingossa, tietty – niinhän ne aina sanoo.",
+                            "Fingrid, pidä valot päällä."
+                        ]
+                    },
+                    {
+                        "label": "Kertosäe",
+                        "lines": [
+                            "Mä elän vartin kerrallaan,",
+                            "naapuri lukitsi kiinteän ja nukkuu rauhassaan.",
+                            "Vuoden yli mä maksan vähemmän kuin se,",
+                            "mut pakkasyönä naapuri nauraa, ja mä palelen.",
+                            "Mä elän vartin kerrallaan."
+                        ]
+                    },
+                    {
+                        "label": "Väliosa",
+                        "lines": [
+                            "Mä annoin sulle mun yöt ja mun saunavuorot,",
+                            "sä annoit mulle nollat, miinukset ja huiput.",
+                            "Mä en vaihda kiinteään, vaikka sä satutat,",
+                            "koska keskimäärin, kulta, sä oot halvempi."
+                        ]
+                    },
+                    {
+                        "label": "Viimeinen kertosäe",
+                        "lines": [
+                            "Mä elän vartin kerrallaan,",
+                            "pyykit pyörii kolmelta, kun muut nukkuu vaan.",
+                            "Varaaja kuumaksi, kun hinta painuu nollaan,",
+                            "Home Assistant valvoo, kun mä nukahdan.",
+                            "Kun hinta menee miinukselle, mulle maksetaan",
+                            "(paitsi siirto ja vero) – mä elän vartin kerrallaan."
+                        ]
+                    },
+                    {
+                        "label": "Loppu",
+                        "lines": [
+                            "Mitä tammikuu maksaa? Sitä ei kukaan tiedä.",
+                            "Futuurit kuiskaa jotain… mä elän vartin kerrallaan."
+                        ]
+                    }
+                ],
+                "recording": {
+                    "name": "Vartti kerrallaan",
+                    "duration": "PT3M25S",
+                    "published_on": "2026-12-07"
+                }
+            },
+            {
+                "id": "mista-laulu-kertoo",
+                "type": "heading",
+                "level": 2,
+                "text": "Mistä laulu kertoo",
+                "anchor": "mista-laulu-kertoo"
+            },
+            {
+                "id": "selitykset",
+                "type": "definitions",
+                "items": [
+                    {
+                        "term": "”Mä elän vartin kerrallaan”",
+                        "markdown": "Pörssisähkön hinta vaihtuu 15 minuutin välein. Vartin hinnat tulivat sähköpörssiin lokakuussa 2025, ja sitä ennen hinta vaihtui kerran tunnissa."
+                    },
+                    {
+                        "term": "”Huomisen hinnat tuli vähän ennen kahta”",
+                        "markdown": "Seuraavan vuorokauden pörssihinnat julkaistaan iltapäivällä vähän ennen kello kahta Suomen aikaa, ja [pörssisähkön hinta -sivulla](/spot-price) ne näkyvät pian sen jälkeen."
+                    },
+                    {
+                        "term": "”Olkiluoto kolme, älä laukea nyt”",
+                        "markdown": "Olkiluoto 3 on Suomen suurin voimala, noin 1 600 megawattia. Kun se irtoaa verkosta yllättäen kesken pakkasjakson, seuraava pörssihuutokauppa hinnoittelee katkon ja hinnat nousevat jyrkästi. Jo julkaistut hinnat eivät enää muutu."
+                    },
+                    {
+                        "term": "”Hydrologinen tase kääntyi”",
+                        "markdown": "Hydrologinen tase kertoo, paljonko Pohjoismaiden vesivarastoissa, lumessa ja maaperässä on vettä normaaliin verrattuna. Kun tase on miinuksella, vesivoimaa on vähemmän ja sähkö kallistuu myös Suomessa."
+                    },
+                    {
+                        "term": "”Forsmark on huollossa ja Fenno-Skan on poikki”",
+                        "markdown": "Forsmark on Ruotsin ydinvoimala, ja Fenno-Skan on Suomen ja Ruotsin välinen merikaapeliyhteys. Kun Ruotsin ydinvoimaa tai siirtoyhteyksiä on poissa, Suomeen tulee vähemmän halpaa sähköä Ruotsista ja hinta nousee."
+                    },
+                    {
+                        "term": "”Viides tammikuuta, kello seitsemän illalla, kaks euroo kolkytviis”",
+                        "markdown": "5.1.2024 kello 19–20 pörssisähkö maksoi 189,6 senttiä kilowattitunnilta ilman arvonlisäveroa, eli 2,35 euroa silloisella 24 prosentin arvonlisäverolla. Se on kallein tunti Voltikan hintahistoriassa, joka alkaa vuodesta 2022."
+                    },
+                    {
+                        "term": "”Se on kilowattitunti, ei kilowatti”",
+                        "markdown": "Sähkön hinta ilmoitetaan kilowattitunnilta (kWh) eli käytetyn energian mukaan. Kilowatti (kW) on teho: 8 kilowatin kiuas käyttää tunnissa 8 kilowattituntia."
+                    },
+                    {
+                        "term": "”Joulupäivänä yks tankkeri hukkas ankkurin”",
+                        "markdown": "Joulupäivänä 2024 Suomen ja Viron välinen Estlink 2 -kaapeli katkesi, kun tankkerin ankkuri raahasi Suomenlahden pohjaa. Ilman yhteyttä hinnat erkanivat: 27.12.2024 sähkö maksoi Suomessa keskimäärin 0,26 senttiä ja Virossa 14,1 senttiä kilowattitunnilta (alv 0)."
+                    },
+                    {
+                        "term": "”Kun hinta menee miinukselle, mulle maksetaan (paitsi siirto ja vero)”",
+                        "markdown": "Pörssihinta voi olla negatiivinen, kun tuulivoimaa on tarjolla enemmän kuin kulutusta. Pörssisähkösopimuksessa se pienentää laskua, mutta siirtomaksu, sähkövero ja sopimuksen marginaali maksetaan silti. Matalin hinta Voltikan historiassa on −50 senttiä kilowattitunnilta ilman arvonlisäveroa. Se oli voimassa kymmenen tuntia 24.11.2023 kello 15 alkaen, kun yksi markkinaosapuoli teki virheellisen tarjouksen."
+                    },
+                    {
+                        "term": "”Home Assistant valvoo, kun mä nukahdan”",
+                        "markdown": "Home Assistant on avoimen lähdekoodin kotiautomaatio. Sillä voi ohjata varaajan, lämmityksen ja sähköauton latauksen halvimmille varteille, eikä kenenkään tarvitse valvoa öitä."
+                    },
+                    {
+                        "term": "”Vuoden yli mä maksan vähemmän kuin se, mut pakkasyönä naapuri nauraa”",
+                        "markdown": "Tässä on pörssisähkön ja kiinteän hinnan valinta yhdessä säkeessä. Pitkällä aikavälillä pörssisähkö on ollut kiinteää halvempi, mutta kylmä talvi on sen riski: pakkasjakson piikit osuvat juuri silloin, kun kulutus on suurimmillaan. Kiinteä hinta antaa varmuuden, ja siitä maksetaan. Katso ajantasainen vertailu: [Kannattaako pörssisähkö?](cms:article-kannattaako-porssisahko)"
+                    },
+                    {
+                        "term": "”Futuurit kuiskaa jotain”",
+                        "markdown": "Sähköfutuureilla käydään kauppaa tulevien kuukausien sähköstä. Niiden hinnat ovat markkinan paras arvio siitä, mitä tammikuu maksaa, mutta pakkanen ja tuuli ratkaisevat lopullisen hinnan."
+                    }
+                ]
+            },
+            {
+                "id": "tekijat",
+                "type": "heading",
+                "level": 2,
+                "text": "Tekijät",
+                "anchor": "tekijat"
+            },
+            {
+                "id": "tekijatiedot",
+                "type": "prose",
+                "markdown": "Sanat ja animaatio ovat Voltikan. Musiikki ja laulu on tehty tekoälyllä (Suno). Video julkaistiin 7.12.2026 [Voltikan YouTube-kanavalla](https://www.youtube.com/watch?v=IGBJ1NcPGkI), ja kappaleesta on myös lyhyempi [pystyversio Shortsina](https://www.youtube.com/shorts/Sgte0-MDJAY)."
+            },
+            {
+                "id": "lue-lisaa",
+                "type": "links",
+                "title": "Lue lisää",
+                "items": [
+                    {
+                        "label": "Pörssisähkön hinta tänään",
+                        "href": "/spot-price"
+                    },
+                    {
+                        "label": "Pörssisähkösopimukset",
+                        "href": "/sahkosopimus/porssisahko"
+                    },
+                    {
+                        "label": "Kannattaako pörssisähkö?",
+                        "href": "cms:article-kannattaako-porssisahko"
+                    },
+                    {
+                        "label": "Sähkömarkkinakatsaus",
+                        "href": "/markkinakatsaus"
+                    }
+                ]
+            }
+        ]
+    }
+}

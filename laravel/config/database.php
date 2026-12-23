@@ -41,6 +41,8 @@ return [
             'busy_timeout' => null,
             'journal_mode' => null,
             'synchronous' => null,
+            // A failed write must not put document text or personal data into a log or Sentry.
+            'mask_bindings_in_exception_messages' => true,
         ],
 
         // press-db journalist database (VOL-51). The Python press-db worker owns and writes this
@@ -54,6 +56,7 @@ return [
             'busy_timeout' => 5000,
             'journal_mode' => null,
             'synchronous' => null,
+            'mask_bindings_in_exception_messages' => true,
             'options' => env('PRESS_DB_DATABASE') !== ':memory:' && class_exists(Sqlite::class)
                 ? [Sqlite::ATTR_OPEN_FLAGS => Sqlite::OPEN_READONLY]
                 : [],
@@ -74,6 +77,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            'mask_bindings_in_exception_messages' => true,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 // PHP 8.4+ deprecated PDO::MYSQL_ATTR_SSL_CA (value 1009), use Pdo\Mysql::ATTR_SSL_CA instead
                 (defined('Pdo\Mysql::ATTR_SSL_CA') ? constant('Pdo\Mysql::ATTR_SSL_CA') : 1009) => env('MYSQL_ATTR_SSL_CA'),

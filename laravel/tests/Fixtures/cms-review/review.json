@@ -1,0 +1,267 @@
+{
+  "month": "2026-12",
+  "title": "Leuto harjoituskuu, tasainen talvi",
+  "lead": "Tämä katsaus on keksitty testiä varten.",
+  "seo_description": "Keksitty katsaus testiä varten.",
+  "teaser": "Harjoituskuu oli leuto, ja talvi on tasainen.",
+  "published_on": "2026-12-05",
+  "next_on": "2027-01-08",
+  "corrections": [],
+  "blocks": [
+    {
+      "id": "score",
+      "type": "key_figures",
+      "title": "Keksitty hinta, alv 25,5 %",
+      "items": [
+        {
+          "label": "Harjoituskuu, toteutunut",
+          "value": "7,77 c",
+          "note": "−12 % edelliskuusta",
+          "tone": "spot"
+        },
+        {
+          "label": "Tuleva talvi, odotus",
+          "value": "8–9 c",
+          "note": "Keksitty odotus",
+          "tone": "high"
+        },
+        {
+          "label": "Tuleva kesä, odotus",
+          "value": "4–5 c",
+          "note": "Kesä pysyy halpana",
+          "tone": "saving"
+        }
+      ]
+    },
+    {
+      "id": "h-talvi",
+      "type": "heading",
+      "level": 2,
+      "text": "Harjoitustalven näkymä",
+      "anchor": "talvi"
+    },
+    {
+      "id": "stance",
+      "type": "callout",
+      "style": "stance",
+      "title": "Harjoitustalvesta tulee leuto, ja syitä on kaksi."
+    },
+    {
+      "id": "reasons",
+      "type": "prose",
+      "markdown": "1. Keksityt altaat ovat **täynnä**.\n2. Keksitty voimala käy täydellä teholla.\n\nHarjoituskuussa tuuli oli tavallista."
+    },
+    {
+      "id": "fig-1",
+      "type": "review_figure",
+      "number": 1,
+      "caption": "Keksitty energia ja sähkövero kuukaudessa.",
+      "alt": "Keksitty finding: talvi on kallein."
+    },
+    {
+      "id": "h-sahkolammitteinen-pientalo",
+      "type": "heading",
+      "level": 2,
+      "text": "Sähkölämmitteinen pientalo",
+      "anchor": "sahkolammitteinen-pientalo",
+      "home": {
+        "art": "home-house",
+        "kwh": 11100
+      }
+    },
+    {
+      "id": "advice-1",
+      "type": "callout",
+      "style": "advice",
+      "title": "Pysy harjoituksessa pörssisähkössä.",
+      "markdown": "Kiinteä hinta antaa varmuuden."
+    },
+    {
+      "id": "compare",
+      "type": "table",
+      "style": "compare",
+      "caption": "Keksityt kulut",
+      "headers": [
+        "Energia + vero",
+        "Pörssisähkö",
+        "Kiinteä 12 kk",
+        "Ero"
+      ],
+      "rows": [
+        [
+          "Joulu–maaliskuu *kylmänä talvena*",
+          "901 € *955 €*",
+          "934 € *969 €*",
+          "Pörssisähkö noin 33 € halvempi"
+        ],
+        [
+          "Huhti–marraskuu",
+          "486 €",
+          "451 €",
+          "Pörssisähkö noin 35 € kalliimpi"
+        ],
+        [
+          "**Koko vuosi**",
+          "1 387 €",
+          "1 385 €",
+          "Pörssisähkö noin 2 € kalliimpi"
+        ]
+      ]
+    },
+    {
+      "id": "shift",
+      "type": "callout",
+      "style": "note",
+      "title": "Jos siirrät kulutusta halvoille tunneille",
+      "markdown": "Säästät noin 11 € vuodessa."
+    },
+    {
+      "id": "quarterly",
+      "type": "callout",
+      "style": "warning",
+      "title": "Jos sinulla on kvartaalisopimus",
+      "markdown": "Hintasi muuttuu vuodenvaihteessa."
+    },
+    {
+      "id": "cta",
+      "type": "links",
+      "style": "actions",
+      "items": [
+        {
+          "label": "Vertaa sopimuksia",
+          "href": "/sahkosopimus"
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "type": "interlude",
+      "art": "interlude-skitrip"
+    },
+    {
+      "id": "h-tarkemmat-tiedot",
+      "type": "heading",
+      "level": 2,
+      "text": "Tarkemmat tiedot: harjoituskuu",
+      "anchor": "tarkemmat-tiedot",
+      "toc_label": "Tarkemmat tiedot"
+    },
+    {
+      "id": "facts",
+      "type": "key_figures",
+      "title": "Tärkeimmät luvut",
+      "items": [
+        {
+          "label": "Pörssisähkön keksitty keskihinta",
+          "value": "7,77 c/kWh",
+          "note": "−12 % edelliskuusta."
+        },
+        {
+          "label": "Keksitty hintaindeksi",
+          "value": "17,75 c/kWh",
+          "note": "+2,9 % harjoituskuussa",
+          "tone": "high"
+        }
+      ]
+    },
+    {
+      "id": "h-mika-vaikutti",
+      "type": "heading",
+      "level": 3,
+      "text": "Mikä vaikutti sähkön hintaan",
+      "anchor": "mika-vaikutti"
+    },
+    {
+      "id": "fig-2",
+      "type": "review_figure",
+      "number": 2
+    },
+    {
+      "id": "factors",
+      "type": "table",
+      "style": "factors",
+      "caption": "Keksityt tekijät",
+      "headers": [
+        "Tekijä",
+        "Vaikutus",
+        "Selitys"
+      ],
+      "rows": [
+        [
+          "Tuulivoima",
+          "↓ Laski",
+          "Tuotanto oli keksitysti 2 TWh."
+        ],
+        [
+          "Ydinvoima",
+          "↑ Nosti",
+          "Käytettävyys oli keksitysti 80 %."
+        ],
+        [
+          "Lämpötila",
+          "– Vähäinen",
+          "Harjoituskuu oli tavallinen."
+        ]
+      ]
+    },
+    {
+      "id": "day",
+      "type": "prose",
+      "markdown": "**13.** Harjoituskuun kallein päivä."
+    },
+    {
+      "id": "h-sopimusmarkkina",
+      "type": "heading",
+      "level": 3,
+      "text": "Sopimusmarkkina",
+      "anchor": "sopimusmarkkina"
+    },
+    {
+      "id": "fig-3",
+      "type": "review_figure",
+      "number": 3,
+      "caption": "Keksityt energiahinnat päivittäin.",
+      "alt": "Keksitty indeksi nousi 0,5 c/kWh."
+    },
+    {
+      "id": "h-ennusteet",
+      "type": "heading",
+      "level": 3,
+      "text": "Ennusteet",
+      "anchor": "ennusteet"
+    },
+    {
+      "id": "forecast",
+      "type": "key_figures",
+      "items": [
+        {
+          "label": "Määräaikaiset kuun lopussa",
+          "value": "Ennallaan",
+          "note": "[Voltikan hintaennuste](/sahkosopimus/sahkon-hintaennuste)"
+        }
+      ]
+    },
+    {
+      "id": "h-nain-laskimme",
+      "type": "heading",
+      "level": 2,
+      "text": "Näin laskimme",
+      "anchor": "nain-laskimme"
+    },
+    {
+      "id": "method",
+      "type": "definitions",
+      "style": "rows",
+      "items": [
+        {
+          "term": "Mitä lasku sisältää",
+          "markdown": "Keksityn energian ja sähköveron."
+        },
+        {
+          "term": "Kodit",
+          "markdown": "Kaksi keksittyä kotia."
+        }
+      ]
+    }
+  ]
+}

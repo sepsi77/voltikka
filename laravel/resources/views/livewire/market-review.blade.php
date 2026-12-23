@@ -1,7 +1,10 @@
 {{--
     Monthly market review page shell (Paper page "Markkinakatsaus · sivu", desktop board).
-    The review body is its own frozen view: resources/views/market-reviews/<month>.blade.php.
-    It receives $review, $latest, $isLatest and $archive from this view.
+    The review body is $bodyView: the frozen view resources/views/market-reviews/<month>.blade.php, or
+    cms/review-body.blade.php for a review of the CMS. It receives $review, $latest, $isLatest and
+    $archive from this view, and $bodyData. A CMS preview (cms/review.blade.php) uses this shell with
+    $preview. A Blade condition would add Livewire's block comments to the frozen pages, plain PHP adds
+    nothing.
 --}}
 <div>
     <x-schema-markup :schemas="$jsonLdSchemas" />
@@ -23,10 +26,16 @@
         <p class="vk-lr-hero-lead">{{ $review['lead'] }}</p>
     </x-site.longread-hero>
 
+<?php if (! ($preview ?? false)) { ?>
     <x-page-action-strip />
+<?php } ?>
 
     <div class="vk-wrap vk-lr-page mr-page">
-        <x-market-review.video :video="$review['video'] ?? null" :draft="$review['draft']" />
+        <x-market-review.video
+            :video="$review['video'] ?? null"
+            :draft="$review['draft'] || ($preview ?? false)"
+            :draft-note="($preview ?? false) ? 'Esikatselu: video toistuu vain julkisella sivulla' : 'Luonnos: YouTube-tunnus puuttuu'"
+        />
 
         <nav class="vk-crumbs" aria-label="Breadcrumb">
             <ol>
@@ -45,6 +54,6 @@
             </p>
         @endunless
 
-        @include('market-reviews.'.$review['month'])
+        @include($bodyView, $bodyData)
     </div>
 </div>

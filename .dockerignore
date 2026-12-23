@@ -13,6 +13,7 @@
 !Dockerfile
 !docker-entrypoint.sh
 !supervisord.conf
+!php-uploads.ini
 !laravel
 # Temporal worker and the own S model package (tasks/temporal-orchestration/).
 !docker-worker-entrypoint.sh

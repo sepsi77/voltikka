@@ -271,9 +271,12 @@ php artisan retail-premiums:collect               # Collect per-contract retail 
 php artisan retail-premiums:cross-check           # Read-only: compare fixed-term premiums with stored legacy gap diagnostics
 php artisan retail-premiums:calibrate             # Read-only: measure market-reset pass-through (beta) per company and cadence
 
+# Content management (VOL-62, in progress; JSON on stdin and stdout, see laravel/app/Services/Cms/AGENTS.md)
+echo '{}' | php artisan cms:schema                # Operations, document types, blocks and limits; also cms:list|show|save|history|compare|restore|preview|impact|publish|unpublish and cms:media-upload|list|show|update|download, cms:review-import|review-list (a private write stores only with --apply)
+
 # Utilities
 php artisan logos:optimize           # Optimize company logos to WebP
-php artisan sitemap:generate         # Generate sitemap.xml
+php artisan sitemap:generate         # Write a copy to storage/app/sitemap.xml and clear the cached /sitemap.xml
 
 # Testing
 php artisan test
@@ -434,7 +437,7 @@ Every scheduled command that reads an external API and writes the database runs 
 - ENTSO-E A03 curves are expanded since 2026-11-01. Stored FI spot history before that date has missing hours, some hourly means from 3 of 4 quarters, and in 2022–2024 every second month holds only one day. `php artisan spot:repair-history --from=YYYY-MM --to=YYYY-MM [--apply]` repairs it (dry run by default); a production apply needs explicit approval (see `laravel/app/Services/SpotPriceImport/AGENTS.md`)
 - A published monthly figure must be frozen in its own snapshot; live Fingrid rows are corrected later
 - First edition: October 2026, published 6.11.2026 with its YouTube video (draft and figures: `market-review/editions/2026-10/`). Two layers on one page: consumers on top, "Tarkemmat tiedot" (mainly for journalists; the public heading does not name them) below
-- Public page (2026-11-06): `/markkinakatsaus` always shows the latest review and `/markkinakatsaus/YYYY-MM` one review; both are self-canonical (user decision). Each review is a frozen Blade view with its own charts and CSV; a review with `draft => true` in `laravel/config/market_reviews.php` returns 404 outside local. See `laravel/AGENTS.md` ("Monthly market review page")
+- Public page (2026-11-06): `/markkinakatsaus` always shows the latest review and `/markkinakatsaus/YYYY-MM` one review; both are self-canonical (user decision). October and November 2026 are frozen Blade views with their own charts and CSV, listed in `laravel/config/market_reviews.php` (`draft => true` returns 404 outside local). From December 2026 a review is a CMS document with an imported data bundle, published without a deploy (VOL-62; commands in `market-review/AGENTS.md`). See `laravel/AGENTS.md` ("Monthly market review page")
 
 - Writing: the site-wide rules in `## Writing rules for public copy` apply. Review-specific structure: the consumer layer gives the most space to the two house types (Datahub BE02 electrically heated, BE03 without electric heating) and a few sentences to the apartment (BE01). In the journalist layer the key-figures table holds outcome figures only, the factor table has factor, effect (raised/lowered/small) and explanation, and predictions have their own section after the contract market. Details and reasons: `market-review/decisions.md` (2026-11-06 sections)
 
@@ -581,8 +584,10 @@ unknown values instead of dropping the component.
 | `/sahkosopimus/yritykselle` | SeoContractsList | Business contracts |
 | `/spot-price` | SpotPrice | Spot price analytics |
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
-| `/vartti-kerrallaan` | VarttiKerrallaanPage | Song page of the music video (VOL-61): click-to-load YouTube embed, lyrics, what the lines refer to; root-level URL is temporary until a shared article path (VOL-62) |
-| `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local |
+| `/vartti-kerrallaan` | redirect | Former address of the song page (VOL-61): one 301 to `/artikkeli/vartti-kerrallaan` (CMS article) |
+| `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local. CMS reviews from December 2026 |
+| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62); a former path is one 301; the index is 404 while there is neither a published top-level category nor a published article without a primary category |
+| `/sahkosopimus/kannattaako-porssisahko`, `/sahkosopimus/kannattaako-maaraaikainen` | Cms\ContentPageController | Contract guides: CMS articles with a fixed path and live widgets |
 | `/postinumerolotto`, `/postinumerolotto.csv` | DefaultSupplyController, DefaultSupplyCsvController | Default-supply price and torkkumaksu by network area (VOL-77); self-canonical, any query string is noindex |
 
 ### SEO Routes
@@ -762,7 +767,7 @@ Pages include JSON-LD structured data for rich search results:
 Implementation: Each Livewire component has a `getJsonLdSchema()` method that returns the schema data, rendered via `<x-schema-markup>` component.
 
 ### Open Graph images
-Every page sends `og:image` (1200 × 630 JPEG) and `twitter:card` `summary_large_image`. By default a page passes its hero art name as `ogArt` beside `heroTone`; `App\Support\Season::ogImage()` picks `public/images/og/<art>-<season>.jpg`, else the home hero of this season, else `og/default.jpg`. A page with its own share image passes `ogImageUrl` and `ogImageAlt` instead (so far only `/vartti-kerrallaan`). The images are built by `scripts/build-design-art.sh og` (hero art + the wordmark tag); they contain no price, contract or seller. See `laravel/AGENTS.md` ("Site shell").
+Every page sends `og:image` (1200 × 630 JPEG) and `twitter:card` `summary_large_image`. By default a page passes its hero art name as `ogArt` beside `heroTone`; `App\Support\Season::ogImage()` picks `public/images/og/<art>-<season>.jpg`, else the home hero of this season, else `og/default.jpg`. A page with its own share image passes `ogImageUrl` and `ogImageAlt` instead (the song page and CMS articles with a social image). The images are built by `scripts/build-design-art.sh og` (hero art + the wordmark tag); they contain no price, contract or seller. See `laravel/AGENTS.md` ("Site shell").
 
 ### Filter Links (Dual Behavior)
 The visible pricing-type choices (`resources/views/partials/pricing-bucket-pills.blade.php`) have dual behavior for SEO optimization:

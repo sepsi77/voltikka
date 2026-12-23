@@ -2,14 +2,17 @@
 
 namespace App\Livewire;
 
+use App\Services\Cms\Rendering\RenderContext;
+use App\Services\Cms\Rendering\ReviewPage;
 use App\Support\MarketReviews;
 use Livewire\Component;
 
 /**
  * Monthly market review (/markkinakatsaus and /markkinakatsaus/YYYY-MM).
  *
- * The page shell (hero, archive, notice) is shared; the body of each review is its own frozen
- * Blade view, resources/views/market-reviews/<month>.blade.php. See config/market_reviews.php.
+ * The page shell (hero, archive, notice) is shared. The body is the document of a CMS review
+ * (ReviewPage), or for the editions in config/market_reviews.php their own frozen Blade view,
+ * resources/views/market-reviews/<month>.blade.php.
  */
 class MarketReview extends Component
 {
@@ -26,7 +29,6 @@ class MarketReview extends Component
     public function render()
     {
         $review = MarketReviews::find($this->month);
-        $label = mb_strtolower($review['label']);
         $latest = MarketReviews::latest();
         $isLatestUrl = request()->is('markkinakatsaus');
         $url = config('app.url').($isLatestUrl ? '/markkinakatsaus' : '/markkinakatsaus/'.$review['month']);
@@ -40,11 +42,15 @@ class MarketReview extends Component
                 fn (array $other) => $other['month'] !== $review['month'],
             )),
             'jsonLdSchemas' => array_values(array_filter([
-                $this->jsonLdSchema($review, $label, $url),
-                $this->videoSchema($review, $label),
+                $this->jsonLdSchema($review, $url),
+                $this->videoSchema($review),
             ])),
+            'bodyView' => isset($review['document']) ? ReviewPage::BODY : 'market-reviews.'.$review['month'],
+            'bodyData' => isset($review['document'])
+                ? app(ReviewPage::class)->body($review['document'], RenderContext::forPublic())
+                : [],
         ])->layout('layouts.app', [
-            'title' => "Sähkömarkkinakatsaus {$label}: {$review['title']} | Voltikka",
+            'title' => ReviewPage::title($review).' | Voltikka',
             'metaDescription' => $review['description'],
             // Both URLs are self-canonical (user decision 2026-11-06).
             'canonical' => $url,
@@ -58,7 +64,7 @@ class MarketReview extends Component
      * @param  array<string, mixed>  $review
      * @return array<string, mixed>|null
      */
-    private function videoSchema(array $review, string $label): ?array
+    private function videoSchema(array $review): ?array
     {
         $video = $review['video'] ?? null;
         if (empty($video['youtube_id']) || empty($video['uploaded_on'])) {
@@ -68,7 +74,7 @@ class MarketReview extends Component
         return [
             '@context' => 'https://schema.org',
             '@type' => 'VideoObject',
-            'name' => $video['title'] ?? "Sähkömarkkinakatsaus {$label}: {$review['title']}",
+            'name' => $video['title'] ?? ReviewPage::title($review),
             'description' => $review['description'],
             'thumbnailUrl' => config('app.url').$video['poster'],
             'uploadDate' => $video['uploaded_on'],
@@ -82,12 +88,12 @@ class MarketReview extends Component
      * @param  array<string, mixed>  $review
      * @return array<string, mixed>
      */
-    private function jsonLdSchema(array $review, string $label, string $url): array
+    private function jsonLdSchema(array $review, string $url): array
     {
         return [
             '@context' => 'https://schema.org',
             '@type' => 'Article',
-            'headline' => "Sähkömarkkinakatsaus {$label}: {$review['title']}",
+            'headline' => ReviewPage::title($review),
             'description' => $review['description'],
             'author' => AboutPage::maintainerSchema(),
             'publisher' => [
@@ -96,6 +102,7 @@ class MarketReview extends Component
                 'url' => config('app.url'),
             ],
             'datePublished' => $review['published_on'],
+            ...isset($review['corrected_on']) ? ['dateModified' => $review['corrected_on']] : [],
             'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $url],
         ];
     }

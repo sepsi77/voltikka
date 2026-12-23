@@ -5,9 +5,13 @@
     Keep every live link, the dynamic contract count, the obfuscated email and the © year.
 --}}
 @php
+    use App\Services\Cms\NavigationLinks;
     use App\Support\Season;
 
     $footerContractCount = \App\Livewire\AboutPage::cachedContractCount();
+
+    // A CMS article without a public address has no link here.
+    $article = app(NavigationLinks::class)->path(...);
 
     $columns = [
         'Sähkösopimukset' => [
@@ -27,11 +31,11 @@
             ['Maksatko liikaa?', '/maksatko-liikaa'],
             ['Sähkösopimusten hintakehitys', '/sahkosopimus/tilastot'],
             ['Sähkön hintaennuste', '/sahkosopimus/sahkon-hintaennuste'],
-            ['Kannattaako pörssisähkö?', '/sahkosopimus/kannattaako-porssisahko'],
-            ['Kannattaako määräaikainen?', '/sahkosopimus/kannattaako-maaraaikainen'],
+            ['Kannattaako pörssisähkö?', $article(NavigationLinks::SPOT_GUIDE)],
+            ['Kannattaako määräaikainen?', $article(NavigationLinks::FIXED_TERM_GUIDE)],
             ['Pörssisähkön hinta', '/spot-price'],
             ['Postinumerolotto', '/postinumerolotto'],
-            ['Vartti kerrallaan (laulu)', '/vartti-kerrallaan'],
+            ['Vartti kerrallaan (laulu)', $article(NavigationLinks::SONG)],
         ],
         'Paikkakunnat' => [
             ['Helsinki', '/sahkosopimus/paikkakunnat/helsinki'],
@@ -63,7 +67,9 @@
                         <h3 class="vk-footer-head">{{ $heading }}</h3>
                         <ul class="flex flex-col gap-2.5">
                             @foreach ($links as [$label, $href])
-                                <li><a href="{{ $href }}" class="vk-footer-link vk-focus">{{ $label }}</a></li>
+                                @if ($href !== null)
+                                    <li><a href="{{ $href }}" class="vk-footer-link vk-focus">{{ $label }}</a></li>
+                                @endif
                             @endforeach
                             @if ($heading === 'Paikkakunnat')
                                 <li><a href="{{ route('locations') }}" class="vk-footer-link vk-footer-link-accent vk-focus">Kaikki paikkakunnat →</a></li>

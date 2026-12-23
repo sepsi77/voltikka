@@ -2,17 +2,20 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\VarttiKerrallaanPage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Song page of the music video "Vartti kerrallaan" (VOL-61): the lyrics are visible page text
+ * Song page of the music video "Vartti kerrallaan" (VOL-61), a bundled CMS article: the lyrics are visible page text
  * and JSON-LD, the YouTube player loads only after a click, and the page shares its own image.
  */
 class VarttiKerrallaanPageTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const PATH = '/artikkeli/vartti-kerrallaan';
+
+    private const DESCRIPTION = 'Vartti kerrallaan on Voltikan rakkauslaulu pörssisähkölle. Katso musiikkivideo, lue sanat ja mistä laulun hintapiikit, nollahinnat ja Estlink 2 kertovat.';
 
     public function test_the_page_has_the_song_heading_and_is_self_canonical(): void
     {
@@ -21,7 +24,7 @@ class VarttiKerrallaanPageTest extends TestCase
         $this->assertSame(['Vartti kerrallaan'], $this->texts($xpath, '//h1'));
         $this->assertStringContainsString('Vartti kerrallaan', $this->texts($xpath, '//title')[0]);
         $this->assertSame(
-            config('app.url').'/vartti-kerrallaan',
+            config('app.url').self::PATH,
             $xpath->query('//link[@rel="canonical"]')->item(0)?->getAttribute('href'),
         );
     }
@@ -41,12 +44,6 @@ class VarttiKerrallaanPageTest extends TestCase
         $approved = $this->approvedStanzas();
         $this->assertCount(9, $approved);
         $this->assertSame($approved, $rendered);
-
-        // The JSON-LD carries the same stanzas.
-        $this->assertSame(
-            implode("\n\n", array_map(fn (array $lines) => implode("\n", $lines), $approved)),
-            VarttiKerrallaanPage::lyricsText(),
-        );
     }
 
     public function test_the_page_has_music_recording_and_video_json_ld(): void
@@ -57,14 +54,24 @@ class VarttiKerrallaanPageTest extends TestCase
         $this->assertNotNull($recording);
         $this->assertSame('Vartti kerrallaan', $recording['name']);
         $this->assertSame('fi', $recording['inLanguage']);
+        $this->assertSame(
+            [config('app.url').self::PATH, 'PT3M25S', '2026-12-07', self::DESCRIPTION],
+            [$recording['url'], $recording['duration'], $recording['datePublished'], $recording['description']],
+        );
         $this->assertArrayNotHasKey('byArtist', $recording);
         $this->assertSame(['@type' => 'Organization', 'name' => 'Voltikka', 'url' => config('app.url')], $recording['recordingOf']['lyrics']['author']);
-        $this->assertSame(VarttiKerrallaanPage::lyricsText(), $recording['recordingOf']['lyrics']['text']);
+        $this->assertSame(
+            implode("\n\n", array_map(fn (array $lines) => implode("\n", $lines), $this->approvedStanzas())),
+            $recording['recordingOf']['lyrics']['text'],
+        );
 
         $video = $schemas['VideoObject'] ?? null;
         $this->assertNotNull($video);
         $this->assertSame('https://www.youtube-nocookie.com/embed/IGBJ1NcPGkI', $video['embedUrl']);
-        $this->assertSame('2026-12-07', $video['uploadDate']);
+        $this->assertSame(
+            ['2026-12-07', 'PT3M30S', 'Vartti kerrallaan – laulu pörssisähköstä (musiikkivideo)', self::DESCRIPTION],
+            [$video['uploadDate'], $video['duration'], $video['name'], $video['description']],
+        );
         $this->assertSame(config('app.url').'/images/songs/vartti-kerrallaan/video.webp', $video['thumbnailUrl']);
     }
 
@@ -149,7 +156,7 @@ class VarttiKerrallaanPageTest extends TestCase
         $this->assertSame($default, $this->meta($xpath, 'name', 'twitter:image:alt'));
     }
 
-    private function page(string $url = '/vartti-kerrallaan'): \DOMXPath
+    private function page(string $url = self::PATH): \DOMXPath
     {
         $document = new \DOMDocument;
         @$document->loadHTML('<?xml encoding="utf-8" ?>'.$this->get($url)->assertOk()->getContent());

@@ -267,26 +267,30 @@
                             <span class="home-text">Mihin määräaikaisten sopimusten hinnat ovat menossa.</span>
                         </a>
                     </li>
-                    <li>
-                        <a href="/sahkosopimus/kannattaako-porssisahko" class="home-analysis vk-focus">
-                            <span class="home-analysis-mark">
-                                <x-ink.glyph bucket="porssisahko" size="52" />
-                                <span class="home-kicker home-kicker--muted">Vertailu</span>
-                            </span>
-                            <span class="home-title home-analysis-title">Kannattaako pörssisähkö?</span>
-                            <span class="home-text">Pörssin ja määräaikaisten todelliset kustannukset pidemmällä aikavälillä.</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/sahkosopimus/kannattaako-maaraaikainen" class="home-analysis vk-focus">
-                            <span class="home-analysis-mark">
-                                <x-ink.glyph bucket="kiintea" size="52" />
-                                <span class="home-kicker home-kicker--muted">Vertailu</span>
-                            </span>
-                            <span class="home-title home-analysis-title">Kannattaako määräaikainen?</span>
-                            <span class="home-text">Miten lukitut hinnat ovat pärjänneet pörssisähköä vastaan historiassa.</span>
-                        </a>
-                    </li>
+                    @if ($guide = app(\App\Services\Cms\NavigationLinks::class)->path(\App\Services\Cms\NavigationLinks::SPOT_GUIDE))
+                        <li>
+                            <a href="{{ $guide }}" class="home-analysis vk-focus">
+                                <span class="home-analysis-mark">
+                                    <x-ink.glyph bucket="porssisahko" size="52" />
+                                    <span class="home-kicker home-kicker--muted">Vertailu</span>
+                                </span>
+                                <span class="home-title home-analysis-title">Kannattaako pörssisähkö?</span>
+                                <span class="home-text">Pörssin ja määräaikaisten todelliset kustannukset pidemmällä aikavälillä.</span>
+                            </a>
+                        </li>
+                    @endif
+                    @if ($guide = app(\App\Services\Cms\NavigationLinks::class)->path(\App\Services\Cms\NavigationLinks::FIXED_TERM_GUIDE))
+                        <li>
+                            <a href="{{ $guide }}" class="home-analysis vk-focus">
+                                <span class="home-analysis-mark">
+                                    <x-ink.glyph bucket="kiintea" size="52" />
+                                    <span class="home-kicker home-kicker--muted">Vertailu</span>
+                                </span>
+                                <span class="home-title home-analysis-title">Kannattaako määräaikainen?</span>
+                                <span class="home-text">Miten lukitut hinnat ovat pärjänneet pörssisähköä vastaan historiassa.</span>
+                            </a>
+                        </li>
+                    @endif
                 </ul>
             </div>
         </section>

@@ -7,14 +7,15 @@ use App\Livewire\TermsOfService;
 use App\Models\Company;
 use App\Models\ElectricityContract;
 use App\Models\Postcode;
+use App\Services\Cms\CmsSitemap;
 use App\Support\DefaultSupplyAreas;
 use App\Support\MarketReviews;
 use Carbon\Carbon;
 
 class SitemapService
 {
-    // v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
-    public const CACHE_KEY = 'sitemap_xml_v5';
+    // v7: the song page comes from the CMS (VOL-62); v6: stored with its CMS tree version (VOL-62); v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
+    public const CACHE_KEY = 'sitemap_xml_v8';
 
     /**
      * Housing types for SEO pages.
@@ -81,6 +82,7 @@ class SitemapService
         return array_merge(
             $this->getMainPageUrls(),
             $this->getMarketReviewUrls(),
+            app(CmsSitemap::class)->urls(),
             $this->getPricingTypeUrls(),
             $this->getHousingTypeUrls(),
             $this->getEnergySourceUrls(),
@@ -183,13 +185,6 @@ class SitemapService
                 'priority' => 0.7,
             ],
             [
-                // Song page of the music video (VOL-61); its content changes rarely.
-                'loc' => $baseUrl.'/vartti-kerrallaan',
-                'lastmod' => '2026-12-07',
-                'changefreq' => 'yearly',
-                'priority' => 0.5,
-            ],
-            [
                 'loc' => $baseUrl.'/tietoa',
                 'lastmod' => $today,
                 'changefreq' => 'monthly',
@@ -224,16 +219,17 @@ class SitemapService
         }
 
         $baseUrl = config('app.url');
+        $lastmod = fn (array $review) => $review['corrected_on'] ?? $review['published_on'];
         $urls = [[
             'loc' => $baseUrl.'/markkinakatsaus',
-            'lastmod' => reset($published)['published_on'],
+            'lastmod' => $lastmod(reset($published)),
             'changefreq' => 'monthly',
             'priority' => 0.8,
         ]];
         foreach ($published as $month => $review) {
             $urls[] = [
                 'loc' => $baseUrl.'/markkinakatsaus/'.$month,
-                'lastmod' => $review['published_on'],
+                'lastmod' => $lastmod($review),
                 'changefreq' => 'yearly',
                 'priority' => 0.6,
             ];
@@ -452,11 +448,10 @@ class SitemapService
     }
 
     /**
-     * Save sitemap to public directory.
+     * Never use public/sitemap.xml: the web server would answer with that file instead of the route.
      */
-    public function saveToFile(?string $path = null): string
+    public function saveToFile(string $path): string
     {
-        $path = $path ?? public_path('sitemap.xml');
         $xml = $this->generateXml();
 
         file_put_contents($path, $xml);

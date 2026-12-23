@@ -12,22 +12,13 @@
     $bills = MarketReviews::chartData($month, 'kuva-1');
     $daily = MarketReviews::chartData($month, 'kuva-2');
     $index = MarketReviews::chartData($month, 'kuva-3');
-    $fmt = fn ($value, int $decimals = 0) => $value === null ? '–' : number_format((float) $value, $decimals, ',', "\u{00A0}");
-    $signed = fn ($value) => $value === null ? '–' : ($value > 0 ? '+' : ($value < 0 ? '−' : '')).number_format(abs((float) $value), 1, ',', '');
 @endphp
 
 <section class="mr-score" aria-labelledby="mr-score-title">
     <h2 id="mr-score-title" class="mr-caps mr-caps--fox">Pörssisähkön hinta, alv 25,5 %</h2>
     <div class="mr-score-row">
         <div class="mr-score-item">
-            <svg class="mr-score-glyph" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
-                <g fill="var(--color-aurora)" opacity="0.6">
-                    <rect x="6.2" y="27" width="5" height="10" /><rect x="12.2" y="19" width="5" height="18" /><rect x="18.2" y="31" width="5" height="6" />
-                    <rect x="24.2" y="11" width="5" height="26" /><rect x="30.2" y="22" width="5" height="15" /><rect x="36.2" y="26" width="4.6" height="11" />
-                </g>
-                <path d="M5 37.5 L5.2 25.8 L10.3 26.1 L10.1 37.5 M11.1 37.5 L11.2 17.9 L16.2 18.1 L16.1 37.5 M17.2 37.5 L17.1 30.2 L22.1 29.9 L22.3 37.5 M23.1 37.5 L23.3 9.8 L28.2 10.1 L28.1 37.5 M29.2 37.5 L29.1 21 L34.2 21.2 L34.1 37.5 M35.2 37.5 L35.1 25.1 L39.9 24.9 L40 37.5" fill="none" stroke="var(--color-ink)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M3 38.6 C 14 37.6, 28 39.3, 41.5 38.2" fill="none" stroke="var(--color-ink)" stroke-width="1.6" stroke-linecap="round" />
-            </svg>
+            @include('market-reviews.figures.score-glyph')
             <div>
                 <p class="mr-score-label">Marraskuu 2026, toteutunut</p>
                 <p class="mr-score-value mr-score-value--spot">10,33&nbsp;c</p>
@@ -74,47 +65,11 @@
                 <li>Olkiluoto 3 on venttiilivian vuoksi pois verkosta, ja TVO:n ilmoituksen mukaan se palaa vasta 7.12.</li>
             </ol>
             <p class="vk-lr-text">Marraskuu näytti, miten nopeasti hinta nousee. Arkipäivinä pörssisähkö maksoi keskimäärin 13,1&nbsp;c/kWh, viikonloppuina vain 3,8&nbsp;c/kWh. Kun pakkanen kiristyi ja Olkiluoto 3 pysähtyi, 26.11. pörssisähkö maksoi keskimäärin 32,6&nbsp;c/kWh. Pahin riski on kylmä ja tyyni viikko, kuten tammikuussa 2024: silloin pörssisähkö maksaa viikon ajan noin 34&nbsp;c/kWh.</p>
-            <x-market-review.figure number="1" caption="Arvioitu energia ja sähkövero kuukaudessa, joulukuu 2026 – marraskuu 2027. Viiksi näyttää kolmen menneen talven säävaihtelun.">
-                <div class="mr-chart-group" data-review-chart-data>
-                    <ul class="mr-legend" aria-hidden="true">
-                        <li><span class="mr-key" style="--key: var(--color-cat-spot)"></span>Pörssisähkö, tyypillinen sopimus</li>
-                        <li><span class="mr-key" style="--key: var(--color-cat-fixed)"></span>12 kk kiinteä hinta, mediaani</li>
-                        <li><span class="mr-key mr-key--whisker"></span>Kolmen talven säävaihtelu</li>
-                    </ul>
-                    @foreach ($bills['homes'] as $home)
-                        <p class="mr-chart-title">{{ $home['title'] }}</p>
-                        <div class="mr-chart-box mr-chart-box--bill">
-                            <canvas data-review-chart="bill-outlook" data-home="{{ $home['key'] }}" role="img" aria-label="{{ $home['title'] }}: arvioitu energia ja sähkövero kuukaudessa. Talvella pörssisähkö on kalliimpi, kesällä halvempi kuin kiinteä hinta."></canvas>
-                        </div>
-                    @endforeach
-                    <script type="application/json">{!! json_encode($bills, JSON_UNESCAPED_UNICODE) !!}</script>
-                </div>
-                <x-slot:table>
-                    <table class="vk-lr-table">
-                        <caption class="sr-only">Arvioitu energia ja sähkövero kuukaudessa, euroa</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Kuukausi</th>
-                                @foreach ($bills['homes'] as $home)
-                                    <th scope="col" class="is-num">{{ $home['key'] === 'BE02' ? 'Sähkölämmitteinen' : 'Ei sähkölämmitystä' }}: pörssi</th>
-                                    <th scope="col" class="is-num">kiinteä</th>
-                                @endforeach
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($bills['labels'] as $i => $label)
-                                <tr>
-                                    <th scope="row">{{ $label }}</th>
-                                    @foreach ($bills['homes'] as $home)
-                                        <td class="is-num">{{ $fmt($home['spot'][$i]) }}&nbsp;€ ({{ $fmt($home['spot_low'][$i]) }}–{{ $fmt($home['spot_high'][$i]) }})</td>
-                                        <td class="is-num">{{ $fmt($home['fixed'][$i]) }}&nbsp;€</td>
-                                    @endforeach
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-slot:table>
-            </x-market-review.figure>
+            @include('market-reviews.figures.bill-outlook', [
+                'data' => $bills,
+                'caption' => 'Arvioitu energia ja sähkövero kuukaudessa, joulukuu 2026 – marraskuu 2027. Viiksi näyttää kolmen menneen talven säävaihtelun.',
+                'finding' => 'Talvella pörssisähkö on kalliimpi, kesällä halvempi kuin kiinteä hinta.',
+            ])
         </section>
 
         {{-- 2 · Electrically heated house --}}
@@ -265,43 +220,11 @@
         <section class="vk-lr-section mr-block" aria-labelledby="mika-vaikutti">
             <h3 id="mika-vaikutti" class="mr-sub-title">Mikä vaikutti sähkön hintaan</h3>
             <p class="vk-lr-text">Tuuli piti marraskuun hinnan kurissa, mutta se ei riittänyt korvaamaan puuttuvaa ydinvoimaa ja kalliita naapurimaita.</p>
-            <x-market-review.figure number="2">
-                <div class="mr-chart-group" data-review-chart-data>
-                    <ul class="mr-legend" aria-hidden="true">
-                        <li><span class="mr-key" style="--key: var(--color-cat-spot)"></span>Pörssisähkön vuorokausikeskihinta, c/kWh</li>
-                        <li><span class="mr-key mr-key--dash"></span>Kuukauden keskihinta {{ $fmt($daily['price_mean'], 2) }}</li>
-                        <li><span class="mr-key" style="--key: var(--color-cat-fixed)"></span>Tuulivoima, GWh</li>
-                        <li><span class="mr-key mr-key--split"></span>Lämpötila normaaliin verrattuna, °C: lämpimämpi / kylmempi</li>
-                    </ul>
-                    <div class="mr-chart-box mr-chart-box--daily">
-                        <canvas data-review-chart="daily-drivers" role="img" aria-label="Pörssisähkön vuorokausikeskihinta marraskuussa 2026 sekä tuulivoiman tuotanto ja lämpötila normaaliin verrattuna samoina päivinä. Tyyninä arkipäivinä hinta nousi, tuulisimpina päivinä se jäi alle 2 c/kWh:n."></canvas>
-                    </div>
-                    <script type="application/json">{!! json_encode($daily, JSON_UNESCAPED_UNICODE) !!}</script>
-                </div>
-                <x-slot:table>
-                    <table class="vk-lr-table">
-                        <caption class="sr-only">Pörssisähkö, tuulivoima ja lämpötila päivittäin, marraskuu 2026</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Päivä</th>
-                                <th scope="col" class="is-num">Pörssisähkö, c/kWh</th>
-                                <th scope="col" class="is-num">Tuulivoima, GWh</th>
-                                <th scope="col" class="is-num">Lämpötila normaaliin, °C</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($daily['labels'] as $i => $label)
-                                <tr>
-                                    <th scope="row">{{ $label }}</th>
-                                    <td class="is-num">{{ $fmt($daily['price'][$i], 2) }}</td>
-                                    <td class="is-num">{{ $fmt($daily['wind'][$i], 1) }}</td>
-                                    <td class="is-num">{{ $signed($daily['temperature_anomaly'][$i]) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-slot:table>
-            </x-market-review.figure>
+            @include('market-reviews.figures.daily-drivers', [
+                'data' => $daily,
+                'caption' => null,
+                'finding' => 'Tyyninä arkipäivinä hinta nousi, tuulisimpina päivinä se jäi alle 2 c/kWh:n.',
+            ])
             <div class="mr-table-wrap">
                 <table class="mr-factors">
                     <caption class="sr-only">Hintaan vaikuttaneet tekijät marraskuussa 2026</caption>
@@ -343,46 +266,11 @@
             <h3 id="sopimusmarkkina" class="mr-sub-title">Sopimusmarkkina</h3>
             <p class="mr-stance mr-stance--sub">Kiinteät hinnat pysyivät paikallaan, vaikka pörssisähkö kallistui.</p>
             <p class="vk-lr-text">Myyjät hinnoittelevat kiinteät sopimukset futuureista, eivätkä talven ja vuoden 2027 futuurit juuri muuttuneet marraskuussa: tammi–maaliskuun futuuri laski 0,6&nbsp;% ja vuoden 2027 futuuri 0,9&nbsp;%. 12 kuukauden sopimusten mediaani nousi 12,04 sentistä 12,14 senttiin, ja 24 kuukauden mediaani laski 10,90 sentistä 10,70 senttiin, koska vuoden 2028 futuuri laski 6&nbsp;%.</p>
-            <x-market-review.figure number="3" caption="Myyjien asettamat energiahinnat päivittäin 31.10.–30.11.2026, c/kWh (alv 25,5 %).">
-                <ul class="data-legend mr-index-legend" aria-hidden="true">
-                    @foreach ($index['series'] as $i => $series)
-                        <li><x-ink.series-line :label="$series['label']" :lead="$i === 0 ? 'var(--color-fox)' : null" /><span>{{ $series['label'] }}</span></li>
-                    @endforeach
-                </ul>
-                <div
-                    wire:ignore
-                    data-line-chart="seller-set-index"
-                    data-chart-skin="ink"
-                    class="relative h-72 w-full select-none"
-                    role="img"
-                    aria-label="Viivakaavio: Voltikan hintaindeksi ja sen kolme sopimusryhmää päivittäin 31.10.–30.11.2026. Indeksi oli 31.10. 13,27 c/kWh ja 30.11. 13,49 c/kWh; toistaiseksi voimassa olevat nousivat 15,29:stä 16,51 c/kWh:iin."
-                >
-                    <script type="application/json">{!! json_encode($index, JSON_UNESCAPED_UNICODE) !!}</script>
-                </div>
-                <x-slot:table>
-                    <table class="vk-lr-table">
-                        <caption class="sr-only">Voltikan hintaindeksi päivittäin 31.10.–30.11.2026, c/kWh</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Päivä</th>
-                                @foreach ($index['series'] as $series)
-                                    <th scope="col" class="is-num">{{ $series['label'] }}</th>
-                                @endforeach
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($index['x'] as $i => $timestamp)
-                                <tr>
-                                    <th scope="row">{{ \Illuminate\Support\Carbon::createFromTimestamp($timestamp, 'Europe/Helsinki')->format('j.n.') }}</th>
-                                    @foreach ($index['series'] as $series)
-                                        <td class="is-num">{{ $fmt($series['values'][$i], 2) }}</td>
-                                    @endforeach
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-slot:table>
-            </x-market-review.figure>
+            @include('market-reviews.figures.price-index', [
+                'data' => $index,
+                'caption' => 'Myyjien asettamat energiahinnat päivittäin 31.10.–30.11.2026, c/kWh (alv 25,5 %).',
+                'finding' => 'Indeksi oli 31.10. 13,27 c/kWh ja 30.11. 13,49 c/kWh; toistaiseksi voimassa olevat nousivat 15,29:stä 16,51 c/kWh:iin.',
+            ])
             <dl class="mr-families">
                 <div class="mr-family-total">
                     <dt>Voltikan hintaindeksi</dt>

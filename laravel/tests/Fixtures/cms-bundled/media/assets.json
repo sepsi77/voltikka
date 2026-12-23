@@ -1,0 +1,33 @@
+{
+    "asset-guide": {
+        "title": "Oppaan kuva",
+        "alt": "Piirretty pörssisähkön hintapylväs ja villapaitainen laulaja, otsikkona Vartti kerrallaan",
+        "created_at": "2026-12-07T00:00:00Z",
+        "variants": [
+            {
+                "name": "1280",
+                "file": "images/songs/vartti-kerrallaan/video.webp",
+                "width": 1280,
+                "height": 720,
+                "bytes": 46492,
+                "sha256": "4ab4a601f34ff81de7d44337d55da20cd9b07d10451c88144d86f06ac5840df6"
+            },
+            {
+                "name": "960",
+                "file": "images/songs/vartti-kerrallaan/video-960.webp",
+                "width": 960,
+                "height": 540,
+                "bytes": 34202,
+                "sha256": "703e43c5da4ccd4e7260b8840f61bf7272064ed93f36db66b827eb6a44b12a8d"
+            },
+            {
+                "name": "social",
+                "file": "images/songs/vartti-kerrallaan/og.jpg",
+                "width": 1200,
+                "height": 630,
+                "bytes": 107529,
+                "sha256": "e9a162040796932d30ea44049a7fbaad1bc22b006060394c6ae278dce2d0d83a"
+            }
+        ]
+    }
+}

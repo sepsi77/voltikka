@@ -7,6 +7,8 @@ use App\Support\SelfReportedScheduledImportFailure;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\PostTooLargeException;
+use Livewire\Exceptions\PayloadTooLargeException;
 use Sentry\Laravel\Integration;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -38,6 +40,13 @@ return Application::configure(basePath: dirname(__DIR__))
                 'Cache-Control' => 'no-store, private',
             ]);
         });
+        // A Livewire request or a form with a file above the limit. The admin panel shows its own text for 413.
+        $exceptions->render(fn (PayloadTooLargeException|PostTooLargeException $exception) => response(
+            'Lähetys on liian suuri, eikä mitään tallennettu. Palaa edelliselle sivulle ja yritä uudelleen pienemmällä tiedostolla tai lyhyemmällä tekstillä.', 413, [
+                'Content-Type' => 'text/plain; charset=UTF-8',
+                'Cache-Control' => 'no-store, private',
+            ],
+        ));
         // A database restart is temporary: answer with a retryable 503, not a 500 error page.
         $exceptions->render(function (Throwable $exception) {
             if (! DatabaseConnectionLost::matches($exception)) {

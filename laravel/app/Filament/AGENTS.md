@@ -32,6 +32,52 @@ Do not add create, edit, view-with-mutation, delete, bulk delete, restore, relat
 
 `Resources/PageFeedback/PageFeedbackResource.php` follows the same read-only rules as the click resource: only an index page, every mutation authorization returns false. `Tables/PageFeedbackTable.php` shows reason and goal labels from `PageFeedbackCatalog` with the free text as the description, shows the session source, medium and landing page (campaign is a hidden column), and filters by date, page type, vote, reason, goal and "has text". The header action `Vie kaikki CSV-tiedostoon` uses `filament.admin.page-feedback.export` (`Exports/PageFeedbackCsvExport.php`). Both exports share `Exports/AnalyticsTableCsvExport.php`.
 
+## CMS
+
+Contents (`Resources/CmsContents/`: articles, categories, market reviews) and the media library
+(`Resources/CmsMedia/`) are edited here with the same actions as the `cms:*` commands. The rules are in
+`../Services/Cms/AGENTS.md`; the panel holds none of its own.
+
+- **No Eloquent write from a form.** Every write calls a class of `App\Services\Cms\Actions` with
+  `CurrentAdmin::actor()`. The model classes of the resources are only labels for Filament: the lists read
+  `ContentSearch` and `AssetRepository` through `->records()`, because bundled content has no row. Do not add
+  Filament's own create, edit or delete actions or pages: they save through the model.
+- **Forms come from the schema.** `Cms/DocumentForm` builds the fields and the block builder from
+  `DocumentSchema` and `Field`; `Cms/DocumentState` converts a document to the form state and back, and finds
+  the form field of an error path such as `blocks[3].rows[1][2]`. A new block type or field needs only its
+  Finnish label (and hint) in `Cms/CmsLabels`; a new reference kind needs its options in
+  `Cms/ReferenceOptions`. The test `a real page saves unchanged` opens and saves every bundled document.
+- **A refused save keeps the text.** `Cms/SavesThroughCmsAction` holds the version that the person read. That
+  version is the lock, not a revision number: a publication or a move of a parent also raises it. So the texts
+  say that the content changed, not that somebody saved, and show no version number. A conflict offers the
+  comparison, "Jatka omalla tekstilläni" (the next save replaces the other version) and "Hylkää
+  tekstini ja lataa uusin". Validation errors show at their field and in a list at the top.
+- **Publication** (`Pages/PublishCmsContent`, also for unpublishing) shows the impact and sends its digest
+  with the confirmation, so a change after the page was opened is refused. Its heading has the title of the
+  revision that is published or removed, not of the newest one.
+- **Files come with a normal multipart form**, never with Livewire or a Filament `FileUpload`:
+  `config/livewire.php` refuses every Livewire upload, and `LivewireTemporaryUploadTest` keeps it so. The
+  panel routes with CSRF are `filament.admin.cms-media-upload` and `filament.admin.cms-review-import`
+  (`Http/Controllers/Cms/Admin*Controller`). `filament.admin.cms-media-file` shows an image that is not public,
+  as `private, no-store`.
+- **Upload limits.** `php-uploads.ini` at the repository root (copied by the `Dockerfile`, listed in
+  `.dockerignore`) sets 10 MiB for a file and 11 MiB for a form: just above the largest image
+  (`ImageProcessor::MAX_BYTES`) and the four bundle files (`BundleValidator::MAX_FILE_BYTES` each). A larger file
+  gets an error in the form; a larger form gets the plain 413 answer of `bootstrap/app.php`. Local PHP keeps its own
+  limits, normally 2 MiB.
+- **The form is smaller than the document limit of 512 KiB.** The page takes about 0.05 MB of memory for each entry
+  of the blocks in the form state, and production PHP has 128 MB, so a document above `DocumentForm::MAX_ENTRIES`
+  (1000) shows a note instead of the form and is edited with `cms:save`. Long text is no problem: a document of
+  500 KiB of prose opens and saves with a request of about 0.7 MiB. Only when most of such a text changes at once does the request
+  pass the 1 MiB of Livewire (`livewire.payload.max_size`); it gets 413, and the panel says that nothing was
+  saved and keeps the text. Do not raise that limit: it holds for every public Livewire page.
+- **Parity.** `tests/Feature/Cms/CmsParityTest.php` maps each command to its place in the panel and compares
+  the services that both sides use. A new command or action fails it until the panel offers it too.
+
+## CMS preview
+
+`filament.admin.cms-preview` (`/admin/cms-preview/{content}/{revision?}`, `Http/Controllers/Cms/PreviewController`) shows one revision (a number, `working` or `published`) as a complete page of its own, outside the panel layout. It is an authenticated panel route, so a visitor goes to the login and a non-admin gets 403. The response is `private, no-store` and has a closed content security policy. Rules: `../Services/Cms/AGENTS.md`, "Rendering".
+
 ## Press journalists resource
 
 `Resources/PressJournalists/PressJournalistResource.php` ("Toimittajat", VOL-51) reads the press-db journalist database. **press-db owns that data**: the Python press-db worker (`press-db/` at the repository root) creates, migrates and writes the SQLite file, `/app/storage/app/press-db/press.db` on the shared storage volume in production. Laravel only reads it through the `press` connection in `config/database.php` (`PRESS_DB_DATABASE`, default `storage_path('app/press-db/press.db')`). A file database is opened with `Pdo\Sqlite::OPEN_READONLY`, and the models in `app/Models/Press/` throw on every save and delete (`PressModel`). Never add a Laravel migration, seeder or write for this connection; schema changes go into `press-db/src/press_db/migrations/`.

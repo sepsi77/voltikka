@@ -11,12 +11,16 @@
     @php
         $video = $review['video'] ?? null;
         $hasVideo = ! empty($video['youtube_id']);
+        // A CMS video brings the facts of its picture. The older reviews have a small file for this place.
+        $picture = $video['picture'] ?? (empty($video['poster']) ? null : [
+            'src' => $video['poster_960'] ?? $video['poster'], 'srcset' => null, 'width' => 1280, 'height' => 720,
+        ]);
     @endphp
     <section class="mr-feature" aria-labelledby="home-review-title">
         <div class="home-bill-row">
             <a href="/markkinakatsaus" class="mr-feature-poster vk-focus" tabindex="-1" aria-hidden="true">
-                @if (! empty($video['poster']))
-                    <img src="{{ $video['poster_960'] ?? $video['poster'] }}" alt="" width="1280" height="720" loading="lazy" decoding="async">
+                @if ($picture)
+                    <img src="{{ $picture['src'] }}"@if ($picture['srcset']) srcset="{{ $picture['srcset'] }}" sizes="(min-width: 1024px) 336px, min(480px, calc(100vw - 32px))"@endif alt="" width="{{ $picture['width'] }}" height="{{ $picture['height'] }}" loading="lazy" decoding="async">
                     @if ($hasVideo)
                         <span class="mr-video-time">{{ $video['duration_label'] }}</span>
                     @endif

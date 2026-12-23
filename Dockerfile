@@ -82,6 +82,13 @@ RUN mkdir -p storage/logs storage/framework/{cache,sessions,views} bootstrap/cac
     && chmod -R 775 storage bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 
+# Compiled Blade views belong to one container. During a deploy the old and the new web share the
+# storage volume, and a compiled view of one version can call classes that the other does not have.
+ENV VIEW_COMPILED_PATH=/app/bootstrap/cache/views
+
+# PHP settings: upload limits, no arguments in stack traces (the image has no php.ini)
+COPY php-uploads.ini /usr/local/etc/php/conf.d/voltikka-uploads.ini
+
 # Copy supervisor configuration
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 

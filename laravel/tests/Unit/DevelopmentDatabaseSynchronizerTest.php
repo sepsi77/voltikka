@@ -102,6 +102,21 @@ class DevelopmentDatabaseSynchronizerTest extends TestCase
         $this->assertSame(['products' => 0], (new DevelopmentDatabaseSynchronizer)->copy($source, $target));
     }
 
+    public function test_it_never_copies_a_cms_table_and_accepts_one_that_only_one_side_has(): void
+    {
+        $source = $this->sqlite();
+        $target = $this->sqlite();
+        $source->exec('CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY, document TEXT NOT NULL)');
+        $source->exec("INSERT INTO cms_revisions VALUES (1, 'private draft')");
+        $source->exec('CREATE TABLE cms_production_only (id INTEGER PRIMARY KEY)');
+        $target->exec('CREATE TABLE migrations (id INTEGER PRIMARY KEY, migration TEXT NOT NULL)');
+        $target->exec('CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY, document TEXT NOT NULL)');
+        $target->exec('CREATE TABLE cms_local_only (id INTEGER PRIMARY KEY)');
+
+        $this->assertSame([], (new DevelopmentDatabaseSynchronizer)->copy($source, $target));
+        $this->assertSame(0, (int) $target->query('SELECT COUNT(*) FROM cms_revisions')->fetchColumn());
+    }
+
     public function test_it_fails_when_a_non_derived_target_table_is_absent_from_source(): void
     {
         $source = $this->sqlite();

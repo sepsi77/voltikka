@@ -1,0 +1,171 @@
+{
+    "id": "article-kannattaako-porssisahko",
+    "type": "article",
+    "fixed_path": "/sahkosopimus/kannattaako-porssisahko",
+    "paths": {
+        "current": "/sahkosopimus/kannattaako-porssisahko",
+        "aliases": []
+    },
+    "published_at": "2026-01-31T10:00:00Z",
+    "document": {
+        "title": "Kannattaako pörssisähkö?",
+        "lead": "Pörssisähkön hinta vaihtelee tunneittain, joten sähkölasku voi muuttua paljon kuukaudesta toiseen.",
+        "lead_widget": "spot-market-conclusion",
+        "kicker": "Sähkösopimusvertailu",
+        "breadcrumb": "Kannattaako pörssisähkö",
+        "slug": "kannattaako-porssisahko",
+        "seo_title": "Kannattaako pörssisähkö? Markkinavertailu 2026 | Voltikka",
+        "seo_description": "Kannattaako pörssisähkö? Katso pörssisähkön ja kiinteiden 12 kuukauden sopimusten mediaanivuosikustannukset 5 000 kWh kulutuksella sekä hintavaihtelun riskit.",
+        "reviewed_on": "2026-05-29",
+        "secondary_category_ids": [],
+        "blocks": [
+            {
+                "id": "spot-market-scoreboard",
+                "type": "widget",
+                "widget": "spot-market-scoreboard"
+            },
+            {
+                "id": "spot-market-conclusion",
+                "type": "widget",
+                "widget": "spot-market-conclusion"
+            },
+            {
+                "id": "mika-on",
+                "type": "heading",
+                "level": 2,
+                "text": "Mikä on pörssisähkö?",
+                "anchor": "mika-on"
+            },
+            {
+                "id": "hinnan-osat",
+                "type": "prose",
+                "markdown": "Pörssisähkön hinta määräytyy tunneittain Nord Pool -sähköpörssissä ja muodostuu kolmesta osasta:\n\n1. **Pörssihinta**: vaihtelee kysynnän ja tarjonnan mukaan tunneittain\n2. **Marginaali**: sähköyhtiön kiinteä lisä (tyypillisesti 0,2–0,5 c/kWh)\n3. **Kuukausimaksu**: kiinteä perusmaksu (tyypillisesti 2–5 €/kk)\n\nPörssisähkön hinta voi vaihdella merkittävästi vuorokauden ja vuodenajan mukaan. Yöllä ja viikonloppuisin hinta on usein matalampi, kun taas kylminä talvipäivinä kysyntäpiikit nostavat hintaa."
+            },
+            {
+                "id": "sopimushinnat",
+                "type": "heading",
+                "level": 2,
+                "text": "Miten pörssisähkö vertautuu muihin sopimuksiin?",
+                "anchor": "sopimushinnat"
+            },
+            {
+                "id": "kuvaajan-pohja",
+                "type": "prose",
+                "markdown": "Alla oleva kuvaaja perustuu Voltikan keräämiin todellisiin sähkösopimusten hintoihin. Se näyttää, paljonko tyypillinen sopimus olisi maksanut 5 000 kWh vuosikulutuksella. Tyypillinen tarkoittaa tässä mediaania: puolet sopimuksista oli halvempia ja puolet kalliimpia."
+            },
+            {
+                "id": "contract-price-comparison",
+                "type": "widget",
+                "widget": "contract-price-comparison"
+            },
+            {
+                "id": "kuvaajan-luku",
+                "type": "prose",
+                "markdown": "Lue kuvaajaa markkinan suuntana, ei halvimpana tarjouksena tai lupauksena tulevasta hinnasta. Pörssisähkön kustannus elää markkinan mukana, kun taas kiinteähintainen sopimus antaa enemmän ennustettavuutta."
+            },
+            {
+                "id": "nosto",
+                "type": "prose",
+                "markdown": "> Vuotuiset luvut piilottavat kolme asiaa: vuodenaikojen vaikutuksen hintaan, kuinka usein pörssisähkö on käytännössä ollut edullisempi, ja kuinka rajusti tuntihinnat heittelevät pörssissä.\n>\n> Katsotaan ne järjestyksessä."
+            },
+            {
+                "id": "spot-seasonality",
+                "type": "widget",
+                "widget": "spot-seasonality"
+            },
+            {
+                "id": "spot-win-rate",
+                "type": "widget",
+                "widget": "spot-win-rate"
+            },
+            {
+                "id": "valikuva",
+                "type": "interlude",
+                "art": "interlude-kyykka"
+            },
+            {
+                "id": "spot-volatility",
+                "type": "widget",
+                "widget": "spot-volatility"
+            },
+            {
+                "id": "kenelle",
+                "type": "comparison",
+                "columns": [
+                    {
+                        "bucket": "porssisahko",
+                        "title": "Kenelle pörssisähkö sopii?",
+                        "text": "Pörssisähkö on parhaimmillaan kuluttajille, jotka voivat hyödyntää hinnan vaihtelua. Erityisesti näille ryhmille se voi tuoda merkittäviä säästöjä:",
+                        "items": [
+                            "**Voit ajoittaa kulutusta**: esimerkiksi pyykinpesu, astianpesukone ja sähköauton lataus yöllä tai viikonloppuisin",
+                            "**Sinulla on lämpöpumppu**: voit lämmittää taloa edullisimpien tuntien aikana ja hyödyntää talon lämpövarastoa",
+                            "**Lataat sähköautoa kotona**: yölataus on usein merkittävästi edullisempaa",
+                            "**Kulutuksesi on suuri**: omakotitalossa ja suuressa kulutuksessa euromääräiset säästöt ovat suuremmat"
+                        ]
+                    },
+                    {
+                        "bucket": "kiintea",
+                        "title": "Milloin kiinteä hinta on parempi?",
+                        "text": "Kiinteähintainen sähkösopimus ei ole automaattisesti kalliimpi. Tietyissä tilanteissa se voi olla parempi valinta:",
+                        "items": [
+                            "**Haluat ennustettavan sähkölaskun**: tiedät tarkalleen, mitä maksat kuukausittain",
+                            "**Et voi siirtää kulutusta**: jos sähköä kuluu tasaisesti ympäri vuorokauden",
+                            "**Kulutuksesi on pieni**: kerrostaloasunnossa euromääräiset säästöt jäävät pieniksi",
+                            "**Haluat suojautua hintapiikeiltä**: kiinteä hinta suojaa markkinaheilahteluilta"
+                        ]
+                    }
+                ],
+                "anchor": "kenelle",
+                "toc_label": "Kenelle pörssisähkö sopii"
+            },
+            {
+                "id": "yhteenveto",
+                "type": "heading",
+                "level": 2,
+                "text": "Yhteenveto",
+                "anchor": "yhteenveto"
+            },
+            {
+                "id": "tiivistelma",
+                "type": "steps",
+                "title": "Pörssisähkö vs. kiinteä hinta tiivistettynä",
+                "items": [
+                    {
+                        "live": "spot-market-summary"
+                    },
+                    {
+                        "title": "Vertaa yksittäisiä sopimuksia.",
+                        "text": "Markkinoilta voi löytyä sopimustyyppinsä mediaania halvempi kiinteä tai pörssisopimus."
+                    },
+                    {
+                        "title": "Vertaa nyt tarjolla olevat sopimukset.",
+                        "text": "Tarkista hinnat ja sopimusehdot [sähkösopimusvertailusta](/sahkosopimus)."
+                    }
+                ]
+            },
+            {
+                "id": "lue-lisaa",
+                "type": "links",
+                "title": "Lue lisää",
+                "items": [
+                    {
+                        "label": "Pörssisähkösopimukset",
+                        "href": "/sahkosopimus/porssisahko"
+                    },
+                    {
+                        "label": "Yleissähkösopimukset",
+                        "href": "/sahkosopimus/yleissahko"
+                    },
+                    {
+                        "label": "Määräaikainen vs toistaiseksi",
+                        "href": "cms:article-kannattaako-maaraaikainen"
+                    },
+                    {
+                        "label": "Spot-hinta nyt",
+                        "href": "/spot-price"
+                    }
+                ]
+            }
+        ]
+    }
+}

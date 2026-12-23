@@ -8,6 +8,7 @@
 set -e
 
 cd /app
+mkdir -p "$VIEW_COMPILED_PATH"
 php artisan config:cache
 
 if [ "${1:-temporal}" = "queue" ]; then

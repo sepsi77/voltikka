@@ -2,11 +2,13 @@
 
 Usage: python3 -I site_payloads.py <month YYYY-MM> <outlook-json> <sqlite> <out-dir> [--force]
 
-The files are the frozen chart data of a review: the page never reads the database. The script
+The files are the frozen chart data of a review: the page never shows live market data. The script
 refuses to overwrite an existing file, because a later run can give other values (stored
 statistics can be recalculated when a method changes). Use --force only before publication.
 
-Writes into <out-dir> (laravel/resources/market-reviews/<month>/):
+Writes into <out-dir>, which must exist. From December 2026 it is market-review/editions/<month>/site/,
+and the files go to the CMS with cms:review-import (../AGENTS.md, "The site page of an edition").
+laravel/resources/market-reviews/<month>/ is only for October and November 2026.
   kuva-1.json  monthly bill outlook per home (spot mean + three-winter range, 12-month fixed)
   kuva-2.json  daily spot mean, daily wind GWh and daily temperature anomaly of the month
   kuva-3.json  Voltikka price index, daily values of the review month plus the last day of the

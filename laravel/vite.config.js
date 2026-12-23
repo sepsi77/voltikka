@@ -13,6 +13,7 @@ const retainedAssets = [
     'app-D6-KcsGq.js',
     'app-CNHZ5Os7.css',
     'app-NDNeBJ5h.js',
+    'app-DhpHH3TP.css',
 ];
 let buildConfig;
 
@@ -24,6 +25,7 @@ export default defineConfig({
                 'resources/js/app.js',
                 'resources/js/contract-price-statistics.js',
                 'resources/js/market-review-charts.js',
+                'resources/js/chart-js.js',
             ],
             refresh: true,
         }),

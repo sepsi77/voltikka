@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\ArticleSpotElectricity;
 use App\Models\ContractPriceDailyStatistic;
 use App\Services\ContractMarketInsights\ContractMarketInsightService;
+use App\Services\ContractMarketInsights\SpotMarketSnapshot;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
 use App\Services\ContractStatistics\SellerSetEnergyPriceIndexService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -36,7 +36,7 @@ class StatisticsBasisConsumersTest extends TestCase
 
         config()->set('canonical_pricing.enabled', true);
         app()->forgetScopedInstances();
-        $canonical = app(ArticleSpotElectricity::class)->marketSnapshot;
+        $canonical = app(SpotMarketSnapshot::class)->get();
 
         $this->assertSame('canonical_calculation', $canonical['pricing_basis']);
         $this->assertSame('27.7.2026', $canonical['date']);
@@ -48,12 +48,12 @@ class StatisticsBasisConsumersTest extends TestCase
             ->where('segment_key', 'spot')
             ->update(['median_value' => 650.0, 'updated_at' => now()->addMinute()]);
 
-        $rewritten = app(ArticleSpotElectricity::class)->marketSnapshot;
+        $rewritten = app(SpotMarketSnapshot::class)->get();
         $this->assertSame(650.0, $rewritten['spot']);
 
         config()->set('canonical_pricing.enabled', false);
         app()->forgetScopedInstances();
-        $observed = app(ArticleSpotElectricity::class)->marketSnapshot;
+        $observed = app(SpotMarketSnapshot::class)->get();
 
         $this->assertSame('observed_seller_data', $observed['pricing_basis']);
         $this->assertSame('28.7.2026', $observed['date']);
@@ -74,13 +74,13 @@ class StatisticsBasisConsumersTest extends TestCase
             compatibilityKey: 'as-of-spot',
         );
 
-        $legacy = app(ArticleSpotElectricity::class)->marketSnapshot;
+        $legacy = app(SpotMarketSnapshot::class)->get();
         $this->assertSame(600.0, $legacy['spot']);
         $this->assertSame(800.0, $legacy['fixed']);
 
         config()->set('contract_statistics.annual_cost.active_method_version', AnnualCostMethodVersion::AsOf->value);
         app()->forgetScopedInstances();
-        $asOf = app(ArticleSpotElectricity::class)->marketSnapshot;
+        $asOf = app(SpotMarketSnapshot::class)->get();
 
         $this->assertSame(60.0, $asOf['spot']);
         $this->assertNull($asOf['fixed'], 'An active AsOf query must not fill a missing segment from legacy rows.');

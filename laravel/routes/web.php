@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Controllers\Cms\ContentPageController;
+use App\Http\Controllers\Cms\MediaController;
 use App\Http\Controllers\ContractPriceStatisticsCsvController;
 use App\Http\Controllers\DefaultSupplyController;
 use App\Http\Controllers\DefaultSupplyCsvController;
 use App\Http\Controllers\MarketReviewCsvController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SpotPriceCsvController;
 use App\Livewire\AboutPage;
 use App\Livewire\CheapestContracts;
@@ -22,12 +25,9 @@ use App\Livewire\SeoContractsList;
 use App\Livewire\SolarCalculator;
 use App\Livewire\SpotPrice;
 use App\Livewire\TermsOfService;
-use App\Livewire\VarttiKerrallaanPage;
 use App\Models\Municipality;
-use App\Services\SitemapService;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
@@ -36,6 +36,17 @@ Route::get('/', HomePage::class);
 Route::get('/tietoa', AboutPage::class)->name('about');
 Route::get('/tietosuoja', PrivacyPolicy::class)->name('privacy');
 Route::get('/kayttoehdot', TermsOfService::class)->name('terms');
+
+// Pictures of the CMS media library, only while published content uses them
+Route::get('/media/{asset}/{file}', MediaController::class)
+    ->where(['asset' => '[a-z0-9-]+', 'file' => '[a-z0-9]+\.(?:webp|jpg)'])
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+    ])
+    ->name('cms.media');
+
 Route::get('/spot-price', SpotPrice::class)
     ->withoutMiddleware([
         StartSession::class,
@@ -51,17 +62,7 @@ Route::get('/spot-price.csv', SpotPriceCsvController::class)
     ])
     ->name('spot-price.csv');
 
-// Sitemap (cached for 7 days)
-Route::get('/sitemap.xml', function (SitemapService $sitemapService) {
-    $xml = Cache::remember(SitemapService::CACHE_KEY, 604800, function () use ($sitemapService) {
-        return $sitemapService->generateXml();
-    });
-
-    return response($xml, 200, [
-        'Content-Type' => 'text/xml; charset=UTF-8',
-        'Cache-Control' => 'public, max-age=604800',
-    ]);
-})->name('sitemap');
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 // =============================================================================
 // All electricity contract related pages under /sahkosopimus/
@@ -241,19 +242,6 @@ Route::withoutMiddleware($publicListingWithoutMiddleware)
 Route::get('/sahkosopimus/sahkoyhtiot/{companySlug}', CompanyDetail::class)
     ->name('company.detail');
 
-// SEO Article: Kannattaako pörssisähkö
-Route::get('/sahkosopimus/kannattaako-porssisahko', \App\Livewire\ArticleSpotElectricity::class)
-    ->name('article.spot-electricity');
-
-// SEO Article: Kannattaako määräaikainen sähkösopimus
-Route::get('/sahkosopimus/kannattaako-maaraaikainen', \App\Livewire\ArticleFixedTermContract::class)
-    ->name('article.fixed-term-contract');
-
-// Song page of the music video "Vartti kerrallaan" (VOL-61). Root-level URL is temporary
-// (user, 2026-12-07); a shared article path comes with content management (VOL-62).
-Route::get(VarttiKerrallaanPage::URL_PATH, VarttiKerrallaanPage::class)
-    ->name('song.vartti-kerrallaan');
-
 // Monthly market review: the stable URL shows the latest review, and each review has its own
 // URL. Both are self-canonical (config/market_reviews.php, App\Support\MarketReviews).
 Route::get('/markkinakatsaus', MarketReview::class)
@@ -274,6 +262,20 @@ Route::get('/postinumerolotto.csv', DefaultSupplyCsvController::class)
 Route::get(DefaultSupplyController::PATH, DefaultSupplyController::class)
     ->withoutMiddleware($publicListingWithoutMiddleware)
     ->name('default-supply');
+
+// CMS articles and categories (VOL-62): the tree decides which nested paths exist
+// (app/Services/Cms/AGENTS.md). Lowercase only: MySQL compares paths without case.
+Route::withoutMiddleware($publicListingWithoutMiddleware)->group(function () {
+    Route::get('/artikkeli', [ContentPageController::class, 'index'])->name('cms.index');
+    Route::get('/artikkeli/{path}', [ContentPageController::class, 'show'])
+        ->where('path', '[a-z0-9-]+(?:/[a-z0-9-]+)*')
+        ->name('cms.content');
+    // Articles whose address is not below /artikkeli: the two contract guides keep theirs, and the
+    // song page (VOL-61) redirects from its first address.
+    foreach (['/sahkosopimus/kannattaako-porssisahko', '/sahkosopimus/kannattaako-maaraaikainen', '/vartti-kerrallaan'] as $path) {
+        Route::get($path, [ContentPageController::class, 'show']);
+    }
+});
 
 // Main comparison index page (must come BEFORE city catch-all)
 Route::get('/sahkosopimus', SahkosopimusIndex::class)

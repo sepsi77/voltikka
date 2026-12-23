@@ -58,6 +58,9 @@ return [
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
     'send_default_pii' => env('SENTRY_SEND_DEFAULT_PII', false),
 
+    // The body of a Livewire request holds what a person typed: a private CMS draft, a password.
+    'max_request_body_size' => 'none',
+
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     'ignore_exceptions' => [
         // Malformed `php artisan tinker --execute` smoke commands can fail inside PsySH before
@@ -87,8 +90,9 @@ return [
         // Capture Laravel cache events (hits, writes etc.) as breadcrumbs
         'cache' => env('SENTRY_BREADCRUMBS_CACHE_ENABLED', true),
 
-        // Capture Livewire components like routes as breadcrumbs
-        'livewire' => env('SENTRY_BREADCRUMBS_LIVEWIRE_ENABLED', true),
+        // Off: the breadcrumb of a Livewire component holds all its public properties, so also the
+        // text of a private CMS draft and the password of the login form.
+        'livewire' => false,
 
         // Capture SQL queries as breadcrumbs
         'sql_queries' => env('SENTRY_BREADCRUMBS_SQL_QUERIES_ENABLED', true),
@@ -99,8 +103,9 @@ return [
         // Capture queue job information as breadcrumbs
         'queue_info' => env('SENTRY_BREADCRUMBS_QUEUE_INFO_ENABLED', true),
 
-        // Capture command information as breadcrumbs
-        'command_info' => env('SENTRY_BREADCRUMBS_COMMAND_JOBS_ENABLED', true),
+        // Off: the breadcrumb of an Artisan command holds its command line, so also the title, alt text
+        // and actor of `cms:media-upload --request=…`.
+        'command_info' => false,
 
         // Capture HTTP client request information as breadcrumbs
         'http_client_requests' => env('SENTRY_BREADCRUMBS_HTTP_CLIENT_REQUESTS_ENABLED', true),

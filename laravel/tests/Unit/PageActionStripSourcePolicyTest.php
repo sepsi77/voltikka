@@ -26,10 +26,10 @@ class PageActionStripSourcePolicyTest extends TestCase
             'cheapest-contracts',
             'company-list',
             'company-detail',
-            'article-spot-electricity',
-            'article-fixed-term-contract',
             'market-review',
-            'vartti-kerrallaan-page',
+            '../cms/article',
+            '../cms/category',
+            '../cms/index',
         ];
 
         foreach ($templates as $template) {
