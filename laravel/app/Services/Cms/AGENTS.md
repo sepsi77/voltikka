@@ -7,7 +7,8 @@ Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltik
 Built so far: content identity, revisions, history, compare, restore, the document schema, the
 media library, publication with paths, redirects, category listings and sitemap, public pages, private
 previews, the CLI operations for them, the first bundled articles (the song page and both contract
-guides), and the monthly market reviews with their data bundles.
+guides), the monthly market reviews with their data bundles, and editing in the admin panel
+(`../../Filament/AGENTS.md`, "CMS").
 
 ## Files
 
@@ -281,7 +282,8 @@ standing production authorization.
 
 A new command extends `CmsCommand`: declare `ACCESS`, `fields()` and `perform()`. The base validates the
 request, checks the declarations, turns every exception into JSON (an unexpected one without its message)
-and prints without console styling. `perform()` calls an action; it holds no rule of its own.
+and prints without console styling. `perform()` calls an action; it holds no rule of its own. The panel
+must offer the same operation (`CmsParityTest`).
 
 ## Tests
 

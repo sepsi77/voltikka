@@ -32,6 +32,34 @@ Do not add create, edit, view-with-mutation, delete, bulk delete, restore, relat
 
 `Resources/PageFeedback/PageFeedbackResource.php` follows the same read-only rules as the click resource: only an index page, every mutation authorization returns false. `Tables/PageFeedbackTable.php` shows reason and goal labels from `PageFeedbackCatalog` with the free text as the description, shows the session source, medium and landing page (campaign is a hidden column), and filters by date, page type, vote, reason, goal and "has text". The header action `Vie kaikki CSV-tiedostoon` uses `filament.admin.page-feedback.export` (`Exports/PageFeedbackCsvExport.php`). Both exports share `Exports/AnalyticsTableCsvExport.php`.
 
+## CMS
+
+Contents (`Resources/CmsContents/`: articles, categories, market reviews) and the media library
+(`Resources/CmsMedia/`) are edited here with the same actions as the `cms:*` commands. The rules are in
+`../Services/Cms/AGENTS.md`; the panel holds none of its own.
+
+- **No Eloquent write from a form.** Every write calls a class of `App\Services\Cms\Actions` with
+  `CurrentAdmin::actor()`. The model classes of the resources are only labels for Filament: the lists read
+  `ContentSearch` and `AssetRepository` through `->records()`, because bundled content has no row. Do not add
+  Filament's own create, edit or delete actions or pages: they save through the model.
+- **Forms come from the schema.** `Cms/DocumentForm` builds the fields and the block builder from
+  `DocumentSchema` and `Field`; `Cms/DocumentState` converts a document to the form state and back, and finds
+  the form field of an error path such as `blocks[3].rows[1][2]`. A new block type or field needs only its
+  Finnish label (and hint) in `Cms/CmsLabels`; a new reference kind needs its options in
+  `Cms/ReferenceOptions`. The test `a real page saves unchanged` opens and saves every bundled document.
+- **A refused save keeps the text.** `Cms/SavesThroughCmsAction` holds the version that the person read. A
+  conflict offers the comparison, "Jatka omalla tekstilläni" (the next save replaces the other version) and
+  "Hylkää tekstini ja lataa uusin". Validation errors show at their field and in a list at the top.
+- **Publication** (`Pages/PublishCmsContent`, also for unpublishing) shows the impact and sends its digest
+  with the confirmation, so a change after the page was opened is refused.
+- **Files come with a normal multipart form**, never with Livewire or a Filament `FileUpload`:
+  `config/livewire.php` refuses every Livewire upload, and `LivewireTemporaryUploadTest` keeps it so. The
+  panel routes with CSRF are `filament.admin.cms-media-upload` and `filament.admin.cms-review-import`
+  (`Http/Controllers/Cms/Admin*Controller`). `filament.admin.cms-media-file` shows an image that is not public.
+  PHP's own `upload_max_filesize` applies before the limits of the CMS.
+- **Parity.** `tests/Feature/Cms/CmsParityTest.php` maps each command to its place in the panel and compares
+  the services that both sides use. A new command or action fails it until the panel offers it too.
+
 ## CMS preview
 
 `filament.admin.cms-preview` (`/admin/cms-preview/{content}/{revision?}`, `Http/Controllers/Cms/PreviewController`) shows one revision (a number, `working` or `published`) as a complete page of its own, outside the panel layout. It is an authenticated panel route, so a visitor goes to the login and a non-admin gets 403. The response is `private, no-store` and has a closed content security policy. Rules: `../Services/Cms/AGENTS.md`, "Rendering".
