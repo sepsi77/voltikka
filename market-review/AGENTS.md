@@ -42,58 +42,92 @@ and `laravel/resources/market-reviews/<month>/`. Do not add an edition there. Se
 
 ## The site page of an edition (CMS, from December 2026)
 
-The commands are JSON on stdin and stdout. This sequence is for December 2026 in a local database with the
-CMS tables. Fields and blocks: `echo '{}' | php artisan cms:schema`.
+The CMS commands are JSON on stdin and stdout; fields and blocks: `echo '{}' | php artisan cms:schema`.
+Save this script as `editions/<month>/work/review.sh` and run it one step at a time from `laravel/`
+(`bash $E/work/review.sh import`). It stops at the first answer that is not `ok`, and it previews, checks and
+publishes the revision of your last save, never "the working one".
 
 ```bash
-cd laravel
-E=../market-review/editions/2026-12; W=$(mktemp -d)
+#!/usr/bin/env bash
+set -euo pipefail
+MONTH=2026-12
+E=../market-review/editions/$MONTH
+W=$E/work/cms   # the last good answer of each step; git ignores work/
+ARTISAN="php artisan"
 WHO='{"environment": "local", "actor": {"name": "Claude", "session": "<session>", "assignment": "VOL-…"}}'
+mkdir -p "$W" "$E/site"
+
+# cms <command> <name>: the request is stdin, a good answer goes to $W/<name>.json, another one stops the script.
+cms() {
+  $ARTISAN "cms:$1" > "$W/answer.json" || true
+  [ "$(jq -r .ok "$W/answer.json")" = true ] || { cat "$W/answer.json" >&2; return 1; }
+  mv "$W/answer.json" "$W/$2.json"
+}
 b64() { base64 < "$1" | tr -d '\n'; }
+saved() { jq -r ".data.$1" "$W/saved.json"; }
+preview() {
+  jq '.data | {id, revision}' "$W/saved.json" | cms preview preview
+  jq -r .data.html "$W/preview.json" > "$W/preview.html"
+  echo "Read $W/preview.html: revision $(saved revision) of $(saved id)"
+}
 
-# 1. The data files. Write luvut.csv by hand; its source comment and month keys must name this month.
-mkdir -p $E/site
-python3 -I ../market-review/tools/site_payloads.py 2026-12 $E/consumer-outlook-2027-01.json database/database.sqlite $E/site
-
-# 2. Store them. This changes no page. Every broken rule comes back with its place.
-jq -n --argjson who "$WHO" --arg k1 "$(b64 $E/site/kuva-1.json)" --arg k2 "$(b64 $E/site/kuva-2.json)" \
-  --arg k3 "$(b64 $E/site/kuva-3.json)" --arg csv "$(b64 $E/site/luvut.csv)" \
-  '$who + {version: 1, month: "2026-12", files: {"kuva-1.json": $k1, "kuva-2.json": $k2, "kuva-3.json": $k3, "luvut.csv": $csv}}' \
-  | php artisan cms:review-import | tee $W/bundle.json
-
-# 3. Save the text as a private draft. review.json is the document without bundle_id.
-jq --argjson who "$WHO" --slurpfile b $W/bundle.json \
-  '$who + {type: "review", request_id: "review-2026-12", document: (. + {bundle_id: $b[0].data.id})}' $E/review.json \
-  | php artisan cms:save | tee $W/saved.json
-ID=$(jq -r .data.id $W/saved.json)
-
-# 4. Read the page: open the file in a browser, on a wide and on a 390 px screen.
-echo "{\"id\": \"$ID\"}" | php artisan cms:preview | jq -r .data.html > $W/preview.html
-
-# 5. A change of the text: always from the stored document, with its version.
-echo "{\"id\": \"$ID\"}" | php artisan cms:show > $W/show.json
-jq --argjson who "$WHO" '$who + {id: .data.id, expected_version: .data.version,
-  document: (.data.document | .teaser = "Uusi rivi etusivulle.")}' $W/show.json | php artisan cms:save
-
-# 6. Publish. Only with an approval of this publication. Read changes, blockers and notices first.
-echo "{\"id\": \"$ID\"}" | php artisan cms:impact | tee $W/impact.json
-jq --argjson who "$WHO" '$who + {id: .data.id, expected_version: .data.version, impact_digest: .data.digest,
-  authority: "publish"}' $W/impact.json | php artisan cms:publish
+case $1 in
+payloads) # the three chart files; luvut.csv is written by hand
+  python3 -I ../market-review/tools/site_payloads.py $MONTH "$E/$2" database/database.sqlite "$E/site" ;;
+import) # changes no page; every broken rule comes back with its place
+  jq -n --argjson who "$WHO" --arg month $MONTH --arg k1 "$(b64 "$E/site/kuva-1.json")" --arg k2 "$(b64 "$E/site/kuva-2.json")" \
+    --arg k3 "$(b64 "$E/site/kuva-3.json")" --arg csv "$(b64 "$E/site/luvut.csv")" \
+    '$who + {version: 1, month: $month, files: {"kuva-1.json": $k1, "kuva-2.json": $k2, "kuva-3.json": $k3, "luvut.csv": $csv}}' \
+    | cms review-import bundle
+  jq .data "$W/bundle.json" ;;
+draft) # the first save, private: review.json is the document with month and without bundle_id
+  jq --argjson who "$WHO" --slurpfile b "$W/bundle.json" --arg request "review-$MONTH" \
+    '$who + {type: "review", request_id: $request, document: (. + {bundle_id: $b[0].data.id})}' "$E/review.json" | cms save saved
+  preview ;;
+change) # a jq filter on the stored document; $bundle is the id of the last import
+  jq -n --arg id "${ID:-$(saved id)}" '{$id}' | cms show show
+  jq --argjson who "$WHO" --arg bundle "$(jq -r .data.id "$W/bundle.json" || true)" "\$who + {id: .data.id,
+    expected_version: .data.version, document: (.data.document | $2)}" "$W/show.json" | cms save saved
+  preview ;;
+impact) # read changes, blockers and notices
+  jq '.data | {id, revision}' "$W/saved.json" | cms impact impact
+  jq .data "$W/impact.json"
+  [ "$(jq .data.version "$W/impact.json")" = "$(saved version)" ] || { echo "Stop: somebody saved after revision $(saved revision)." >&2; exit 1; } ;;
+publish) # only with an approval of this revision
+  [ "$(jq -c '.data | [.id, .version, .revision]' "$W/impact.json")" = "$(jq -c '.data | [.id, .version, .revision]' "$W/saved.json")" ] \
+    || { echo "Stop: the impact is not of your last save. Run impact and read it." >&2; exit 1; }
+  jq --argjson who "$WHO" '$who + {id: .data.id, expected_version: .data.version, revision: .data.revision,
+    impact_digest: .data.digest, authority: "publish"}' "$W/impact.json" | cms publish published
+  jq .data "$W/published.json" ;;
+esac
 ```
 
-- **Correction of a published figure:** correct the files, import them again (step 2: a new bundle), and save
-  the stored document (step 5) with the new `bundle_id`, the corrected text and one more entry in
-  `corrections` (`{"date": "2027-01-12", "text": "…"}`: what was wrong, old and new value). Then step 6.
-  Without the new note the publication is refused. The page shows the notes. A correction of the text alone
-  is not checked: add the note yourself when a figure changes.
+1. `payloads consumer-outlook-2027-01.json`, then write `site/luvut.csv` (start from the previous month's file).
+   The import needs: the header `tunnus,kuvaus,arvo,yksikko,lisatieto`; a `#` row with
+   `https://voltikka.fi/markkinakatsaus/2026-12`; and the rows `spot_mean`, `spot_change_from_november`,
+   `spot_change_from_december_2025` and `seller_set_price_index_change_december` (English month names: the month
+   before, the same month a year before, the month itself). `spot_mean`, the index change and
+   `seller_set_price_index` (optional) must agree with the charts. No EEX, JAO or NVE figure, also not in a comment.
+2. `import`, then `draft`. Open the preview on a wide and on a 390 px screen.
+3. `change '.teaser = "Uusi rivi etusivulle."'` for each change of the text: it starts from the stored document,
+   so it keeps the work of others. Read the new preview.
+4. `impact`, and `publish` after the approval. If somebody saved in between, both stop: run `change .` and read that preview.
+
+- **Correction of a published figure:** correct the files, `import` (a new bundle), then
+  `change '.bundle_id = $bundle | .corrections += [{"date": "2027-01-12", "text": "…"}]'` with the corrected text
+  (the note says what was wrong, old and new value), `impact`, `publish`. Published notes stay word for word and come
+  first; other data without a new note is refused. A correction of the text alone is not checked: add the note yourself.
+- **In a later session** without `work/`: `echo '{"month": "2026-12"}' | php artisan cms:review-list` gives the
+  imported bundles, also those of the admin panel (or run `import` again: the same files return the same bundle), and
+  `echo '{"type": "review"}' | php artisan cms:list` gives the id for `ID=<id> bash … change`.
 - **Video:** upload the poster with `cms:media-upload`, then put a `video` block (`poster_asset_id`, `youtube_id`,
-  `uploaded_on`, `duration`, `duration_label`) first in `blocks`. It can come after the publication (step 5 and 6).
+  `uploaded_on`, `duration`, `duration_label`) first in `blocks`. It can come after the publication (steps 3 and 4).
 - **What the November text became:** scoreboard = first `key_figures`; the main claim = `callout` style `stance`;
   "Neuvomme" = `callout` style `advice`; other boxes = `note` and `warning`; a home type = level 2 `heading` with `home`;
   bill comparison = `table` style `compare`; factors = `table` style `factors`; charts = `review_figure` 1 to 3; key figures =
   `key_figures` with a title (it gets the CSV link); method = `definitions` style `rows`; buttons = `links` style `actions`.
   A complete example with invented text: `laravel/tests/Fixtures/cms-review/review.json`. Never publish it.
-- **Production** is the same through `ssh breezily-vps docker exec -i <web container> php artisan …` with
+- **Production** is the same script with `ARTISAN="ssh breezily-vps docker exec -i <web container> php artisan"` and
   `"environment": "production"`. Also an import or a private draft is a production write: it needs an
   assignment that names it, and the publication needs its own approval.
 
