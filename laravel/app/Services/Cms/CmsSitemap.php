@@ -21,8 +21,11 @@ final class CmsSitemap
         if ($pages->isEmpty()) {
             return [];
         }
-        // The publication date, so that it changes only when the page does.
-        $lastmod = fn (CmsContent $content) => $content->published_at->clone()->setTimezone('Europe/Helsinki')->toDateString();
+        // The publication or a later review, so that it changes only when the page does.
+        $lastmod = fn (CmsContent $content) => max(
+            $content->published_at->clone()->setTimezone('Europe/Helsinki')->toDateString(),
+            $content->publishedRevision->document['reviewed_on'] ?? '',
+        );
 
         return [
             [

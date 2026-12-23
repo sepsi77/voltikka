@@ -131,7 +131,7 @@ class ArticleFixedTermContractTest extends TestCase
             ->assertSeeText('Artikkeli tarkistettu')
             ->assertSeeText('31.8.2026')
             ->assertSee('"headline": "Kannattaako määräaikainen sähkösopimus?"', false)
-            ->assertSee('"description": "Vertailu siitä, miten täysin kiinteähintainen 12 kuukauden sähkösopimus eroaa pörssisähköstä, vaihtuvista hinnoista ja kulutusvaikutuksesta."', false)
+            ->assertSee('"description": "Vertaa 12 kuukauden kiinteähintaista sähkösopimusta pörssisähköön, vaihtuviin hintoihin ja kulutusvaikutukseen. Katso hinnat, erot ja riskit."', false)
             ->assertSee('"dateModified": "2026-08-31"', false)
             ->assertSee('Vertaa 12 kuukauden kiinteähintaista sähkösopimusta pörssisähköön, vaihtuviin hintoihin ja kulutusvaikutukseen. Katso hinnat, erot ja riskit.', false)
             ->assertSee('href="/sahkosopimus/maaraaikainen"', false)
@@ -156,8 +156,8 @@ class ArticleFixedTermContractTest extends TestCase
             $this->assertLessThan($detailPosition, $verdictPosition, "The {$section} detail appears before its verdict.");
         }
 
-        $blade = file_get_contents(resource_path('views/livewire/article-fixed-term-contract.blade.php'));
-        $this->assertIsString($blade);
+        $blade = implode('', array_map(file_get_contents(...), glob(resource_path('views/guides/fixed-term/*.blade.php'))));
+        $this->assertNotSame('', $blade);
         $this->assertStringNotContainsString('<svg', $blade);
         $this->assertStringNotContainsString('niceScale', $blade);
         $this->assertStringNotContainsString('preserveAspectRatio', $blade);

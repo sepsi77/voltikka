@@ -25,7 +25,6 @@ use App\Livewire\SeoContractsList;
 use App\Livewire\SolarCalculator;
 use App\Livewire\SpotPrice;
 use App\Livewire\TermsOfService;
-use App\Livewire\VarttiKerrallaanPage;
 use App\Models\Municipality;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
@@ -243,19 +242,6 @@ Route::withoutMiddleware($publicListingWithoutMiddleware)
 Route::get('/sahkosopimus/sahkoyhtiot/{companySlug}', CompanyDetail::class)
     ->name('company.detail');
 
-// SEO Article: Kannattaako pörssisähkö
-Route::get('/sahkosopimus/kannattaako-porssisahko', \App\Livewire\ArticleSpotElectricity::class)
-    ->name('article.spot-electricity');
-
-// SEO Article: Kannattaako määräaikainen sähkösopimus
-Route::get('/sahkosopimus/kannattaako-maaraaikainen', \App\Livewire\ArticleFixedTermContract::class)
-    ->name('article.fixed-term-contract');
-
-// Song page of the music video "Vartti kerrallaan" (VOL-61). Root-level URL is temporary
-// (user, 2026-12-07); a shared article path comes with content management (VOL-62).
-Route::get(VarttiKerrallaanPage::URL_PATH, VarttiKerrallaanPage::class)
-    ->name('song.vartti-kerrallaan');
-
 // Monthly market review: the stable URL shows the latest review, and each review has its own
 // URL. Both are self-canonical (config/market_reviews.php, App\Support\MarketReviews).
 Route::get('/markkinakatsaus', MarketReview::class)
@@ -284,6 +270,11 @@ Route::withoutMiddleware($publicListingWithoutMiddleware)->group(function () {
     Route::get('/artikkeli/{path}', [ContentPageController::class, 'show'])
         ->where('path', '[a-z0-9-]+(?:/[a-z0-9-]+)*')
         ->name('cms.content');
+    // Articles whose address is not below /artikkeli: the two contract guides keep theirs, and the
+    // song page (VOL-61) redirects from its first address.
+    foreach (['/sahkosopimus/kannattaako-porssisahko', '/sahkosopimus/kannattaako-maaraaikainen', '/vartti-kerrallaan'] as $path) {
+        Route::get($path, [ContentPageController::class, 'show']);
+    }
 });
 
 // Main comparison index page (must come BEFORE city catch-all)

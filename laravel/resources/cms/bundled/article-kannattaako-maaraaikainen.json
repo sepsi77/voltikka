@@ -1,0 +1,171 @@
+{
+    "id": "article-kannattaako-maaraaikainen",
+    "type": "article",
+    "fixed_path": "/sahkosopimus/kannattaako-maaraaikainen",
+    "paths": {
+        "current": "/sahkosopimus/kannattaako-maaraaikainen",
+        "aliases": []
+    },
+    "published_at": "2026-01-31T10:00:00Z",
+    "document": {
+        "title": "Kannattaako määräaikainen sähkösopimus?",
+        "lead": "Vertaamme täysin kiinteähintaista 12 kuukauden sopimusta pörssisähköön, toistaiseksi voimassa olevaan sopimukseen, jaksoittain vaihtuvaan hintaan, kvartaalisähköön ja kulutusvaikutukseen.",
+        "breadcrumb": "Määräaikainen sähkösopimus",
+        "slug": "kannattaako-maaraaikainen",
+        "seo_title": "Kannattaako määräaikainen sähkösopimus? | Voltikka",
+        "seo_description": "Vertaa 12 kuukauden kiinteähintaista sähkösopimusta pörssisähköön, vaihtuviin hintoihin ja kulutusvaikutukseen. Katso hinnat, erot ja riskit.",
+        "reviewed_on": "2026-08-31",
+        "secondary_category_ids": [],
+        "blocks": [
+            {
+                "id": "fixed-term-verdict",
+                "type": "widget",
+                "widget": "fixed-term-verdict"
+            },
+            {
+                "id": "benchmark-heading",
+                "type": "heading",
+                "level": 2,
+                "text": "Mitä luvuissa verrataan?",
+                "anchor": "benchmark-heading"
+            },
+            {
+                "id": "vertailun-pohja",
+                "type": "prose",
+                "markdown": "Määräaikaisuus kertoo sopimusajan. Se ei yksin kerro, miten hinta määräytyy. Tässä kiinteä 12 kuukauden sopimus toimii vertailukohtana, ja sen energiahinta pysyy samana koko vuoden.\n\nMukana ovat myös pörssisähkö, toistaiseksi voimassa oleva sopimus, jaksoittain vaihtuva hinta, kvartaalisähkö ja kulutusvaikutus. Kiinteät 6 ja 24 kuukauden sopimukset auttavat vertaamaan sopimusaikoja.\n\nVuosikustannus lasketaan seuraaville 12 kuukaudelle 5 000 kWh:n kulutuksella. Se sisältää sähköenergian ja sopimuksen kuukausimaksut. Sähkönsiirto ei kuulu vertailuun. Mediaanikustannus on ryhmän keskimmäinen vuosikustannus."
+            },
+            {
+                "id": "fixed-term-annual",
+                "type": "widget",
+                "widget": "fixed-term-annual"
+            },
+            {
+                "id": "type-comparisons-heading",
+                "type": "heading",
+                "level": 2,
+                "text": "Miten määräaikainen vertautuu muihin sopimustyyppeihin?",
+                "anchor": "type-comparisons-heading"
+            },
+            {
+                "id": "hinta-ja-riski",
+                "type": "prose",
+                "markdown": "**Valinta on tasapaino hinnan ja hintariskin välillä.**\n\nSuurempi hintariski voi tuoda säästöä, jos markkinahinta laskee tai sähkönkäyttö osuu edullisiin aikoihin. Se ei kuitenkaan takaa halvempaa sopimusta."
+            },
+            {
+                "id": "fixed-term-risk",
+                "type": "widget",
+                "widget": "fixed-term-risk"
+            },
+            {
+                "id": "fixed-term-vs-spot",
+                "type": "widget",
+                "widget": "fixed-term-vs-spot"
+            },
+            {
+                "id": "fixed-term-vs-open-ended",
+                "type": "widget",
+                "widget": "fixed-term-vs-open-ended"
+            },
+            {
+                "id": "fixed-term-vs-reset",
+                "type": "widget",
+                "widget": "fixed-term-vs-reset"
+            },
+            {
+                "id": "fixed-term-vs-quarterly",
+                "type": "widget",
+                "widget": "fixed-term-vs-quarterly"
+            },
+            {
+                "id": "fixed-term-vs-hybrid",
+                "type": "widget",
+                "widget": "fixed-term-vs-hybrid"
+            },
+            {
+                "id": "fixed-term-current",
+                "type": "widget",
+                "widget": "fixed-term-current"
+            },
+            {
+                "id": "fixed-term-duration",
+                "type": "widget",
+                "widget": "fixed-term-duration"
+            },
+            {
+                "id": "fixed-term-history",
+                "type": "widget",
+                "widget": "fixed-term-history"
+            },
+            {
+                "id": "fixed-term-forecast",
+                "type": "widget",
+                "widget": "fixed-term-forecast"
+            },
+            {
+                "id": "checklist-heading",
+                "type": "heading",
+                "level": 2,
+                "text": "Tarkista nämä ennen tilaamista",
+                "anchor": "checklist-heading"
+            },
+            {
+                "id": "tarkistuslista",
+                "type": "definitions",
+                "items": [
+                    {
+                        "term": "Miten hinta määräytyy",
+                        "markdown": "Tarkista, pysyykö energiahinta samana vai muuttuuko se markkinan, uuden hintajakson tai kulutuksen ajoituksen mukaan."
+                    },
+                    {
+                        "term": "Koko kustannus",
+                        "markdown": "Laske energian ja kuukausimaksujen vuosikustannus omalla kulutuksellasi."
+                    },
+                    {
+                        "term": "Sopimuksen kesto",
+                        "markdown": "Valitse sopimusaika, joka sopii omaan tilanteeseesi. Lue myyjän ehdot ennen tilaamista."
+                    },
+                    {
+                        "term": "Mikä on arvio",
+                        "markdown": "Erota tunnettu energiahinta tulevien markkinahintojen ja hintajaksojen arvioista."
+                    }
+                ],
+                "style": "rows"
+            },
+            {
+                "id": "offers-heading",
+                "type": "heading",
+                "level": 2,
+                "text": "Vertaa määräaikaisia tarjouksia",
+                "anchor": "offers-heading"
+            },
+            {
+                "id": "ennen-tilaamista",
+                "type": "prose",
+                "markdown": "Mediaanikustannus antaa vertailukohdan. Tarkista tarjouksen vuosikustannus, hinnoittelutapa ja ehdot ennen tilaamista."
+            },
+            {
+                "id": "tarjoukset",
+                "type": "links",
+                "items": [
+                    {
+                        "label": "Vertaa kaikkia määräaikaisia",
+                        "href": "/sahkosopimus/maaraaikainen"
+                    },
+                    {
+                        "label": "Vertaa 6 kk:n sopimuksia",
+                        "href": "/sahkosopimus/maaraaikainen-6-kk"
+                    },
+                    {
+                        "label": "Vertaa 12 kk:n sopimuksia",
+                        "href": "/sahkosopimus/maaraaikainen-12-kk"
+                    },
+                    {
+                        "label": "Vertaa 24 kk:n sopimuksia",
+                        "href": "/sahkosopimus/maaraaikainen-24-kk"
+                    }
+                ],
+                "style": "actions"
+            }
+        ]
+    }
+}

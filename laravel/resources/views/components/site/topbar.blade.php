@@ -13,13 +13,27 @@
     the dropdown panels that physically touch their trigger (laravel/AGENTS.md).
 --}}
 @php
+    use App\Services\Cms\NavigationLinks;
+
     $overlay = in_array($tone, ['dark', 'light'], true);
     $toneClass = 'vk-tone-'.($overlay ? $tone : 'dark');
 
+    // The two contract guides are CMS articles: each link follows its article and is hidden while
+    // the article is not public.
+    $guideLinks = [];
+    foreach ([
+        'Kannattaako pörssisähkö?' => NavigationLinks::SPOT_GUIDE,
+        'Kannattaako määräaikainen?' => NavigationLinks::FIXED_TERM_GUIDE,
+    ] as $label => $contentId) {
+        $path = app(NavigationLinks::class)->path($contentId);
+        if ($path !== null) {
+            $guideLinks[] = ['label' => $label, 'href' => $path, 'active' => '/'.request()->path() === $path];
+        }
+    }
+
     $isDataNavActive = request()->is('sahkosopimus/tilastot')
         || request()->is('sahkosopimus/sahkon-hintaennuste')
-        || request()->is('sahkosopimus/kannattaako-porssisahko')
-        || request()->is('sahkosopimus/kannattaako-maaraaikainen')
+        || in_array('/'.request()->path(), array_column($guideLinks, 'href'), true)
         || request()->is('maksatko-liikaa')
         || request()->is('spot-price')
         || request()->is('markkinakatsaus*')
@@ -45,8 +59,7 @@
         ['label' => 'Maksatko liikaa?', 'href' => '/maksatko-liikaa', 'active' => request()->is('maksatko-liikaa')],
         ['label' => 'Sähkösopimusten hintakehitys', 'href' => '/sahkosopimus/tilastot', 'active' => request()->is('sahkosopimus/tilastot')],
         ['label' => 'Sähkön hintaennuste', 'href' => '/sahkosopimus/sahkon-hintaennuste', 'active' => request()->is('sahkosopimus/sahkon-hintaennuste')],
-        ['label' => 'Kannattaako pörssisähkö?', 'href' => '/sahkosopimus/kannattaako-porssisahko', 'active' => request()->is('sahkosopimus/kannattaako-porssisahko')],
-        ['label' => 'Kannattaako määräaikainen?', 'href' => '/sahkosopimus/kannattaako-maaraaikainen', 'active' => request()->is('sahkosopimus/kannattaako-maaraaikainen')],
+        ...$guideLinks,
         ['label' => 'Pörssisähkön hinta', 'href' => '/spot-price', 'active' => request()->is('spot-price')],
         ['label' => 'Postinumerolotto', 'href' => '/postinumerolotto', 'active' => request()->is('postinumerolotto')],
     ];

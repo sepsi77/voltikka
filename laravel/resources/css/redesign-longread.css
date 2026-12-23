@@ -1,6 +1,6 @@
 /*
  * Redesign styles owned by the "longread" area: /tietoa, /tietosuoja, /kayttoehdot, the two
- * articles (/sahkosopimus/kannattaako-porssisahko, /sahkosopimus/kannattaako-maaraaikainen)
+ * articles (the contract guides, now CMS articles)
  * and the 404 page. Values: Paper page "Pages · group F" (boards 49Y-0, 38P-0, 6HX-0, AO6-0,
  * seasons EDN-0), read with get_jsx. See tasks/redesign-implementation/agent-brief.md.
  *
@@ -1667,7 +1667,7 @@
     }
 }
 
-/* Song page /vartti-kerrallaan (VOL-61): lyrics in stanzas, then one note per referenced line. */
+/* Song page /artikkeli/vartti-kerrallaan (VOL-61, a CMS article): lyrics in stanzas, then one note per referenced line. */
 .vk-song-lyrics {
     display: grid;
     gap: 24px 40px;

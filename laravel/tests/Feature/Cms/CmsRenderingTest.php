@@ -2,12 +2,9 @@
 
 namespace Tests\Feature\Cms;
 
-use App\Livewire\VarttiKerrallaanPage;
 use App\Services\Cms\Documents\Widgets;
 use App\Services\Cms\Rendering\WidgetViews;
-use DOMDocument;
 use DOMElement;
-use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -139,31 +136,6 @@ class CmsRenderingTest extends TestCase
             [$article['@type'], $article['headline'], $article['datePublished'], $article['dateModified'], $article['mainEntityOfPage']['@id'], $article['image']],
         );
         $this->assertSame(['1.12.2026'], $page->texts("//dl[@class='vk-lr-dates']//dd"));
-    }
-
-    public function test_a_song_page_keeps_the_schema_facts_of_the_present_page(): void
-    {
-        $poster = $this->cms('cms:media-upload', $this->asAgent(['file' => $this->png(1280, 720), 'title' => 'Video', 'alt' => 'Kettu']))['id'];
-        $video = VarttiKerrallaanPage::VIDEO;
-        $present = $this->load('/vartti-kerrallaan')->schemas();
-        $page = $this->publishedArticle([
-            ['type' => 'video', 'poster_asset_id' => $poster] + array_intersect_key($video, array_flip(['youtube_id', 'title', 'uploaded_on', 'duration', 'duration_label', 'caption', 'player_label'])),
-            ['type' => 'heading', 'level' => 2, 'text' => 'Laulun sanat', 'anchor' => 'sanat'],
-            ['type' => 'lyrics', 'stanzas' => VarttiKerrallaanPage::LYRICS, 'recording' => array_combine(
-                ['name', 'duration', 'published_on'],
-                [$present[0]['name'], $present[0]['duration'], $present[0]['datePublished']],
-            )],
-        ], ['seo_description' => $present[0]['description']]);
-
-        $here = fn (array $value) => json_decode(str_replace('/vartti-kerrallaan', self::PATH, json_encode($value, JSON_UNESCAPED_SLASHES)), true);
-        $schemas = $page->schemas();
-        $this->assertEquals($here($present[0]), $schemas[0]);
-        $this->assertSame(['MusicRecording', 'VideoObject'], array_column($schemas, '@type'));
-        unset($present[1]['thumbnailUrl'], $schemas[1]['thumbnailUrl'], $present[1]['description'], $schemas[1]['description']);
-        $this->assertEquals($present[1], $schemas[1]);
-        // The player is only in a template until a click.
-        $this->assertSame([], $page->all('//iframe[not(ancestor::template)]'));
-        $this->assertCount(1, $page->all("//*[@id='video']"));
     }
 
     public function test_moving_a_chart_keeps_its_data_and_look(): void
@@ -354,68 +326,5 @@ class CmsRenderingTest extends TestCase
                 'region' => 'FI', 'timestamp' => Carbon::parse($time, 'UTC')->timestamp, 'utc_datetime' => $time, 'price_without_tax' => $price, 'vat_rate' => 0.255,
             ]);
         }
-    }
-}
-
-/** A page as a browser parses it. */
-final class LoadedPage
-{
-    private DOMXPath $xpath;
-
-    public function __construct(public readonly string $html)
-    {
-        $document = new DOMDocument;
-        $document->loadHTML('<?xml encoding="utf-8"?>'.$html, LIBXML_NOERROR);
-        $this->xpath = new DOMXPath($document);
-    }
-
-    /** @return list<\DOMNode> */
-    public function all(string $query): array
-    {
-        return iterator_to_array($this->xpath->query($query), false);
-    }
-
-    public function text(\DOMNode $node): string
-    {
-        return trim(preg_replace('~\s+~', ' ', $node->textContent));
-    }
-
-    /** @return list<string> */
-    public function texts(string $query): array
-    {
-        return array_map($this->text(...), $this->all($query));
-    }
-
-    /** @return list<string> */
-    public function values(string $query): array
-    {
-        return array_map(fn (\DOMNode $attribute) => $attribute->nodeValue, $this->all($query));
-    }
-
-    /** @return list<array<string, mixed>> */
-    public function schemas(): array
-    {
-        return array_merge(...array_map(function (string $json) {
-            $data = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
-
-            return array_is_list($data) ? $data : [$data];
-        }, $this->values("//script[@type='application/ld+json']")));
-    }
-
-    /** The section of a heading, without the request ids of Livewire. */
-    public function section(string $heading): string
-    {
-        $section = $this->all("//section[.//*[@id='{$heading}']][last()]")[0];
-
-        return preg_replace('~ wire:[a-z.:-]+=("[^"]*"|\'[^\']*\')~', '', $section->ownerDocument->saveHTML($section));
-    }
-
-    /** @return list<string> the scripts with chart data, in a fixed order */
-    public function chartScripts(): array
-    {
-        $scripts = array_values(array_filter($this->values('//script[not(@src) and not(@type="application/ld+json")]'), fn (string $script) => str_contains($script, 'new Chart(')));
-        sort($scripts);
-
-        return $scripts;
     }
 }

@@ -56,6 +56,25 @@ final class ContentRepository
         return $rows->concat($bundled)->unique('id')->sortBy('id')->values();
     }
 
+    /**
+     * @param  list<string>  $ids
+     * @return array<string, string> id => current path, only the public ones
+     */
+    public function publicPaths(array $ids): array
+    {
+        $rows = CmsContent::query()->with('paths')->findMany($ids)->keyBy('id');
+        $paths = [];
+        foreach ($ids as $id) {
+            $content = $rows[$id] ?? $this->bundled->find($id);
+            // A bundled content has its revision as a relation, not as a column.
+            if ($content !== null && (! $content->exists || $content->published_revision_id !== null)) {
+                $paths[$id] = $content->currentPath();
+            }
+        }
+
+        return $paths;
+    }
+
     public function typeOf(string $id): ?string
     {
         return CmsContent::query()->whereKey($id)->value('type') ?? $this->bundled->types()[$id] ?? null;

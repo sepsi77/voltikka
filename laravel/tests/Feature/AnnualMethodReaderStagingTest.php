@@ -2,12 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\ArticleSpotElectricity;
 use App\Livewire\ConsumptionCalculator;
 use App\Livewire\ContractPriceStatistics;
 use App\Livewire\HomePage;
 use App\Models\ContractPriceDailyStatistic;
 use App\Services\ContractMarketInsights\ContractMarketInsightService;
+use App\Services\ContractMarketInsights\SpotMarketSnapshot;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -65,7 +65,7 @@ class AnnualMethodReaderStagingTest extends TestCase
         $this->assertNull($page['annualDataDate']);
         $this->assertSame([], $page['consumptionRows']);
         $this->assertSame([], $this->consumption()['rows']);
-        $this->assertSame([], app(ArticleSpotElectricity::class)->marketSnapshot);
+        $this->assertSame([], app(SpotMarketSnapshot::class)->get());
     }
 
     public function test_consumption_article_home_and_insight_select_only_the_active_method_and_switch_back(): void
@@ -77,7 +77,7 @@ class AnnualMethodReaderStagingTest extends TestCase
             $this->activate($method);
             $expected = $method === AnnualCostMethodVersion::AsOf ? 600.0 : 900.0;
             $this->assertSame($expected, $this->consumption()['rows'][0]['costs']['median']['annual']);
-            $this->assertSame($expected, app(ArticleSpotElectricity::class)->marketSnapshot['spot']);
+            $this->assertSame($expected, app(SpotMarketSnapshot::class)->get()['spot']);
             $trendMethod = new \ReflectionMethod(HomePage::class, 'getContractPriceTrend');
             $home = $trendMethod->invoke(app(HomePage::class));
             $this->assertSame($method === AnnualCostMethodVersion::AsOf ? 600.0 : 925.0, collect($home['series'][0]['values'])->filter(fn ($value) => $value !== null)->last());

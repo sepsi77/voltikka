@@ -14,8 +14,8 @@ use Carbon\Carbon;
 
 class SitemapService
 {
-    // v6: stored with its CMS tree version (VOL-62); v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
-    public const CACHE_KEY = 'sitemap_xml_v6';
+    // v7: the song page comes from the CMS (VOL-62); v6: stored with its CMS tree version (VOL-62); v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
+    public const CACHE_KEY = 'sitemap_xml_v7';
 
     /**
      * Housing types for SEO pages.
@@ -183,13 +183,6 @@ class SitemapService
                 'lastmod' => $today,
                 'changefreq' => 'monthly',
                 'priority' => 0.7,
-            ],
-            [
-                // Song page of the music video (VOL-61); its content changes rarely.
-                'loc' => $baseUrl.'/vartti-kerrallaan',
-                'lastmod' => '2026-12-07',
-                'changefreq' => 'yearly',
-                'priority' => 0.5,
             ],
             [
                 'loc' => $baseUrl.'/tietoa',
