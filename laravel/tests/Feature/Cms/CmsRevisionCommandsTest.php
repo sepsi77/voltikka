@@ -73,7 +73,8 @@ class CmsRevisionCommandsTest extends TestCase
         $history = $this->cms('cms:history', ['id' => $created['id']])['entries'];
         $this->assertSame(['save', 'save', 'restore'], array_column($history, 'type'));
         $this->assertSame([null, null, 1], array_column($history, 'restored_from'));
-        $this->assertSame(
+        // Not assertSame: MySQL reorders the keys of a JSON column.
+        $this->assertEquals(
             ['type' => 'agent', 'name' => 'Codex', 'session' => 'session-1', 'assignment' => 'VOL-62'],
             $history[1]['actor'],
         );
@@ -305,7 +306,7 @@ class CmsRevisionCommandsTest extends TestCase
 
         app(SaveContent::class)->handle($id, $this->article(['title' => 'Uusi']), 1, Actor::admin('Ylläpito'));
 
-        $this->assertStringContainsString('from "cms_state"', $statements[0]);
+        $this->assertMatchesRegularExpression('/from ["`]cms_state["`]/', $statements[0]);
         $this->assertSame(1, DB::table('cms_state')->count());
     }
 

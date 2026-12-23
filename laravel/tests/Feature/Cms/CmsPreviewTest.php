@@ -39,7 +39,7 @@ class CmsPreviewTest extends TestCase
         $this->assertEqualsCanonicalizing(['private', 'no-store'], explode(', ', $response->headers->get('Cache-Control')));
         $this->assertSame('noindex, nofollow', $response->headers->get('X-Robots-Tag'));
         $this->assertStringContainsString('<meta name="robots" content="noindex,nofollow">', $response->getContent());
-        $this->assertSame([0, 0], [DB::table('cms_paths')->count(), DB::table('cms_events')->where('type', 'published')->count()]);
+        $this->assertSame([0, 0], [DB::table('cms_paths')->count(), DB::table('cms_events')->where('event', 'published')->count()]);
         $this->asAdmin('/admin/cms-preview/ei-ole')->assertNotFound();
         $this->asAdmin("{$url}/7")->assertNotFound();
     }

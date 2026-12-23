@@ -95,7 +95,8 @@ class CmsAdminTest extends TestCase
             ->call('save')->assertHasNoErrors()->assertSet('version', 2);
 
         $shown = $this->cms('cms:show', ['id' => $id]);
-        $this->assertSame([2, 'Seppo muutti otsikon', ['type' => 'admin', 'name' => 'Seppo']], [$shown['version'], $shown['document']['title'], $shown['revision']['actor']]);
+        $this->assertSame([2, 'Seppo muutti otsikon'], [$shown['version'], $shown['document']['title']]);
+        $this->assertEquals(['type' => 'admin', 'name' => 'Seppo'], $shown['revision']['actor']);
         $newId = $shown['document']['blocks'][0]['id'];
         $this->assertMatchesRegularExpression('/\Aheading-[a-z0-9]{6}\z/', $newId);
         $this->assertSame([
@@ -307,7 +308,8 @@ class CmsAdminTest extends TestCase
         $this->get('/artikkeli/asuminen/lammitys-talvella')->assertRedirect('/artikkeli/koti/lammitys-talvella');
 
         $event = collect($this->cms('cms:history', ['id' => $category])['entries'])->last();
-        $this->assertSame(['published', ['type' => 'admin', 'name' => 'Seppo']], [$event['type'], $event['actor']]);
+        $this->assertSame('published', $event['type']);
+        $this->assertEquals(['type' => 'admin', 'name' => 'Seppo'], $event['actor']);
 
         $this->publicationPage($category, 'unpublish')->assertSee('Esteet');
         $this->publicationPage($id, 'unpublish')->assertDontSee('Esteet')->call('confirm')->assertRedirect();

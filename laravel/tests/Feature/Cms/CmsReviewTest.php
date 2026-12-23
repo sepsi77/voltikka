@@ -276,7 +276,7 @@ class CmsReviewTest extends TestCase
         $this->publish($id);
         $reads = 0;
         DB::listen(function ($query) use (&$reads) {
-            $reads += (int) (str_contains($query->sql, '"cms_contents"') && in_array('review', $query->bindings, true));
+            $reads += (int) (str_contains($query->sql, 'cms_contents') && in_array('review', $query->bindings, true));
         });
 
         foreach (['/markkinakatsaus', '/', '/markkinakatsaus/2026-12.csv'] as $url) {

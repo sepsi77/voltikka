@@ -42,7 +42,7 @@ class CmsAdminMediaTest extends TestCase
         $asset = $this->cms('cms:media-list', ['query' => 'mittaria'])['items'][0];
         $upload->assertRedirect("/admin/cms-media/{$asset['id']}/edit");
         $this->assertSame(['Kettu', null], [$asset['title'], $asset['caption']]);
-        $this->assertSame(['type' => 'admin', 'name' => 'Seppo'], $this->cms('cms:media-show', ['id' => $asset['id']])['created_by']);
+        $this->assertEquals(['type' => 'admin', 'name' => 'Seppo'], $this->cms('cms:media-show', ['id' => $asset['id']])['created_by']);
 
         // The same file again leads to the same picture and keeps its texts.
         $this->upload(self::picture(1300, 700), ['title' => 'Toinen', 'alt' => 'Toinen'])->assertRedirect("/admin/cms-media/{$asset['id']}/edit");

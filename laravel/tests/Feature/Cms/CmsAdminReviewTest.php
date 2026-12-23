@@ -43,7 +43,7 @@ class CmsAdminReviewTest extends TestCase
         $this->import('2026-11', $this->reviewFiles('2026-11'))->assertRedirect('/admin/cms-contents')->assertSessionHasNoErrors();
 
         $bundle = CmsReviewBundle::query()->sole();
-        $this->assertSame(['type' => 'admin', 'name' => 'Seppo'], $bundle->actor);
+        $this->assertEquals(['type' => 'admin', 'name' => 'Seppo'], $bundle->actor);
         // The agent gets the same bundle for the same files, so both sides keep the exact bytes.
         $this->assertSame($bundle->id, $this->importBundle('2026-11'));
 
