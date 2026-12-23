@@ -12,7 +12,7 @@ history for linux/amd64 and push it to ghcr.io/sepsi77/voltikka.
   tree. The script refuses to run when tracked files have uncommitted changes, so that the
   tested tree and the shipped tree are the same. Untracked files are ignored.
 - With no TAG, the publisher selects the next deploy-NNNNNN-<sha12> under its host lock.
-  An explicit TAG must match this format and HEAD exactly.
+  An explicit TAG must use that same next number and the first 12 characters of HEAD.
 - The publisher refuses existing tags, and every push when it cannot read the tag history
   (an explicit TAG does not override that). There is no local push fallback.
 - --no-push builds and loads voltikka:local-<sha12> into the local Docker engine. It does
@@ -22,7 +22,6 @@ This script never changes production. Deploy a pushed tag with scripts/deploy-im
 
 Examples:
   scripts/build-and-push-image.sh
-  scripts/build-and-push-image.sh "deploy-000001-$(git rev-parse --short=12 HEAD)"
   scripts/build-and-push-image.sh --no-push
 USAGE
 }
@@ -52,12 +51,11 @@ done
 cd "$(git rev-parse --show-toplevel)"
 
 # A separate assignment: inside [[ ]], a failed git status would look like a clean tree.
-if ! status="$(git status --porcelain --untracked-files=normal)"; then
+if ! tracked_changes="$(git status --porcelain --untracked-files=no)"; then
   echo "Refusing to build: git status failed." >&2
   exit 1
 fi
 
-tracked_changes="$(printf '%s\n' "$status" | grep -v '^??' || true)"
 if [[ -n "$tracked_changes" ]]; then
   echo "Refusing to build: tracked files have uncommitted changes." >&2
   echo "Commit the exact code to deploy (or stash the other changes), then run again." >&2
@@ -67,11 +65,6 @@ fi
 
 COMMIT="$(git rev-parse HEAD)"
 SHA12="${COMMIT:0:12}"
-
-untracked_count="$(printf '%s\n' "$status" | grep -c '^??' || true)"
-if [[ "$untracked_count" != "0" ]]; then
-  echo "Note: ${untracked_count} untracked path(s) exist. They are not in the image."
-fi
 
 if git rev-parse --verify --quiet origin/main >/dev/null \
   && ! git merge-base --is-ancestor "$COMMIT" origin/main; then
