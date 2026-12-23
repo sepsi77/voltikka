@@ -13,6 +13,7 @@ const retainedAssets = [
     'app-D6-KcsGq.js',
     'app-CNHZ5Os7.css',
     'app-NDNeBJ5h.js',
+    'app-DhpHH3TP.css',
 ];
 let buildConfig;
 
