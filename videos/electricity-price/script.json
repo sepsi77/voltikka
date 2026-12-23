@@ -1,0 +1,107 @@
+[
+  {
+    "title": "Sama pesu, eri hinta",
+    "screen": [
+      "Miten sähkön hinta muodostuu Suomessa?",
+      "Tuulinen tiistai",
+      "Tyyni pakkaskeskiviikko",
+      "Sama pesu, kolminkertainen hinta"
+    ],
+    "voice": "Talvinen kylä, kaksi peräkkäistä päivää. Peset saman koneellisen pyykkiä tuulisena tiistaina ja tyynenä pakkaskeskiviikkona. Kone ja ohjelma ovat samat. Silti pesuun kuluva sähkö voi maksaa keskiviikkona kolme kertaa niin paljon. Miksi?"
+  },
+  {
+    "title": "Esimerkki yhdestä pesusta",
+    "screen": [
+      "Esimerkkiluvut",
+      "1 kWh pesu, tasainen hinta",
+      "4 snt tai 12 snt",
+      "Energia sis. ALV, ei marginaalia"
+    ],
+    "voice": "Kuvitellaan yksinkertainen esimerkki. Yhden kilowattitunnin pesu maksaa tiistaina neljä senttiä ja keskiviikkona kaksitoista senttiä. Oletetaan, että hinta pysyy samana koko pesun ajan. Luvuissa on mukana pelkkä energia arvonlisäveroineen, ilman myyjän marginaalia."
+  },
+  {
+    "title": "Tänään hinnoitellaan huominen",
+    "screen": [
+      "Tänään huutokauppa huomisesta",
+      "Ostajat ja myyjät",
+      "Oma hinta joka 15 min",
+      "Julkaistaan yleensä iltapäivällä"
+    ],
+    "voice": "Huomisen sähkön hinta ratkeaa tänään vuorokausihuutokaupassa. Ostajat kertovat, paljonko sähköä tarvitaan. Myyjät ilmoittavat, millä hinnalla he sitä tarjoavat. Huomisen hinnat jokaiselle viidentoista minuutin jaksolle julkaistaan yleensä iltapäivällä."
+  },
+  {
+    "title": "Yksi hinta kaikille",
+    "screen": [
+      "Yhden vartin esimerkki",
+      "Tarjoukset 2, 5 ja 9 snt/kWh",
+      "Tukkuhinta ilman veroja",
+      "Tarve 2 kWh",
+      "5 snt/kWh",
+      "Tarve 3 kWh",
+      "9 snt/kWh"
+    ],
+    "voice": "Otetaan pieni esimerkki yhdeltä vartilta. Kolme myyjää tarjoaa kukin yhden kilowattitunnin. Hinnat ovat kaksi, viisi ja yhdeksän senttiä tukkuhintaan ilman veroja. Kun tarve on tasan kaksi kilowattituntia, kaksi halvinta täyttää koko tarpeen. Viimeinen hyväksytty tarjous määrää molemmille viisi senttiä kilowattitunnilta. Kun tarve on kolme kilowattituntia, myös kallein tarvitaan mukaan. Silloin kaikki hyväksytyt saavat yhdeksän senttiä kilowattitunnilta."
+  },
+  {
+    "title": "Yksi hinta-alue ja siirtolinjat",
+    "screen": [
+      "Suomi on yksi hinta-alue",
+      "Riittävä siirto voi tasata hintoja",
+      "Halpa tuonti voi laskea hintaa",
+      "Siirtoraja voi eriyttää hinnat"
+    ],
+    "voice": "Suomi on yksi yhteinen hinta-alue. Kun siirtolinjoissa riittää tilaa, halvempi tuontisähkö naapurimaista voi laskea hintaa ja tasata eroja. Jos linjat tulevat täyteen, sähköä ei mahdu enempää. Silloin hinnat voivat erota naapureista."
+  },
+  {
+    "title": "Pakkanen ja tuuli",
+    "screen": [
+      "Pakkanen voi lisätä lämmitystä",
+      "Hinta voi nousta",
+      "Tuuli voi laskea hintaa",
+      "Halvasta hinnasta ei takuuta"
+    ],
+    "voice": "Talvella sää voi heiluttaa hintaa nopeasti. Kova pakkanen kasvattaa lämmityksen tarvetta, mikä voi nostaa hintaa. Tuuli taas voi tuoda halpaa tarjontaa ja laskea hintaa. Pelkkä tuulinen sää ei silti takaa halpaa sähköä."
+  },
+  {
+    "title": "Vesialtaat ja voimalaitokset",
+    "screen": [
+      "Vähän vettä altaissa",
+      "Vettä voidaan säästää myöhemmäksi",
+      "Voimalaitoksen katkos",
+      "Tuonti tai tuuli voi paikata"
+    ],
+    "voice": "Myös muu tuotanto vaikuttaa. Jos vesialtaissa on vähän vettä, sitä voidaan säästää myöhemmäksi ja tarjota vasta korkeammalla hinnalla. Voimalaitoksen katkos taas vähentää tarjontaa. Silloin tuuli tai tuontisähkö voi silti paikata tilannetta."
+  },
+  {
+    "title": "Pörssisähkö vai kiinteä hinta",
+    "screen": [
+      "Sama pesukone",
+      "Pörssisähkö seuraa markkinaa",
+      "Kiinteässä sama snt/kWh",
+      "Varmuutta hintapiikeiltä"
+    ],
+    "voice": "Palataan takaisin pesukoneellesi. Pörssisähkössä hinta elää markkinan mukana, joten tiistain ja keskiviikon ero näkyy laskulla. Tavallisessa kiinteähintaisessa sopimuksessa maksat saman hinnan jokaiselta kilowattitunnilta. Se tuo varmuutta ja suojaa hintapiikeiltä."
+  },
+  {
+    "title": "Mistä sähkölasku koostuu?",
+    "screen": [
+      "Energia ja kuukausimaksu",
+      "Myyjän marginaali pörssisähkössä",
+      "Sähkönsiirto verkkoyhtiölle",
+      "Sähkövero valtiolle",
+      "ALV lasketaan vain kerran"
+    ],
+    "voice": "Pelkkä energia on silti vain osa laskusta. Sähkömyyjä laskuttaa energian, yleensä kuukausimaksun ja pörssisähkössä myös myyjän marginaalin. Paikallinen verkkoyhtiö laskuttaa sähkönsiirron ja kerää valtiolle sähköveron. Arvonlisävero sisältyy hintoihin vain kerran."
+  },
+  {
+    "title": "Missä ero tuntuu?",
+    "screen": [
+      "Pesun ero 8 snt",
+      "50 kWh auton lataus",
+      "Sama ero on 4 €",
+      "Pörssisähkössä ajoita hinnan mukaan",
+      "Voltikka"
+    ],
+    "voice": "Yhdessä pyykkikoneellisessa kahdeksan sentin ero tuntuu pieneltä. Sama kahdeksan sentin ero koko viidenkymmenen kilowattitunnin sähköauton latauksessa on jo neljä euroa. Jos sinulla on pörssisähkö, katso todelliset hinnat etukäteen. Ajoita auton lataus ja muut paljon sähköä vievät laitteet halvoille hetkille. Ja sama pyykkikone pyörii huolettomammin, kun tiedät, mistä hinta tulee."
+  }
+]
