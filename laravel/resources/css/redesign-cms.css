@@ -58,6 +58,11 @@
     }
 }
 
+/* A comparison sets the lead words of its list items in ink. */
+.vk-lr-duo .vk-lr-list strong {
+    color: var(--color-ink);
+}
+
 .cms-caption {
     padding-bottom: 10px;
     text-align: left;
