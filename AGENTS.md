@@ -584,9 +584,10 @@ unknown values instead of dropping the component.
 | `/sahkosopimus/yritykselle` | SeoContractsList | Business contracts |
 | `/spot-price` | SpotPrice | Spot price analytics |
 | `/aurinkopaneelit/laskuri` | SolarCalculator | Solar calculator |
-| `/vartti-kerrallaan` | VarttiKerrallaanPage | Song page of the music video (VOL-61): click-to-load YouTube embed, lyrics, what the lines refer to; root-level URL is temporary until a shared article path (VOL-62) |
+| `/vartti-kerrallaan` | redirect | Former address of the song page (VOL-61): one 301 to `/artikkeli/vartti-kerrallaan` (CMS article) |
 | `/markkinakatsaus`, `/markkinakatsaus/{YYYY-MM}` | MarketReview | Monthly market review: latest and one review, both self-canonical; drafts 404 outside local |
-| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62, in progress: no content published yet); a former path is one 301; 404 while nothing is published |
+| `/artikkeli`, `/artikkeli/{path}` | Cms\ContentPageController | CMS article index, nested categories and articles (VOL-62); a former path is one 301; the index is 404 while no article is published |
+| `/sahkosopimus/kannattaako-porssisahko`, `/sahkosopimus/kannattaako-maaraaikainen` | Cms\ContentPageController | Contract guides: CMS articles with a fixed path and live widgets |
 | `/postinumerolotto`, `/postinumerolotto.csv` | DefaultSupplyController, DefaultSupplyCsvController | Default-supply price and torkkumaksu by network area (VOL-77); self-canonical, any query string is noindex |
 
 ### SEO Routes
@@ -766,7 +767,7 @@ Pages include JSON-LD structured data for rich search results:
 Implementation: Each Livewire component has a `getJsonLdSchema()` method that returns the schema data, rendered via `<x-schema-markup>` component.
 
 ### Open Graph images
-Every page sends `og:image` (1200 × 630 JPEG) and `twitter:card` `summary_large_image`. By default a page passes its hero art name as `ogArt` beside `heroTone`; `App\Support\Season::ogImage()` picks `public/images/og/<art>-<season>.jpg`, else the home hero of this season, else `og/default.jpg`. A page with its own share image passes `ogImageUrl` and `ogImageAlt` instead (so far only `/vartti-kerrallaan`). The images are built by `scripts/build-design-art.sh og` (hero art + the wordmark tag); they contain no price, contract or seller. See `laravel/AGENTS.md` ("Site shell").
+Every page sends `og:image` (1200 × 630 JPEG) and `twitter:card` `summary_large_image`. By default a page passes its hero art name as `ogArt` beside `heroTone`; `App\Support\Season::ogImage()` picks `public/images/og/<art>-<season>.jpg`, else the home hero of this season, else `og/default.jpg`. A page with its own share image passes `ogImageUrl` and `ogImageAlt` instead (the song page and CMS articles with a social image). The images are built by `scripts/build-design-art.sh og` (hero art + the wordmark tag); they contain no price, contract or seller. See `laravel/AGENTS.md` ("Site shell").
 
 ### Filter Links (Dual Behavior)
 The visible pricing-type choices (`resources/views/partials/pricing-bucket-pills.blade.php`) have dual behavior for SEO optimization:

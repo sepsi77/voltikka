@@ -6,9 +6,9 @@ Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltik
 
 Built so far: content identity, revisions, history, compare, restore, the document schema, the
 media library, publication with paths, redirects, category listings and sitemap, public pages, private
-previews, and the CLI operations for them. Not built yet: review imports (the market review pages do not
-read CMS reviews yet, and a review preview shows a note instead of its frozen figures), the conversion of
-the guides and the song page, Filament editing.
+previews, the CLI operations for them, and the first bundled articles: the song page and both contract
+guides. Not built yet: review imports (the market review pages do not read CMS reviews yet, and a review
+preview shows a note instead of its frozen figures).
 
 ## Files
 
@@ -21,6 +21,7 @@ the guides and the song page, Filament editing.
   bundle and correction checks there).
 - `PublicContent`: a path → content, redirect or nothing; a content id → its public path (the resolver for
   `cms:` links). `ContentListing`: category and `/artikkeli` listings. `CmsSitemap`: sitemap entries.
+- `NavigationLinks`: the paths of the articles that the top bar, the footer and the home page name.
 - `Documents/DocumentSchema`: the one definition of types and blocks. `Field`: one typed field.
   `FieldValidator` walks the definitions; `DocumentValidator` adds the rules between fields.
   `Widgets`: the closed widget list.
@@ -98,9 +99,23 @@ the guides and the song page, Filament editing.
   pricing cache. If a later slice adds after-commit work, its failure must be a warning in the result, not a
   failed command: the publication is already public.
 - Newest first means `published_on`, else the first publication. A correction does not move an article up.
-  Sitemap `lastmod` is the last publication date; a move of the category does not change it.
+  Sitemap `lastmod` is the last publication date or the later `reviewed_on`; a move of the category does not change it.
 - When a deploy changes a bundled file, raise `SitemapService::CACHE_KEY`: `tree_version` does not see files.
 - Every `cms_*` table is outside the local production sync (`DevelopmentDatabase`), by prefix.
+
+## Bundled articles
+
+`article-vartti-kerrallaan` (`/artikkeli/vartti-kerrallaan`; `aliases` keeps `/vartti-kerrallaan` as one 301),
+`article-kannattaako-porssisahko` and `article-kannattaako-maaraaikainen` (`fixed_path` under `/sahkosopimus/`).
+They replaced three Livewire pages on 2026-12-23. Text and look are the same, and the guides kept their
+addresses.
+
+- **A link in the shell uses `NavigationLinks`**, never a written address: it follows a move and disappears
+  with an unpublish. Text in other CMS documents uses `cms:<id>`.
+- The three old addresses have their own routes in `routes/web.php`, all to `ContentPageController`, without
+  session middleware. A new fixed path or alias outside `/artikkeli` needs such a route.
+- The three articles have no category. `CmsShippedArticlesTest` proves that every bundled file is valid and in
+  its stored form, and holds the title, description, headings and links of each page.
 
 ## Rendering
 
@@ -114,6 +129,15 @@ the guides and the song page, Filament editing.
   old guides (`resources/views/guides/`, variables in `app/Support/Guides/`), and `GuideData` reads the
   source once for a page. The chart widgets are the Livewire components of the guides; the routes have no
   session and the components need none.
+- **One step can be live** (`steps`, item field `live`): `Widgets::STEP` lists the choices and
+  `WidgetViews::step()` gives title and text. The spot guide needs its conclusion inside the step list.
+- **Freshness for search engines** (`ContentPage`): `dateModified` is `reviewed_on`, else the publication.
+  A page with live widgets but without a market date gets the day of reading. The fixed-term widgets give a
+  market date: it goes to `temporalCoverage` and the hero, and `dateModified` stays editorial.
+- `breadcrumb` is a short name for the last crumb. An article with a `fixed_path` under `/sahkosopimus/` has
+  the parent crumb Sähkösopimukset, others Artikkelit.
+- `style` of `definitions` (`notes`, `rows`) and of `links` (`row`, `actions`) changes only the look.
+  `comparison` is always two columns with the picture and colour of a pricing category.
 - **The look of a table follows its text**, because the document holds only text. The rules are in the note
   of `style` in `cms:schema`; `TableCells` applies them.
 - The styles are those of the long-read pages (`vk-lr-*`), plus `resources/css/redesign-cms.css`.
@@ -127,7 +151,7 @@ the guides and the song page, Filament editing.
   its admin preview. A new part that loads a file must go through `PageAssets` or `selfContained()`; the test looks for
   every external address. A script entry must build to one file without imports.
 - To add a block: `DocumentSchema`, a view with its name, `CmsRenderingTest`. To add a widget: `Widgets`
-  (with the heading ids that it brings), `WidgetViews`, and its text for `live`. Tests compare the lists.
+  (with the heading ids that it brings), `WidgetViews`, and its text for `live`. Block styles: `cms:schema`. Tests compare the lists.
 - Local pages load GTM if `.env` has `GTM_CONTAINER_ID`. Start a server for page checks with it empty.
 
 ## Media
