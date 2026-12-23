@@ -147,7 +147,7 @@ final class DocumentSchema
                 'rows' => Field::list(Field::list(Field::inline(2000, allowBlank: true), max: 12, min: 1), max: 200, min: 1),
                 'style' => Field::enum(['plain', 'compare', 'factors'])->note(implode(' ', [
                     'The look follows the text.',
-                    'compare: a column whose header starts with "Pörssisähkö" or "Kiinteä" holds large figures in the colour of that contract type; on a phone only those columns keep their heading, so a cell of another column must say what it is;',
+                    'compare: the first column names the rows; a later column whose header starts with "Pörssisähkö" or "Kiinteä" holds large figures in the colour of that contract type; on a phone only those columns keep their heading, so a cell of another column must say what it is;',
                     'a cell can end in *text*, its small second line; "kalliimpi" is red and "halvempi" green; a row whose first cell is all **bold** is the total.',
                     'factors: factor, effect, explanation; an effect that starts with ↓ is a lower price and ↑ a higher one.',
                     'plain: columns of figures align right.',

@@ -20,7 +20,7 @@ final class Widgets
         'spot-win-rate' => 'How often spot was cheaper than a fixed price (chart)',
         'spot-volatility' => 'Variation of the hourly spot price (chart)',
         'fixed-term-verdict' => 'Fixed 12-month contract against the other types: the verdict'.self::ANNUAL_BASIS,
-        'fixed-term-annual' => 'Median annual cost by contract type (chart and table)',
+        'fixed-term-annual' => 'Median annual cost by contract type (chart and table)'.self::ANNUAL_BASIS,
         'fixed-term-risk' => 'Price and price risk side by side'.self::ANNUAL_BASIS,
         'fixed-term-vs-spot' => 'Fixed 12 months against spot'.self::ANNUAL_BASIS,
         'fixed-term-vs-open-ended' => 'Fixed 12 months against an open-ended contract'.self::ANNUAL_BASIS,

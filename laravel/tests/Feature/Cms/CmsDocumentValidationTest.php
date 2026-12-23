@@ -64,6 +64,7 @@ class CmsDocumentValidationTest extends TestCase
             'reserved anchor' => [['type' => 'heading', 'anchor' => 'video'], 'blocks[1].anchor'],
             'nested object' => [['type' => 'heading', 'home' => ['art' => 'x', 'kwh' => 5000]], 'blocks[1].home.art'],
             'short row' => [['type' => 'table', 'rows' => [['a', 'b'], ['a']]], 'blocks[1].rows[1]'],
+            'price column in the place of the row names' => [['type' => 'table', 'style' => 'compare', 'headers' => ['Pörssisähkö', 'Kiinteä'], 'rows' => [['a', 'b']]], 'blocks[1].headers[0]'],
             'html in a cell' => [['type' => 'table', 'rows' => [['a', '<b>b</b>']]], 'blocks[1].rows[0][1]'],
             'unsafe link in prose' => [['type' => 'prose', 'markdown' => '[x](javascript:alert(1))'], 'blocks[1].markdown'],
             'unsafe link in a list' => [['type' => 'links', 'items' => [['label' => 'x', 'href' => 'data:x']]], 'blocks[1].items[0].href'],
@@ -200,6 +201,10 @@ class CmsDocumentValidationTest extends TestCase
         $this->assertSame(CmsContent::TYPES, array_keys($schema['types']));
         $this->assertSame(array_keys(Widgets::BLOCK), array_keys($schema['widgets']));
         $this->assertSame(array_keys(Widgets::STEP), array_keys($schema['live_steps']));
+        // These show annual costs, but not their consumption and date.
+        foreach (['spot-market-conclusion', 'fixed-term-verdict', 'fixed-term-annual', 'fixed-term-risk', 'fixed-term-vs-spot'] as $widget) {
+            $this->assertStringContainsString('must state the consumption (5,000 kWh a year) and the date', $schema['widgets'][$widget], $widget);
+        }
         $this->assertSame(['type' => 'integer', 'required' => true, 'min' => 2, 'max' => 3], $schema['blocks']['heading']['level']);
         $this->assertSame('inline_markdown', $schema['blocks']['table']['rows']['items']['items']['type']);
         $this->assertSame(DocumentSchema::MAX_BYTES, $schema['limits']['document_bytes']);

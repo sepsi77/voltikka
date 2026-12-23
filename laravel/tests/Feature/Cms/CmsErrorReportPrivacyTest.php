@@ -4,6 +4,7 @@ namespace Tests\Feature\Cms;
 
 use App\Models\Cms\CmsRevision;
 use App\Models\User;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Sentry\Event;
@@ -14,6 +15,8 @@ use Sentry\Serializer\PayloadSerializer;
 use Sentry\Transport\Result;
 use Sentry\Transport\ResultStatus;
 use Sentry\Transport\TransportInterface;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Tests\Concerns\RunsCmsCommands;
 use Tests\TestCase;
 
@@ -50,6 +53,9 @@ class CmsErrorReportPrivacyTest extends TestCase
     public function test_a_failed_save_of_a_command_reports_no_text_of_the_draft(): void
     {
         $this->failRevisionInserts();
+        // The command line of an upload, as the shell gives it: the breadcrumb would keep it.
+        $line = ['artisan', 'cms:media-upload', '--stdin-binary', '--request={"title":"'.self::SECRET.'"}'];
+        event(new CommandStarting('cms:media-upload', new ArgvInput($line), new NullOutput));
 
         $error = $this->cmsError('cms:save', $this->asAgent(['type' => 'article', 'document' => $this->secretArticle()], self::SECRET));
 

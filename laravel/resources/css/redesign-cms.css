@@ -34,12 +34,12 @@
 }
 
 /* A list inside a list item or a quote. The outermost lists have .vk-lr-list or .vk-lr-numlist. */
-.cms-body :is(li, .cms-quote) > :is(ul, ol) {
+.cms-body :is(li, .cms-quote, blockquote) > :is(ul, ol) {
     padding-left: 20px;
     list-style: disc;
 }
 
-.cms-body :is(li, .cms-quote) > ol {
+.cms-body :is(li, .cms-quote, blockquote) > ol {
     list-style: decimal;
 }
 

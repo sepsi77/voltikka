@@ -103,8 +103,9 @@ return [
         // Capture queue job information as breadcrumbs
         'queue_info' => env('SENTRY_BREADCRUMBS_QUEUE_INFO_ENABLED', true),
 
-        // Capture command information as breadcrumbs
-        'command_info' => env('SENTRY_BREADCRUMBS_COMMAND_JOBS_ENABLED', true),
+        // Off: the breadcrumb of an Artisan command holds its command line, so also the title, alt text
+        // and actor of `cms:media-upload --request=…`.
+        'command_info' => false,
 
         // Capture HTTP client request information as breadcrumbs
         'http_client_requests' => env('SENTRY_BREADCRUMBS_HTTP_CLIENT_REQUESTS_ENABLED', true),

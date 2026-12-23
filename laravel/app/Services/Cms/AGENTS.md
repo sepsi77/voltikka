@@ -190,8 +190,8 @@ files: `kuva-1.json` to `kuva-3.json` and `luvut.csv`. How an edition is made, w
   months, labels and lengths against the month, the number lists, the fixed colours and labels, and the month
   keys and source comment of the CSV. Figures must agree: `price_mean` with the days weighted by their hours
   (tolerance 0.01), `spot_mean` with `price_mean`, and `seller_set_price_index_change_<month>` and the optional
-  `seller_set_price_index` with the lead line, at the decimals of the row. A missing first or last day skips that
-  comparison; a line without any value is refused. The words EEX, JAO, NVE and futures (futuuri) are refused in
+  `seller_set_price_index` with the lead line, rounded to the decimals of the row. An index value is above zero or null.
+  A missing first or last day skips that comparison; a lead line without a value in the review month is refused. The words EEX, JAO, NVE and futures (futuuri) are refused in
   every CSV record, comments too, and in the titles of figure 1. That is a guard against a slip, not a licence
   check: a value without the word gets through. The October and November files pass every rule (tested).
 - **A draft takes only data of its own month** (`DocumentValidator`, at `bundle_id`), so a preview cannot show
@@ -314,8 +314,8 @@ standing production authorization.
 A new command extends `CmsCommand`: declare `ACCESS`, `fields()` and `perform()`. The base validates the
 request, checks the declarations, turns every exception into JSON (an unexpected one without its message)
 and prints without console styling. A failed write is reported without document text: SQL bindings, stack
-arguments, request bodies and Livewire breadcrumbs are off (`../../../AGENTS.md`, "Reported exceptions carry
-no values"). Never put document text into an exception message or a log context. `perform()` calls an action; it holds no rule of its own. The panel
+arguments, request bodies and the breadcrumbs of Livewire and command lines are off (`../../../AGENTS.md`,
+"Reported exceptions carry no values"). Never put document text into an exception message or a log context. `perform()` calls an action; it holds no rule of its own. The panel
 must offer the same operation (`CmsParityTest`).
 
 ## Tests

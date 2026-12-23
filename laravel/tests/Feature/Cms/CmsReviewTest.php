@@ -204,6 +204,20 @@ class CmsReviewTest extends TestCase
             ['kuva-3.json', $json(function (&$d) {
                 $d['series'][0]['values'] = array_fill(0, 31, null);
             }), 'kuva-3.json.series[0].values'],
+            // Only the last day of the previous month has a value.
+            ['kuva-3.json', $json(function (&$d) {
+                $d['series'][0]['values'] = [17.25, ...array_fill(0, 30, null)];
+            }), 'kuva-3.json.series[0].values'],
+            // A zero is not a gap, and no index is below zero.
+            ['kuva-3.json', $json(function (&$d) {
+                $d['series'][0]['values'][0] = 0;
+            }), 'kuva-3.json.series[0].values[0]'],
+            ['kuva-3.json', $json(function (&$d) {
+                $d['series'][0]['values'][30] = 0.0;
+            }), 'kuva-3.json.series[0].values[30]'],
+            ['kuva-3.json', $json(function (&$d) {
+                $d['series'][2]['values'][5] = -21.5;
+            }), 'kuva-3.json.series[2].values[5]'],
             // Restricted data in the places that hold free text.
             ['luvut.csv', $replace('# Lähde:', '# Lähde: EEX,'), 'luvut.csv[2]'],
             ['luvut.csv', $replace('# Voltikka — keksitty', '# Voltikka, sähköfutuurit ja keksitty'), 'luvut.csv[1]'],
@@ -260,6 +274,33 @@ class CmsReviewTest extends TestCase
         $validate('1.5', gaps: [0]);
         $validate('1.5', $end('17.60'), gaps: [30]);
         $this->expectNotToPerformAssertions();
+    }
+
+    public function test_an_index_figure_is_the_rounded_value_of_the_line(): void
+    {
+        $accepts = function (float $start, float $end, string $change, string $index): bool {
+            $files = $this->reviewFiles('2026-11');
+            $files['luvut.csv'] = str_replace(',2.9,', ",{$change},", $files['luvut.csv'])."seller_set_price_index,Hintaindeksi,{$index},c/kWh,\n";
+            $chart = json_decode($files['kuva-3.json'], true);
+            $chart['series'][0]['values'] = array_replace($chart['series'][0]['values'], [0 => $start, 30 => $end]);
+            try {
+                app(BundleValidator::class)->validate('2026-11', ['kuva-3.json' => json_encode($chart)] + $files);
+            } catch (CmsException) {
+                return false;
+            }
+
+            return true;
+        };
+
+        // 0.7494 % and 13.0954: close to an edge, but not on it.
+        $this->assertTrue($accepts(12.9980, 13.0954, '0.7', '13.10'));
+        $this->assertFalse($accepts(12.9980, 13.0954, '0.8', '13.10'));
+        $this->assertFalse($accepts(12.9980, 13.0954, '0.7', '13.09'));
+        $this->assertTrue($accepts(13.0000, 13.0194, '0.1', '13.02'));
+        $this->assertFalse($accepts(13.0000, 13.0194, '0.2', '13.02'));
+        // Exactly on an edge both are right.
+        $this->assertTrue($accepts(13.0000, 13.0250, '0.2', '13.02'));
+        $this->assertTrue($accepts(13.0000, 13.0250, '0.2', '13.03'));
     }
 
     public function test_an_import_needs_the_four_files_and_changes_no_page(): void

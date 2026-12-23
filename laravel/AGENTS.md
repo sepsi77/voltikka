@@ -487,11 +487,12 @@ Primary files:
 - `config/sentry.php` — SDK configuration published by `sentry/sentry-laravel`; reads `SENTRY_LARAVEL_DSN`, `SENTRY_RELEASE` (the full source commit, baked into the production image; empty means no release), trace/profiling sample rates, and log settings from env. It uses `App\Support\SentryProfilesSampler` to keep console/queue profiling disabled by default under the 128 MB worker limit. It ignores `Psy\Exception\ParseErrorException` and `Symfony\Component\Console\Exception\RuntimeException` because malformed local `tinker --execute` smoke commands and invalid Artisan options fail before application code runs and otherwise create Sentry noise.
 - `config/logging.php` — defines the `sentry_logs` channel using the Sentry log driver.
 
-**Reported exceptions carry no values** (VOL-62): a failed save must not put a private CMS draft into `laravel.log`, a Sentry Issue or a Sentry Log. Four settings do this. `tests/Feature/Cms/CmsErrorReportPrivacyTest.php` sends a failed command save and a failed panel save through the real reporting path, and it fails without any one of them:
+**Reported exceptions carry no values** (VOL-62): a failed save must not put a private CMS draft into `laravel.log`, a Sentry Issue or a Sentry Log. Five settings do this. `tests/Feature/Cms/CmsErrorReportPrivacyTest.php` sends a failed command save and a failed panel save through the real reporting path, and it fails without any one of them:
 - `mask_bindings_in_exception_messages` on the `mysql`, `sqlite` and `press` connections: the message of a `QueryException` keeps the SQL with `?`. The driver's own message stays, because `DatabaseConnectionLost` and `isUniqueConstraintError` read it. MySQL quotes the key value there for a duplicate entry (an id, a path, a hash), never a document.
 - `zend.exception_ignore_args = On` in `../php-uploads.ini` (the PHP settings of the image, for web, Artisan and worker): stack traces have no arguments, so Sentry shows no frame variables in production. A local PHP still shows them.
 - `max_request_body_size` `none` in `config/sentry.php`: the body of a Livewire request holds the snapshot and the typed fields.
 - `breadcrumbs.livewire` false: that breadcrumb holds all public properties of a component, also `data.password` of the login form.
+- `breadcrumbs.command_info` false: that breadcrumb holds the command line, also the title, alt text and actor in `cms:media-upload --request=…`. The event keeps its `command` tag.
 
 ### Database unavailability
 

@@ -44,8 +44,8 @@ and `laravel/resources/market-reviews/<month>/`. Do not add an edition there. Se
 
 The CMS commands are JSON on stdin and stdout; fields and blocks: `echo '{}' | php artisan cms:schema`.
 Save this script as `editions/<month>/work/review.sh` and run it one step at a time from `laravel/`
-(`bash $E/work/review.sh import`). It stops at the first answer that is not `ok`, and it previews, checks and
-publishes the revision of your last save, never "the working one".
+(`bash $E/work/review.sh import`). It stops at the first answer that is not `ok`. It shows the impact only of the
+revision that you last saved and previewed, and it publishes only the impact whose digest was approved.
 
 ```bash
 #!/usr/bin/env bash
@@ -65,7 +65,8 @@ cms() {
 }
 b64() { base64 < "$1" | tr -d '\n'; }
 saved() { jq -r ".data.$1" "$W/saved.json"; }
-preview() {
+preview() { # an earlier preview is of another revision, so it goes first
+  rm -f "$W/preview.json" "$W/preview.html"
   jq '.data | {id, revision}' "$W/saved.json" | cms preview preview
   jq -r .data.html "$W/preview.json" > "$W/preview.html"
   echo "Read $W/preview.html: revision $(saved revision) of $(saved id)"
@@ -89,15 +90,18 @@ change) # a jq filter on the stored document; $bundle is the id of the last impo
   jq --argjson who "$WHO" --arg bundle "$(jq -r .data.id "$W/bundle.json" || true)" "\$who + {id: .data.id,
     expected_version: .data.version, document: (.data.document | $2)}" "$W/show.json" | cms save saved
   preview ;;
-impact) # read changes, blockers and notices
+impact) # read changes, blockers and notices; ask for the approval with the digest
+  [ "$(jq -c '.data | [.id, .revision]' "$W/preview.json")" = "$(jq -c '.data | [.id, .revision]' "$W/saved.json")" ] \
+    || { echo "Stop: your last save has no preview. Run change . and read it." >&2; exit 1; }
   jq '.data | {id, revision}' "$W/saved.json" | cms impact impact
-  jq .data "$W/impact.json"
-  [ "$(jq .data.version "$W/impact.json")" = "$(saved version)" ] || { echo "Stop: somebody saved after revision $(saved revision)." >&2; exit 1; } ;;
-publish) # only with an approval of this revision
-  [ "$(jq -c '.data | [.id, .version, .revision]' "$W/impact.json")" = "$(jq -c '.data | [.id, .version, .revision]' "$W/saved.json")" ] \
-    || { echo "Stop: the impact is not of your last save. Run impact and read it." >&2; exit 1; }
-  jq --argjson who "$WHO" '$who + {id: .data.id, expected_version: .data.version, revision: .data.revision,
-    impact_digest: .data.digest, authority: "publish"}' "$W/impact.json" | cms publish published
+  [ "$(jq .data.version "$W/impact.json")" = "$(saved version)" ] \
+    || { rm "$W/impact.json"; echo "Stop: somebody saved after revision $(saved revision)." >&2; exit 1; }
+  jq .data "$W/impact.json" ;;
+publish) # publish <digest of the approval>: the digest covers the content, its version and revision, and every change
+  jq -e --argjson who "$WHO" --arg approved "${2:?the approved digest}" '.data | select(.digest == $approved)
+    | $who + {id, expected_version: .version, revision, impact_digest: .digest, authority: "publish"}' "$W/impact.json" \
+    > "$W/publish.json" || { echo "Stop: this digest is not of the last impact. Run impact and ask again." >&2; exit 1; }
+  cms publish published < "$W/publish.json"
   jq .data "$W/published.json" ;;
 esac
 ```
@@ -111,11 +115,13 @@ esac
 2. `import`, then `draft`. Open the preview on a wide and on a 390 px screen.
 3. `change '.teaser = "Uusi rivi etusivulle."'` for each change of the text: it starts from the stored document,
    so it keeps the work of others. Read the new preview.
-4. `impact`, and `publish` after the approval. If somebody saved in between, both stop: run `change .` and read that preview.
+4. `impact`, and `publish <digest>` after the approval. The request for approval names the content, the revision and
+   the digest of the impact, and the approval is for that digest only. If somebody saved in between, both stop: run
+   `change .`, read that preview, and ask again with the new digest.
 
 - **Correction of a published figure:** correct the files, `import` (a new bundle), then
   `change '.bundle_id = $bundle | .corrections += [{"date": "2027-01-12", "text": "…"}]'` with the corrected text
-  (the note says what was wrong, old and new value), `impact`, `publish`. Published notes stay word for word and come
+  (the note says what was wrong, old and new value), `impact`, `publish <digest>`. Published notes stay word for word and come
   first; other data without a new note is refused. A correction of the text alone is not checked: add the note yourself.
 - **In a later session** without `work/`: `echo '{"month": "2026-12"}' | php artisan cms:review-list` gives the
   imported bundles, also those of the admin panel (or run `import` again: the same files return the same bundle), and

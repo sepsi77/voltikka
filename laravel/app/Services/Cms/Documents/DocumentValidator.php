@@ -6,6 +6,7 @@ use App\Models\Cms\CmsContent;
 use App\Models\Cms\CmsReviewBundle;
 use App\Services\Cms\CmsException;
 use App\Services\Cms\Media\AssetRepository;
+use App\Services\Cms\Rendering\TableCells;
 use DateInterval;
 
 /** Checks one complete document of a content type and returns it in its stored form. */
@@ -190,6 +191,10 @@ final class DocumentValidator
     {
         $columns = count($table['headers']);
         $errors = [];
+        // The first column names the rows, so the page has no price cell for it.
+        if ($table['style'] === 'compare' && TableCells::contractColumn($table['headers'][0]) !== null) {
+            $errors["{$path}.headers[0]"] = 'The first column of a comparison names the rows: it cannot start with "Pörssisähkö" or "Kiinteä".';
+        }
         foreach ($table['rows'] as $i => $row) {
             if (count($row) !== $columns) {
                 $errors["{$path}.rows[{$i}]"] = 'Has '.count($row)." cells; the table has {$columns} headers.";

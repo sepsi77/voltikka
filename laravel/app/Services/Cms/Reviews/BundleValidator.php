@@ -174,16 +174,34 @@ final class BundleValidator
             if ($this->keys($path, $series, ['label', 'values'])) {
                 $this->same("{$path}.label", $series['label'], self::SERIES[$i]);
                 // A day without a stored index is a gap in the line.
-                if ($this->numbers("{$path}.values", $series['values'], count($midnights), nullable: true) && $i === 0) {
+                if ($this->indexValues("{$path}.values", $series['values'], count($midnights)) && $i === 0) {
                     $index = [$series['values'][0], $series['values'][count($midnights) - 1]];
-                    if (array_filter($series['values'], is_numeric(...)) === []) {
-                        $this->fail("{$path}.values", 'The index has no value in the whole month.');
+                    // The first value belongs to the previous month.
+                    if (array_filter(array_slice($series['values'], 1), is_numeric(...)) === []) {
+                        $this->fail("{$path}.values", 'The index has no value in the review month.');
                     }
                 }
             }
         }
 
         return $index;
+    }
+
+    /** A price index is above zero, as site_payloads.py requires too. A zero is a missing value in disguise. */
+    private function indexValues(string $path, mixed $values, int $count): bool
+    {
+        if (! $this->numbers($path, $values, $count, nullable: true)) {
+            return false;
+        }
+        foreach ($values as $i => $value) {
+            if ($value !== null && $value <= 0) {
+                $this->fail("{$path}[{$i}]", 'Must be above zero, or null for a day without a value.');
+
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @param  list<int|float|null>  $index  the first and the last value of the index of figure 3 */
@@ -230,7 +248,7 @@ final class BundleValidator
         // A missing first or last day is a gap in the source, so there is nothing to compare with.
         [$start, $end] = $index;
         $this->matches($file, $values, 'seller_set_price_index', $end);
-        $this->matches($file, $values, 'seller_set_price_index_change_'.$this->name($this->first), $start && $end !== null ? ($end / $start - 1) * 100 : null);
+        $this->matches($file, $values, 'seller_set_price_index_change_'.$this->name($this->first), $start !== null && $end !== null ? ($end / $start - 1) * 100 : null);
     }
 
     /**
@@ -244,8 +262,8 @@ final class BundleValidator
             return;
         }
         $decimals = strlen(substr(strrchr($values[$key], '.') ?: '.', 1));
-        // The chart has four decimals, so a value at the edge can round either way.
-        if (abs((float) $values[$key] - $expected) > 0.5 * 10 ** -$decimals + 0.001) {
+        // The epsilon is only for the floating-point arithmetic: a value exactly at the edge can round either way.
+        if (abs((float) $values[$key] - $expected) > 0.5 * 10 ** -$decimals + 1e-9) {
             $this->fail("{$file}.{$key}", "Is {$values[$key]}, but the index of kuva-3.json gives ".round($expected, $decimals + 1).'.');
         }
     }
