@@ -11,9 +11,10 @@ history for linux/amd64 and push it to ghcr.io/sepsi77/voltikka.
 - Uncommitted changes never ship: the build context is the committed HEAD, not the working
   tree. The script refuses to run when tracked files have uncommitted changes, so that the
   tested tree and the shipped tree are the same. Untracked files are ignored.
-- With no TAG, the next tag is generated from the GHCR package history as
-  deploy-NNNNNN-<sha12>. An explicit TAG must match this format and HEAD exactly.
-- The publisher refuses existing tags. There is no local push fallback.
+- With no TAG, the publisher selects the next deploy-NNNNNN-<sha12> under its host lock.
+  An explicit TAG must match this format and HEAD exactly.
+- The publisher refuses existing tags, and every push when it cannot read the tag history
+  (an explicit TAG does not override that). There is no local push fallback.
 - --no-push builds and loads voltikka:local-<sha12> into the local Docker engine. It does
   not read or write GHCR. Use it to validate Dockerfile changes.
 
@@ -28,7 +29,6 @@ USAGE
 
 IMAGE_REPO="${IMAGE_REPO:-ghcr.io/sepsi77/voltikka}"
 PACKAGE_NAME="${PACKAGE_NAME:-voltikka}"
-TAG_PREFIX="deploy"
 TAG=""
 PUSH=1
 
@@ -51,17 +51,24 @@ done
 
 cd "$(git rev-parse --show-toplevel)"
 
-if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+# A separate assignment: inside [[ ]], a failed git status would look like a clean tree.
+if ! status="$(git status --porcelain --untracked-files=normal)"; then
+  echo "Refusing to build: git status failed." >&2
+  exit 1
+fi
+
+tracked_changes="$(printf '%s\n' "$status" | grep -v '^??' || true)"
+if [[ -n "$tracked_changes" ]]; then
   echo "Refusing to build: tracked files have uncommitted changes." >&2
   echo "Commit the exact code to deploy (or stash the other changes), then run again." >&2
-  git status --short --untracked-files=no >&2
+  printf '%s\n' "$tracked_changes" >&2
   exit 1
 fi
 
 COMMIT="$(git rev-parse HEAD)"
 SHA12="${COMMIT:0:12}"
 
-untracked_count="$(git status --porcelain --untracked-files=normal | grep -c '^??' || true)"
+untracked_count="$(printf '%s\n' "$status" | grep -c '^??' || true)"
 if [[ "$untracked_count" != "0" ]]; then
   echo "Note: ${untracked_count} untracked path(s) exist. They are not in the image."
 fi
@@ -71,119 +78,20 @@ if git rev-parse --verify --quiet origin/main >/dev/null \
   echo "Warning: ${SHA12} is not in the local origin/main ref. Push the commit before a production deploy so the image source stays traceable." >&2
 fi
 
-package_tags_from_gh() {
-  if ! command -v gh >/dev/null 2>&1; then
-    return 1
-  fi
-
-  gh api \
-    --paginate \
-    "/user/packages/container/${PACKAGE_NAME}/versions?per_page=100" \
-    --jq '.[].metadata.container.tags[]?' 2>/dev/null
-}
-
-package_tags_from_rest() {
-  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-
-  if [[ -z "${token}" ]] && command -v docker-credential-osxkeychain >/dev/null 2>&1; then
-    token="$(printf 'ghcr.io' | docker-credential-osxkeychain get 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("Secret", ""))' 2>/dev/null || true)"
-  fi
-
-  if [[ -z "${token}" ]]; then
-    return 1
-  fi
-
-  # The token goes to Python through the environment, not the process argument list.
-  GHCR_LIST_TOKEN="$token" python3 - "$PACKAGE_NAME" <<'PY'
-import json
-import os
-import sys
-import urllib.error
-import urllib.request
-
-package = sys.argv[1]
-token = os.environ["GHCR_LIST_TOKEN"]
-page = 1
-while True:
-    url = f"https://api.github.com/user/packages/container/{package}/versions?per_page=100&page={page}"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request) as response:
-            versions = json.load(response)
-    except urllib.error.HTTPError as error:
-        print(f"GitHub package API returned HTTP {error.code} for {package}.", file=sys.stderr)
-        sys.exit(1)
-
-    if not versions:
-        break
-
-    for version in versions:
-        for tag in version.get("metadata", {}).get("container", {}).get("tags", []):
-            print(tag)
-
-    if len(versions) < 100:
-        break
-
-    page += 1
-PY
-}
-
-next_tag() {
-  local tags max_number next_number
-
-  if ! tags="$(package_tags_from_gh)"; then
-    if ! tags="$(package_tags_from_rest)"; then
-      echo "Unable to read existing GHCR package tags for ${PACKAGE_NAME}." >&2
-      echo "Set GH_TOKEN/GITHUB_TOKEN with read:packages, or pass an explicit immutable tag." >&2
-      echo "For the first image (no package yet), pass: ${TAG_PREFIX}-000001-${SHA12}" >&2
-      exit 1
-    fi
-  fi
-
-  max_number="$(TAGS="${tags}" python3 - "$TAG_PREFIX" <<'PY'
-import os
-import re
-import sys
-
-prefix = re.escape(sys.argv[1])
-pattern = re.compile(rf"^{prefix}-(\d+)-[0-9a-f]{{7,40}}$")
-maximum = 0
-for line in os.environ.get("TAGS", "").splitlines():
-    match = pattern.match(line.strip())
-    if match:
-        maximum = max(maximum, int(match.group(1)))
-print(maximum)
-PY
-)"
-
-  next_number=$((max_number + 1))
-  printf '%s-%06d-%s\n' "${TAG_PREFIX}" "${next_number}" "${SHA12}"
-}
-
 if (( PUSH )); then
   if [[ "$IMAGE_REPO" != ghcr.io/sepsi77/voltikka || "$PACKAGE_NAME" != voltikka ]]; then
     echo 'The publisher supports only ghcr.io/sepsi77/voltikka.' >&2
     exit 2
   fi
 
-  if [[ -z "${TAG}" ]]; then
-    TAG="$(next_tag)"
-  fi
-
-  if [[ ! "$TAG" =~ ^deploy-[0-9]{6}-${SHA12}$ ]]; then
+  if [[ -n "$TAG" && ! "$TAG" =~ ^deploy-[0-9]{6}-${SHA12}$ ]]; then
     echo "Expected deploy-NNNNNN-${SHA12} with six decimal digits." >&2
     exit 1
   fi
 
-  # The runner uses the same host lock for the tag checks, build and push.
-  printf 'publish %s %s\n' "$COMMIT" "$TAG" |
+  # "next": the publisher selects the number. The runner uses the same host lock for the tag
+  # selection and checks, build and push.
+  printf 'publish %s %s\n' "$COMMIT" "${TAG:-next}" |
     ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes deploy@taskbuddy-de 'sudo -n /usr/local/sbin/voltikka-publish'
   exit 0
 fi

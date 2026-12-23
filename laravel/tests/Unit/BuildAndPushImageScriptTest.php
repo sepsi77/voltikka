@@ -22,11 +22,11 @@ class BuildAndPushImageScriptTest extends TestCase
         mkdir($this->root.'/repo');
 
         $log = 'printf \'%s\n\' "$@" >> "$FAKE_ROOT/${0##*/}.args"'."\n";
-        $this->fake('gh', $log."printf '%s\\n' latest deploy-000007-aaaaaaaaaaaa deploy-000002-bbbbbbbbbbbb");
+        // The script must read no tags and no credentials: these fakes only prove that nothing calls them.
+        $this->fake('gh', $log);
+        $this->fake('docker-credential-osxkeychain', $log);
         $this->fake('ssh', $log.'cat > "$FAKE_ROOT/ssh.stdin"; exit "${FAKE_SSH_EXIT:-0}"');
         $this->fake('docker', $log.'cat > "$FAKE_ROOT/docker.stdin"');
-        // The script's REST fallback must never find a real token.
-        $this->fake('docker-credential-osxkeychain', 'exit 1');
 
         file_put_contents($this->root.'/repo/committed.txt', 'committed');
         [$exit, $output] = $this->runInRepo('git init -q -b main && git add . && git commit -qm first && git rev-parse HEAD');
@@ -40,33 +40,85 @@ class BuildAndPushImageScriptTest extends TestCase
         exec('rm -rf '.escapeshellarg($this->root));
     }
 
-    public function test_a_push_sends_only_the_commit_and_the_next_tag_to_the_publisher(): void
+    public function test_a_push_without_a_tag_asks_the_publisher_for_the_next_one(): void
     {
         [$exit, $output] = $this->build();
 
         $this->assertSame(0, $exit, $output);
-        $this->assertPublisherRequest('deploy-000008-'.substr($this->commit, 0, 12));
-        $this->assertFileDoesNotExist($this->root.'/docker.args');
+        $this->assertPublisherRequest('next');
     }
 
-    public function test_a_refusal_by_the_publisher_fails_without_a_local_push(): void
+    public function test_an_explicit_tag_reaches_the_publisher_unchanged(): void
     {
         $tag = 'deploy-000009-'.substr($this->commit, 0, 12);
 
-        [$exit, $output] = $this->build($tag, ['FAKE_SSH_EXIT' => '23']);
+        [$exit, $output] = $this->build($tag);
 
-        $this->assertSame(23, $exit, $output);
+        $this->assertSame(0, $exit, $output);
         $this->assertPublisherRequest($tag);
-        $this->assertFileDoesNotExist($this->root.'/docker.args');
     }
 
-    public function test_a_tag_of_another_commit_never_reaches_the_publisher(): void
+    public function test_a_refusal_by_the_publisher_fails_without_a_fallback(): void
     {
-        [$exit, $output] = $this->build('deploy-000009-aaaaaaaaaaaa');
+        $tag = 'deploy-000009-'.substr($this->commit, 0, 12);
 
-        $this->assertSame(1, $exit, $output);
-        $this->assertFileDoesNotExist($this->root.'/ssh.args');
-        $this->assertFileDoesNotExist($this->root.'/docker.args');
+        foreach (['' => 'next', $tag => $tag] as $argument => $requested) {
+            [$exit, $output] = $this->build($argument, ['FAKE_SSH_EXIT' => '23']);
+
+            $this->assertSame(23, $exit, $output);
+            $this->assertPublisherRequest($requested);
+            unlink($this->root.'/ssh.args');
+        }
+    }
+
+    public function test_an_unsupported_tag_never_reaches_the_publisher(): void
+    {
+        $sha12 = substr($this->commit, 0, 12);
+
+        foreach (['deploy-000009-aaaaaaaaaaaa', "deploy-9-{$sha12}", 'next', 'latest'] as $tag) {
+            [$exit, $output] = $this->build($tag);
+
+            $this->assertSame(1, $exit, $output);
+            $this->assertNothingRan();
+        }
+    }
+
+    public function test_another_repository_or_package_never_reaches_the_publisher(): void
+    {
+        foreach ([['IMAGE_REPO' => 'ghcr.io/other/voltikka'], ['PACKAGE_NAME' => 'other']] as $environment) {
+            [$exit, $output] = $this->build('', $environment);
+
+            $this->assertSame(2, $exit, $output);
+            $this->assertNothingRan();
+        }
+    }
+
+    public function test_tracked_changes_refuse_before_any_build(): void
+    {
+        file_put_contents($this->root.'/repo/committed.txt', 'changed');
+
+        foreach (['', '--no-push'] as $argument) {
+            [$exit, $output] = $this->build($argument);
+
+            $this->assertSame(1, $exit, $output);
+            $this->assertStringContainsString(' M committed.txt', $output);
+            $this->assertStringNotContainsString('untracked.txt', $output);
+            $this->assertNothingRan();
+        }
+    }
+
+    public function test_a_failed_git_status_refuses_before_any_build(): void
+    {
+        // git rev-parse HEAD still works with a corrupt index; git status does not.
+        file_put_contents($this->root.'/repo/.git/index', 'corrupt');
+
+        foreach (['', '--no-push'] as $argument) {
+            [$exit, $output] = $this->build($argument);
+
+            $this->assertSame(1, $exit, $output);
+            $this->assertStringContainsString('git status failed', $output);
+            $this->assertNothingRan();
+        }
     }
 
     public function test_no_push_only_loads_the_committed_tree_into_the_local_docker(): void
@@ -75,7 +127,7 @@ class BuildAndPushImageScriptTest extends TestCase
 
         $this->assertSame(0, $exit, $output);
         $this->assertFileDoesNotExist($this->root.'/ssh.args');
-        $this->assertFileDoesNotExist($this->root.'/gh.args');
+        $this->assertNoCredentialsRead();
 
         $arguments = file($this->root.'/docker.args', FILE_IGNORE_NEW_LINES);
         $this->assertSame(['buildx', 'build'], array_slice($arguments, 0, 2));
@@ -94,6 +146,21 @@ class BuildAndPushImageScriptTest extends TestCase
             'deploy@taskbuddy-de', 'sudo -n /usr/local/sbin/voltikka-publish',
         ], file($this->root.'/ssh.args', FILE_IGNORE_NEW_LINES));
         $this->assertStringEqualsFile($this->root.'/ssh.stdin', "publish {$this->commit} {$tag}\n");
+        $this->assertFileDoesNotExist($this->root.'/docker.args');
+        $this->assertNoCredentialsRead();
+    }
+
+    private function assertNothingRan(): void
+    {
+        $this->assertFileDoesNotExist($this->root.'/ssh.args');
+        $this->assertFileDoesNotExist($this->root.'/docker.args');
+        $this->assertNoCredentialsRead();
+    }
+
+    private function assertNoCredentialsRead(): void
+    {
+        $this->assertFileDoesNotExist($this->root.'/gh.args');
+        $this->assertFileDoesNotExist($this->root.'/docker-credential-osxkeychain.args');
     }
 
     private function fake(string $name, string $body): void
