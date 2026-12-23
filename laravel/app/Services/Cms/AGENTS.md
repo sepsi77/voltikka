@@ -92,7 +92,8 @@ guides), the monthly market reviews with their data bundles, and editing in the 
   writes a `moved` event and a new version for each descendant, never a revision.
 - **A category that a page needs must be public**: parent, primary and secondary. So the ancestors of a
   public content are always public, and unpublishing a category with public content below it is refused
-  (also with a fixed-path article that has it as primary category). Links and featured articles can be
+  (also with a fixed-path article that has it as primary category). So is one that a public article has as
+  secondary category (`is_public_secondary_category`; the published revision counts, not a draft). Links and featured articles can be
   private: links then show only their text, and the impact names them as notices.
 - **A path belongs to one content forever**, also after a move or an unpublish. A former path resolves to
   the current path of its content, so each redirect is one step after every number of moves. An unpublished

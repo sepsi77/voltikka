@@ -107,6 +107,17 @@ final class ImpactCalculator
                     ids: $descendants,
                 );
             }
+            // A secondary category gives no path, so its articles are not below it in the tree.
+            $listed = $published
+                ->filter(fn (CmsContent $page) => in_array($id, $page->publishedRevision->document['secondary_category_ids'] ?? [], true))
+                ->keys()->all();
+            if ($listed !== []) {
+                $blockers[] = new Finding(
+                    'is_public_secondary_category',
+                    'Public articles have this as a secondary category. Publish them without it, or unpublish them, first: '.implode(', ', $listed).'.',
+                    ids: $listed,
+                );
+            }
         }
 
         return new Impact(

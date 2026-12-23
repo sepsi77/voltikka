@@ -326,6 +326,41 @@ class CmsPublicationTest extends TestCase
         $this->get('/artikkeli/a/b/eka')->assertStatus(301)->assertRedirect('/artikkeli/a/b/toka');
     }
 
+    public function test_a_secondary_category_of_a_public_article_cannot_be_unpublished(): void
+    {
+        $category = $this->publishedCategory('a');
+        $article = $this->create('article', $this->article(['secondary_category_ids' => [$category]]));
+        $refused = function (array $ids) use ($category): void {
+            $request = $this->publishRequest($category, 'unpublish');
+            $blockers = $this->cms('cms:impact', ['id' => $category, 'operation' => 'unpublish'])['blockers'];
+            $this->assertSame([['is_public_secondary_category', $ids]], array_map(fn (array $blocker) => [$blocker['code'], $blocker['ids']], $blockers));
+            $error = $this->cmsError('cms:unpublish', $request);
+            $this->assertSame(['validation_failed', $blockers], [$error['code'], $error['details']['blockers']]);
+            $this->assertStringContainsString($ids[0], $error['message']);
+            $this->get('/artikkeli/a')->assertOk();
+        };
+
+        // A draft does not count.
+        $this->assertSame([], $this->cms('cms:impact', ['id' => $category, 'operation' => 'unpublish'])['blockers']);
+        $this->publish($article);
+        $refused([$article]);
+
+        // A change of the title alone still publishes.
+        $this->save($article, ['title' => 'Uusi otsikko']);
+        $this->publish($article);
+        $this->get('/artikkeli/lammitys-talvella')->assertOk()->assertSee('Uusi otsikko');
+        $refused([$article]);
+
+        // Without the category in the draft only: the public revision still has it.
+        $this->save($article, ['secondary_category_ids' => []]);
+        $refused([$article]);
+
+        $this->publish($article);
+        $this->unpublish($category);
+        $this->get('/artikkeli/a')->assertNotFound();
+        $this->get('/artikkeli/lammitys-talvella')->assertOk();
+    }
+
     public function test_drafts_stay_hidden_in_listings_and_the_impact_names_them(): void
     {
         $article = fn (string $slug, array $more = []) => $this->create('article', $this->article(['slug' => $slug] + $more));
