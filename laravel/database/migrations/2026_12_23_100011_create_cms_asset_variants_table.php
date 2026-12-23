@@ -17,8 +17,8 @@ return new class extends Migration
             $table->unsignedInteger('height');
             $table->unsignedInteger('bytes');
             $table->char('sha256', 64);
-            // binary() is a BLOB on MySQL, which holds only 64 KiB. SQLite takes the type as a BLOB.
-            $table->rawColumn('data', 'mediumblob not null');
+            // The file in base64: binary() is a BLOB of 64 KiB on MySQL, and the release check refuses raw columns.
+            $table->mediumText('data');
 
             $table->unique(['asset_id', 'name']);
             $table->foreign('asset_id')->references('id')->on('cms_assets');

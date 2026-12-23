@@ -187,13 +187,16 @@ files: `kuva-1.json` to `kuva-3.json` and `luvut.csv`. How an edition is made, w
 
 ## Media
 
-`Media/`: `AssetRepository` (the only reader), `ImageProcessor`, `BundledAssets`, `AssetReferences`,
+`Media/`: `AssetRepository` (the only reader, and the only one that stores a file), `ImageProcessor`, `BundledAssets`, `AssetReferences`,
 `AssetMetadata`, `AssetView`. Writers: `Actions/UploadAsset`, `Actions/UpdateAsset`. Public files:
 `app/Http/Controllers/Cms/MediaController.php`.
 
-- **Files are rows** (`cms_asset_variants.data`, MEDIUMBLOB), so the database backup holds them. On
-  2026-12-23 a dump with the options of the backup package and the MariaDB client of the production image,
-  restored into another MySQL 9.7 database, kept every hash. No `--hex-blob` is necessary.
+- **Files are rows** (`cms_asset_variants.data`, base64 in a MEDIUMTEXT), so the database backup holds them.
+  A binary column would need `rawColumn` (`binary()` is a 64 KiB BLOB on MySQL), which
+  `scripts/check-release-migrations.sh` refuses. Only `AssetRepository` knows the base64: `storeVariant()` encodes,
+  `bytes()` decodes. `bytes`, `sha256` and the limit of 4 MiB are those of the real file; the largest is 5,592,408
+  characters in the column, below its 16,777,215 and the `max_allowed_packet` of 256 MB (`config/deploy.yml`).
+- **A damaged file is an error, never a broken picture**: `bytes()` compares the SHA-256 on every read and throws.
 - **The upload itself is not stored.** Each variant is encoded again from the pixels, after the EXIF
   rotation, so no metadata or foreign bytes get through. Colour profiles are dropped too: use sRGB files.
   Variants: WebP at 1280 and 960 px, never enlarged (a smaller image has one variant at its own width),
@@ -289,3 +292,6 @@ must offer the same operation (`CmsParityTest`).
 
 `tests/Feature/Cms/` (commands through real stdin and database, documents), `tests/Unit/Cms/`,
 `tests/Concerns/RunsCmsCommands.php`, bundled fixture `tests/Fixtures/cms-bundled/`.
+They also pass on MySQL 9.7 (2026-12-23). Keep them independent of the driver: MySQL reorders the keys of a JSON column
+(`actor`, `details`) and quotes names with backticks, and SQLite reads an unknown quoted column in a `where` as text, so a
+wrong column name finds nothing there and does not fail.

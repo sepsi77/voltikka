@@ -11,7 +11,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
-/** Every reader of the media library goes through here: uploaded assets and bundled ones. */
+/**
+ * Every reader of the media library goes through here: uploaded assets and bundled ones. It is also the
+ * only place that knows the stored form of a file (base64); everyone else sees its bytes.
+ */
 final class AssetRepository
 {
     public function __construct(
@@ -40,14 +43,28 @@ final class AssetRepository
             ->values();
     }
 
-    /** The file itself, also of a private asset: the caller decides who may see it. */
+    /** @param  array{name: string, width: int, height: int, bytes: int, sha256: string, data: string}  $variant */
+    public function storeVariant(string $assetId, array $variant): void
+    {
+        // As a stream, so that a failed insert cannot print the file in its message.
+        $data = fopen('php://memory', 'r+');
+        fwrite($data, base64_encode($variant['data']));
+        rewind($data);
+        DB::table('cms_asset_variants')->insert(['asset_id' => $assetId, ...$variant, 'data' => $data]);
+    }
+
+    /**
+     * The file itself, also of a private asset: the caller decides who may see it.
+     *
+     * @throws RuntimeException for a missing or damaged file
+     */
     public function bytes(CmsAssetVariant $variant): string
     {
         $bytes = $variant->exists
-            ? CmsAssetVariant::query()->whereKey($variant->getKey())->value('data')
+            ? base64_decode((string) CmsAssetVariant::query()->whereKey($variant->getKey())->value('data'), true)
             : file_get_contents(public_path($variant->file));
-        if (! is_string($bytes)) {
-            throw new RuntimeException("The file of {$variant->asset_id}/{$variant->name} cannot be read.");
+        if ($bytes === false || hash('sha256', $bytes) !== $variant->sha256) {
+            throw new RuntimeException("The file of {$variant->asset_id}/{$variant->name} is missing or damaged.");
         }
 
         return $bytes;

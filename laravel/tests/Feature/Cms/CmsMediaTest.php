@@ -93,7 +93,7 @@ class CmsMediaTest extends TestCase
         $asset = $this->upload($file);
 
         $this->assertSame([400, 800], [$asset['width'], $asset['height']]);
-        $stored = CmsAssetVariant::query()->value('data');
+        $stored = app(AssetRepository::class)->bytes(CmsAssetVariant::query()->first());
         $this->assertStringNotContainsString('SECRET', $stored);
         $this->assertStringNotContainsString('<?php', $stored);
         $this->assertStringNotContainsString('EXIF', $stored);
@@ -106,7 +106,7 @@ class CmsMediaTest extends TestCase
         imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
         $this->upload(self::encode($image, 'png'));
 
-        $stored = imagecreatefromstring(CmsAssetVariant::query()->value('data'));
+        $stored = imagecreatefromstring(app(AssetRepository::class)->bytes(CmsAssetVariant::query()->first()));
         $this->assertSame(127, imagecolorsforindex($stored, imagecolorat($stored, 50, 50))['alpha']);
     }
 
@@ -216,6 +216,26 @@ class CmsMediaTest extends TestCase
 
         $this->assertStringStartsWith('data:image/webp;base64,', $uri);
         $this->assertSame($asset->pictures()->first()->sha256, hash('sha256', base64_decode(explode(',', $uri)[1], true)));
+    }
+
+    public function test_the_largest_file_fits_and_a_damaged_one_is_not_served(): void
+    {
+        $assets = app(AssetRepository::class);
+        $id = $this->upload(self::picture(10, 10))['id'];
+        $data = random_bytes(ImageProcessor::MAX_VARIANT_BYTES);
+        $assets->storeVariant($id, ['name' => '1280', 'width' => 1280, 'height' => 720, 'bytes' => strlen($data), 'sha256' => hash('sha256', $data), 'data' => $data]);
+        $this->assertTrue($assets->bytes($assets->findOrFail($id)->variant('1280')) === $data);
+        $this->publishRevision($this->saveWithImage($id), 1);
+        $url = "/media/{$id}/1280.webp";
+        $this->get($url)->assertOk();
+
+        // Cut, not base64, and valid base64 of another file.
+        $stored = base64_encode($data);
+        foreach ([substr($stored, 0, 4000), '*'.substr($stored, 1), base64_encode('x'), ''] as $damaged) {
+            DB::table('cms_asset_variants')->where('name', '1280')->update(['data' => $damaged]);
+            $this->get($url)->assertStatus(500)->assertHeaderMissing('ETag');
+            $this->assertSame('internal_error', $this->cmsError('cms:media-download', ['id' => $id, 'variant' => '1280'])['code']);
+        }
     }
 
     public function test_a_bundled_asset_is_a_static_file_that_bundled_and_stored_documents_can_use(): void

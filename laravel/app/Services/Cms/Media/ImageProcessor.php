@@ -32,8 +32,8 @@ final class ImageProcessor
 
     public const SOCIAL_HEIGHT = 630;
 
-    /** Bound of one database row, far below the 16 MiB of a MEDIUMBLOB. */
-    private const MAX_VARIANT_BYTES = 4 * 1024 * 1024;
+    /** Bound of one stored file: 5.6 MB in base64, far below the 16 MiB of its MEDIUMTEXT column. */
+    public const MAX_VARIANT_BYTES = 4 * 1024 * 1024;
 
     private const QUALITY = 82;
 
