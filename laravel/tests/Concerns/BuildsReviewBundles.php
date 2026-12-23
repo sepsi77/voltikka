@@ -26,6 +26,8 @@ trait BuildsReviewBundles
             'spot_high' => array_fill(0, 12, $base + 29),
             'fixed' => array_fill(0, 12, $base + 3),
         ];
+        // Even steps around the mean. The hour of a clock change moves the mean by less than 0.01.
+        $price = array_map(fn (int $i) => round($mean + ($i - ($count - 1) / 2) / 10, 2), range(0, $count - 1));
         // The first day of the month is a gap in the index, as in October 2026.
         $line = fn (string $label, float $value) => ['label' => $label, 'values' => [$value, null, ...array_fill(0, $count - 1, $value + 0.5)]];
 
@@ -34,7 +36,7 @@ trait BuildsReviewBundles
             ['spot_mean', 'Keksitty keskihinta, "alustava"', number_format($mean, 2, '.', ''), 'c/kWh', 'ENTSO-E'],
             ['spot_change_from_'.$name($first->subMonth()), 'Muutos edelliskuusta', '-12', '%', ''],
             ['spot_change_from_'.$name($first).'_'.($first->year - 1), 'Muutos vuodentakaisesta', '34', '%', ''],
-            ['seller_set_price_index_change_'.$name($first), 'Hintaindeksin muutos', '0.9', '%', ''],
+            ['seller_set_price_index_change_'.$name($first), 'Hintaindeksin muutos', '2.9', '%', ''],
         ];
         $csv = "\u{FEFF}\"# Voltikka — keksitty katsaus, {$month}\"\n# Lähde: https://voltikka.fi/markkinakatsaus/{$month}\ntunnus,kuvaus,arvo,yksikko,lisatieto\n";
         foreach ($rows as $row) {
@@ -51,7 +53,7 @@ trait BuildsReviewBundles
             'kuva-2.json' => $json([
                 'days' => array_map(fn ($date) => $date->toDateString(), $days),
                 'labels' => array_map(fn ($date) => $date->format('j.n.'), $days),
-                'price' => array_map(fn (int $i) => round($mean + $i / 10, 2), range(0, $count - 1)),
+                'price' => $price,
                 'price_mean' => $mean,
                 'wind' => [null, ...array_fill(0, $count - 1, 55.5)],
                 'temperature_anomaly' => [...array_fill(0, $count - 1, -1.5), null],

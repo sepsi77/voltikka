@@ -26,8 +26,8 @@ final class TypePublicationChecks
     }
 
     /**
-     * A published review is a frozen record: it keeps its month, and other data than readers saw
-     * last, also before an unpublish, needs a dated note.
+     * A published review is a frozen record: it keeps its month and its correction notes, and other
+     * data than readers saw last, also before an unpublish, needs one more note.
      *
      * @param  array<string, mixed>  $document
      * @return list<Finding>
@@ -37,7 +37,9 @@ final class TypePublicationChecks
         $month = $document['month'];
         $bundle = isset($document['bundle_id']) ? CmsReviewBundle::query()->find($document['bundle_id'], ['id', 'month']) : null;
         $last = $content->events->last(fn (CmsEvent $event) => $event->event === CmsEvent::PUBLISHED)?->revision->document;
-        $notes = fn (array $document) => count($document['corrections'] ?? []);
+        $published = $last['corrections'] ?? [];
+        $notes = $document['corrections'] ?? [];
+        $new = array_filter($notes, fn (array $note) => ! in_array($note, $published, true));
 
         return array_values(array_filter([
             // Reviews that ship with the code have no cms_paths row, so the path check cannot see them.
@@ -50,15 +52,12 @@ final class TypePublicationChecks
                 $bundle->month !== $month => new Finding('bundle_month', "The bundle holds the data of {$bundle->month}, not of {$month}.", 'bundle_id'),
                 default => null,
             },
-            match (true) {
-                $last === null => null,
-                // The same files always have the same bundle id.
-                ($last['bundle_id'] ?? null) !== $bundle?->id && $notes($document) <= $notes($last) => new Finding(
-                    'correction_missing', 'The data differs from the last published data. Add a dated entry to corrections that tells the reader what changed.', 'corrections',
-                ),
-                $notes($document) < $notes($last) => new Finding('correction_removed', 'A published correction note cannot be removed.', 'corrections'),
-                default => null,
-            },
+            // By value, not by number: readers saw these words.
+            array_slice($notes, 0, count($published)) !== $published
+                ? new Finding('correction_removed', 'The published correction notes stay as they are and come first, in the same order. Add a new note after them.', 'corrections') : null,
+            // The same files always have the same bundle id.
+            $last !== null && ($last['bundle_id'] ?? null) !== $bundle?->id && $new === []
+                ? new Finding('correction_missing', 'The data differs from the last published data. Add a dated entry to corrections that tells the reader what changed.', 'corrections') : null,
         ]));
     }
 }

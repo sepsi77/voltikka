@@ -3,8 +3,10 @@
 namespace App\Services\Cms\Documents;
 
 use App\Models\Cms\CmsContent;
+use App\Models\Cms\CmsReviewBundle;
 use App\Services\Cms\CmsException;
 use App\Services\Cms\Media\AssetRepository;
+use DateInterval;
 
 /** Checks one complete document of a content type and returns it in its stored form. */
 final class DocumentValidator
@@ -79,7 +81,14 @@ final class DocumentValidator
             $once('featured', $id, "featured_article_ids[{$i}]", 'Repeats another featured article.');
         }
 
-        $seen['anchor'] = ['video' => true] + array_fill_keys(Widgets::anchors($document['blocks']), true);
+        if ($type === CmsContent::TYPE_REVIEW && isset($document['bundle_id'])) {
+            $month = CmsReviewBundle::query()->whereKey($document['bundle_id'])->value('month');
+            if ($month !== $document['month']) {
+                $errors['bundle_id'] = "Holds the data of {$month}, not of {$document['month']}.";
+            }
+        }
+
+        $seen['anchor'] = array_fill_keys([...$this->videoAnchors($document['blocks']), ...Widgets::anchors($document['blocks'])], true);
         foreach ($document['blocks'] as $i => $block) {
             $path = "blocks[{$i}]";
             $once('id', $block['id'], "{$path}.id", 'Repeats the id of another block.');
@@ -89,6 +98,9 @@ final class DocumentValidator
             match ($block['type']) {
                 'widget' => $once('widget', $block['widget'], "{$path}.widget", 'A widget appears at most once in a document.'),
                 'review_figure' => $once('figure', $block['number'], "{$path}.number", 'A review figure appears at most once in a document.'),
+                'heading' => $errors += isset($block['home']) && $block['level'] !== 2
+                    ? ["{$path}.home" => 'The picture of a home needs level 2.'] : [],
+                'video' => $errors += $this->durationErrors($block, $path),
                 'table' => $errors += $this->rowErrors($block, $path),
                 'links' => $errors += $this->linkTitleErrors($block, $path),
                 'steps' => $errors += $this->stepErrors($block, $path, live: $type === CmsContent::TYPE_ARTICLE),
@@ -97,6 +109,43 @@ final class DocumentValidator
         }
 
         return $errors;
+    }
+
+    /**
+     * The ids that cms/blocks/video.blade.php and the page of a review write.
+     *
+     * @param  list<array<string, mixed>>  $blocks
+     * @return list<string>
+     */
+    private function videoAnchors(array $blocks): array
+    {
+        $anchors = ['video', 'mr-video-title'];
+        foreach ($blocks as $block) {
+            if ($block['type'] === 'video') {
+                array_push($anchors, "video-{$block['id']}", "mr-video-title-{$block['id']}");
+            }
+        }
+
+        return $anchors;
+    }
+
+    /**
+     * Readers see the label and search engines get the duration.
+     *
+     * @param  array<string, mixed>  $video
+     * @return array<string, string>
+     */
+    private function durationErrors(array $video, string $path): array
+    {
+        $parts = array_map(intval(...), explode(':', $video['duration_label']));
+        $duration = new DateInterval($video['duration']);
+        $seconds = array_reduce($parts, fn (int $sum, int $part) => $sum * 60 + $part, 0);
+
+        return match (true) {
+            max(array_slice($parts, 1)) > 59 => ["{$path}.duration_label" => 'Is not a time: minutes and seconds after a colon end at 59.'],
+            $seconds !== ($duration->h * 60 + $duration->i) * 60 + $duration->s => ["{$path}.duration_label" => "Is not the same time as duration {$video['duration']}."],
+            default => [],
+        };
     }
 
     /**

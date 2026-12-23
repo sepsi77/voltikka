@@ -7,6 +7,7 @@ use App\Models\Cms\CmsContent;
 use App\Models\Cms\CmsReviewBundle;
 use App\Services\Cms\ContentRepository;
 use App\Services\Cms\Media\AssetRepository;
+use App\Services\Cms\Reviews\ReviewBundles;
 
 /** What a reference field can point to: id => label. */
 final class ReferenceOptions
@@ -36,10 +37,10 @@ final class ReferenceOptions
             ->sort(SORT_NATURAL | SORT_FLAG_CASE)->all());
     }
 
-    /** @return array<string, string> the newest first; the files stay in the database */
+    /** @return array<string, string> the newest first */
     private static function bundles(): array
     {
-        return once(fn () => CmsReviewBundle::query()->latest('month')->latest('id')->get(['id', 'month', 'actor', 'created_at'])
+        return once(fn () => ReviewBundles::all()
             ->mapWithKeys(fn (CmsReviewBundle $bundle) => [$bundle->id => sprintf(
                 '%s, tuotu %s, %s',
                 $bundle->month,

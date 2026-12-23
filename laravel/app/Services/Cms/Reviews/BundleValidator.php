@@ -31,7 +31,9 @@ final class BundleValidator
     private const LINE_CHART = ['unit' => 'cent', 'decimals' => 2, 'showPoints' => true, 'showLatestPoint' => false, 'leadStroke' => '#f97316'];
 
     /** Data whose terms do not allow a table or an export: exchange futures, JAO flows and NVE reservoirs. */
-    private const RESTRICTED = '/\b(?:eex|jao|nve|futures?|futuuri\w*)\b/iu';
+    private const RESTRICTED = '/\b(?:eex|jao|nve|futures?)\b|futuuri/iu';
+
+    private const RESTRICTED_MESSAGE = 'Futures (EEX), JAO and NVE data cannot be in the export.';
 
     /** @var array<string, string> field path => message */
     private array $errors = [];
@@ -59,8 +61,8 @@ final class BundleValidator
         if ($this->errors === []) {
             $this->billOutlook($files['kuva-1.json']);
             $mean = $this->dailyDrivers($files['kuva-2.json']);
-            $this->priceIndex($files['kuva-3.json']);
-            $this->keyFigures($files[CmsReviewBundle::CSV], $mean);
+            $index = $this->priceIndex($files['kuva-3.json']);
+            $this->keyFigures($files[CmsReviewBundle::CSV], $mean, $index);
         }
         if ($this->errors !== []) {
             throw CmsException::invalid($this->errors, 'The bundle is not valid.');
@@ -93,6 +95,8 @@ final class BundleValidator
             $this->same("{$path}.key", $home['key'], self::HOMES[$i]);
             if (! is_string($home['title']) || trim($home['title']) === '' || mb_strlen($home['title']) > 200) {
                 $this->fail("{$path}.title", 'Must be a text of at most 200 characters.');
+            } elseif ($this->isRestricted($home['title'])) {
+                $this->fail("{$path}.title", self::RESTRICTED_MESSAGE);
             }
             $valid = true;
             foreach (['spot', 'spot_low', 'spot_high', 'fixed'] as $values) {
@@ -117,7 +121,7 @@ final class BundleValidator
         $days = array_map(fn (int $i) => $this->first->addDays($i), range(0, $this->first->daysInMonth - 1));
         $this->same("{$file}.days", $data['days'], array_map(fn (CarbonImmutable $day) => $day->toDateString(), $days));
         $this->same("{$file}.labels", $data['labels'], array_map(fn (CarbonImmutable $day) => $day->format('j.n.'), $days));
-        $this->numbers("{$file}.price", $data['price'], count($days));
+        $prices = $this->numbers("{$file}.price", $data['price'], count($days));
         // A day without an observation is null.
         $this->numbers("{$file}.wind", $data['wind'], count($days), nullable: true);
         $this->numbers("{$file}.temperature_anomaly", $data['temperature_anomaly'], count($days), nullable: true);
@@ -126,17 +130,31 @@ final class BundleValidator
 
             return null;
         }
+        $mean = (float) $data['price_mean'];
+        if ($prices) {
+            // The mean of the hours: a day of a clock change has 23 or 25 of them.
+            $hours = array_map(fn (CarbonImmutable $day) => ($day->addDay()->getTimestamp() - $day->getTimestamp()) / 3600, $days);
+            $weighted = array_sum(array_map(fn ($price, $count) => $price * $count, $data['price'], $hours)) / array_sum($hours);
+            // The prices and the mean are rounded to two decimals.
+            if (abs($mean - $weighted) > 0.01 + 1e-9) {
+                $this->fail("{$file}.price_mean", "Is {$mean}, but the mean of the prices of the days is ".round($weighted, 3).'.');
+            }
+        }
 
-        return (float) $data['price_mean'];
+        return $mean;
     }
 
-    /** Figure 3: the last day of the previous month and every day of the review month. */
-    private function priceIndex(string $json): void
+    /**
+     * Figure 3: the last day of the previous month and every day of the review month.
+     *
+     * @return list<int|float|null> the first and the last value of the index
+     */
+    private function priceIndex(string $json): array
     {
         $file = 'kuva-3.json';
         $data = $this->object($json, $file, ['x', 'series', ...array_keys(self::LINE_CHART)]);
         if ($data === null) {
-            return;
+            return [null, null];
         }
         // Calendar days in Helsinki time: a day of a clock change has 23 or 25 hours.
         $midnights = array_map(fn (int $i) => $this->first->addDays($i)->getTimestamp(), range(-1, $this->first->daysInMonth - 1));
@@ -148,19 +166,28 @@ final class BundleValidator
         if (! is_array($data['series']) || ! array_is_list($data['series']) || count($data['series']) !== count(self::SERIES)) {
             $this->fail("{$file}.series", 'Must be a list of '.count(self::SERIES).' series.');
 
-            return;
+            return [null, null];
         }
+        $index = [null, null];
         foreach ($data['series'] as $i => $series) {
             $path = "{$file}.series[{$i}]";
             if ($this->keys($path, $series, ['label', 'values'])) {
                 $this->same("{$path}.label", $series['label'], self::SERIES[$i]);
                 // A day without a stored index is a gap in the line.
-                $this->numbers("{$path}.values", $series['values'], count($midnights), nullable: true);
+                if ($this->numbers("{$path}.values", $series['values'], count($midnights), nullable: true) && $i === 0) {
+                    $index = [$series['values'][0], $series['values'][count($midnights) - 1]];
+                    if (array_filter($series['values'], is_numeric(...)) === []) {
+                        $this->fail("{$path}.values", 'The index has no value in the whole month.');
+                    }
+                }
             }
         }
+
+        return $index;
     }
 
-    private function keyFigures(string $csv, ?float $mean): void
+    /** @param  list<int|float|null>  $index  the first and the last value of the index of figure 3 */
+    private function keyFigures(string $csv, ?float $mean, array $index): void
     {
         $file = CmsReviewBundle::CSV;
         $stream = fopen('php://memory', 'r+');
@@ -172,6 +199,10 @@ final class BundleValidator
         $values = [];
         for ($row = 1; ($cells = fgetcsv($stream, escape: '')) !== false; $row++) {
             $path = "{$file}[{$row}]";
+            // Every row, because the file goes to readers with its comments.
+            if ($this->isRestricted(implode(' ', $cells))) {
+                $this->fail($path, self::RESTRICTED_MESSAGE);
+            }
             if ($cells === [null]) {
                 $this->fail($path, 'Is an empty row.');
             } elseif (str_starts_with($cells[0], '#')) {
@@ -196,6 +227,27 @@ final class BundleValidator
         if (isset($values['spot_mean']) && $mean !== null && abs((float) $values['spot_mean'] - round($mean, 2)) > 1e-9) {
             $this->fail("{$file}.spot_mean", "Is {$values['spot_mean']}, but price_mean of kuva-2.json is {$mean}.");
         }
+        // A missing first or last day is a gap in the source, so there is nothing to compare with.
+        [$start, $end] = $index;
+        $this->matches($file, $values, 'seller_set_price_index', $end);
+        $this->matches($file, $values, 'seller_set_price_index_change_'.$this->name($this->first), $start && $end !== null ? ($end / $start - 1) * 100 : null);
+    }
+
+    /**
+     * A row that states a value of a chart, at the number of decimals of the row.
+     *
+     * @param  array<string, string>  $values
+     */
+    private function matches(string $file, array $values, string $key, int|float|null $expected): void
+    {
+        if ($expected === null || ! is_numeric($values[$key] ?? null)) {
+            return;
+        }
+        $decimals = strlen(substr(strrchr($values[$key], '.') ?: '.', 1));
+        // The chart has four decimals, so a value at the edge can round either way.
+        if (abs((float) $values[$key] - $expected) > 0.5 * 10 ** -$decimals + 0.001) {
+            $this->fail("{$file}.{$key}", "Is {$values[$key]}, but the index of kuva-3.json gives ".round($expected, $decimals + 1).'.');
+        }
     }
 
     /**
@@ -213,8 +265,6 @@ final class BundleValidator
             $this->fail($path, 'Has no kuvaus.');
         } elseif (preg_match('/\A-?\d+(?:\.\d+)?\z/', $value) !== 1) {
             $this->fail($path, 'The arvo must be a number with a decimal point.');
-        } elseif (preg_match(self::RESTRICTED, str_replace('_', ' ', implode(' ', $cells))) === 1) {
-            $this->fail($path, 'Futures (EEX), JAO and NVE data cannot be in the export.');
         }
         $values[$key] = $value;
     }
@@ -227,11 +277,10 @@ final class BundleValidator
      */
     private function monthKeys(string $file, array $values): void
     {
-        $name = fn (CarbonImmutable $month) => strtolower($month->locale('en')->monthName);
         $required = [
-            'spot_change_from_'.$name($this->first->subMonth()),
-            'spot_change_from_'.$name($this->first).'_'.($this->first->year - 1),
-            'seller_set_price_index_change_'.$name($this->first),
+            'spot_change_from_'.$this->name($this->first->subMonth()),
+            'spot_change_from_'.$this->name($this->first).'_'.($this->first->year - 1),
+            'seller_set_price_index_change_'.$this->name($this->first),
         ];
         foreach (array_diff(['spot_mean', ...$required], array_keys($values)) as $missing) {
             $this->fail("{$file}.{$missing}", 'Has no such row.');
@@ -241,6 +290,17 @@ final class BundleValidator
                 $this->fail("{$file}.{$key}", 'Belongs to another month.');
             }
         }
+    }
+
+    /** The English name of a month, as the tunnus column writes it. */
+    private function name(CarbonImmutable $month): string
+    {
+        return strtolower($month->locale('en')->monthName);
+    }
+
+    private function isRestricted(string $text): bool
+    {
+        return preg_match(self::RESTRICTED, str_replace('_', ' ', $text)) === 1;
     }
 
     /**

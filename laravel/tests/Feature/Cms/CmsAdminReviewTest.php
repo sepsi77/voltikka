@@ -44,6 +44,9 @@ class CmsAdminReviewTest extends TestCase
 
         $bundle = CmsReviewBundle::query()->sole();
         $this->assertEquals(['type' => 'admin', 'name' => 'Seppo'], $bundle->actor);
+        // The agent finds it without the panel.
+        $listed = $this->cms('cms:review-list', ['month' => '2026-11'])['items'];
+        $this->assertSame([[$bundle->id, 'admin', 'Seppo']], array_map(fn (array $item) => [$item['id'], $item['actor']['type'], $item['actor']['name']], $listed));
         // The agent gets the same bundle for the same files, so both sides keep the exact bytes.
         $this->assertSame($bundle->id, $this->importBundle('2026-11'));
 

@@ -1,4 +1,5 @@
 {
+  "month": "2026-12",
   "title": "Leuto harjoituskuu, tasainen talvi",
   "lead": "Tämä katsaus on keksitty testiä varten.",
   "seo_description": "Keksitty katsaus testiä varten.",
@@ -158,7 +159,7 @@
         {
           "label": "Keksitty hintaindeksi",
           "value": "17,75 c/kWh",
-          "note": "+0,9 % harjoituskuussa",
+          "note": "+2,9 % harjoituskuussa",
           "tone": "high"
         }
       ]

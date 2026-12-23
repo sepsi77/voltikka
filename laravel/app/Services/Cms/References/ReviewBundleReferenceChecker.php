@@ -4,7 +4,7 @@ namespace App\Services\Cms\References;
 
 use App\Models\Cms\CmsReviewBundle;
 
-/** The imported data of a review. TypePublicationChecks compares its month with the review. */
+/** The imported data of a review. DocumentValidator compares its month with the review. */
 final class ReviewBundleReferenceChecker implements ReferenceChecker
 {
     public function kinds(): array
