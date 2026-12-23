@@ -16,6 +16,9 @@ final class BundleValidator
 
     public const FILES = ['kuva-1.json', 'kuva-2.json', 'kuva-3.json', CmsReviewBundle::CSV];
 
+    /** Bytes of one file. The files of a month are below 5 kB. */
+    public const MAX_FILE_BYTES = 300_000;
+
     public const CSV_HEADER = ['tunnus', 'kuvaus', 'arvo', 'yksikko', 'lisatieto'];
 
     private const SHORT_MONTHS = ['tammi', 'helmi', 'maalis', 'huhti', 'touko', 'kesä', 'heinä', 'elo', 'syys', 'loka', 'marras', 'joulu'];
@@ -27,8 +30,8 @@ final class BundleValidator
 
     private const LINE_CHART = ['unit' => 'cent', 'decimals' => 2, 'showPoints' => true, 'showLatestPoint' => false, 'leadStroke' => '#f97316'];
 
-    /** Data whose terms do not allow a table or an export: exchange futures and the JAO flow data. */
-    private const RESTRICTED = '/\b(?:eex|jao|futures?|futuuri\w*)\b/iu';
+    /** Data whose terms do not allow a table or an export: exchange futures, JAO flows and NVE reservoirs. */
+    private const RESTRICTED = '/\b(?:eex|jao|nve|futures?|futuuri\w*)\b/iu';
 
     /** @var array<string, string> field path => message */
     private array $errors = [];
@@ -47,7 +50,9 @@ final class BundleValidator
         $this->first = CarbonImmutable::createFromFormat('!Y-m', $month, 'Europe/Helsinki');
 
         foreach ($files as $name => $text) {
-            if (! mb_check_encoding($text, 'UTF-8')) {
+            if (($bytes = strlen($text)) > self::MAX_FILE_BYTES) {
+                $this->fail($name, "Is {$bytes} bytes; the limit is ".self::MAX_FILE_BYTES.'.');
+            } elseif (! mb_check_encoding($text, 'UTF-8')) {
                 $this->fail($name, 'Is not UTF-8 text.');
             }
         }
@@ -209,7 +214,7 @@ final class BundleValidator
         } elseif (preg_match('/\A-?\d+(?:\.\d+)?\z/', $value) !== 1) {
             $this->fail($path, 'The arvo must be a number with a decimal point.');
         } elseif (preg_match(self::RESTRICTED, str_replace('_', ' ', implode(' ', $cells))) === 1) {
-            $this->fail($path, 'Futures (EEX) and JAO data cannot be in the export.');
+            $this->fail($path, 'Futures (EEX), JAO and NVE data cannot be in the export.');
         }
         $values[$key] = $value;
     }

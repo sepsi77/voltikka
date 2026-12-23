@@ -15,6 +15,8 @@ use App\Services\Cms\Documents\DocumentSchema;
 use App\Services\Cms\Publication\Impact;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -35,6 +37,10 @@ class EditCmsContent extends Page
     /** The revision in the form, for the comparison in a conflict. */
     #[Locked]
     public int $revision = 0;
+
+    /** The number of entries when the document has more than the form can show, otherwise 0. */
+    #[Locked]
+    public int $excessEntries = 0;
 
     public function mount(string $record): void
     {
@@ -117,7 +123,14 @@ class EditCmsContent extends Page
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components($this->formContent('Tallenna'));
+        return $schema->components([
+            Callout::make('Sisältö on liian suuri lomakkeelle')
+                ->warning()
+                ->visible(fn () => $this->excessEntries > 0)
+                ->description(fn () => "Lohkoissa on {$this->excessEntries} kohtaa, ja lomakkeelle mahtuu ".DocumentForm::MAX_ENTRIES.'. '
+                    .'Muokkaa sisältöä komennolla cms:save. Esikatselu, historia ja julkaisu toimivat täällä.'),
+            Group::make($this->formContent('Tallenna'))->visible(fn () => $this->excessEntries === 0),
+        ]);
     }
 
     public function save(): void
@@ -140,7 +153,10 @@ class EditCmsContent extends Page
         $this->type = $content->type;
         $this->version = $content->version;
         $this->revision = $content->workingRevision->number;
-        $this->form->fill(DocumentState::fromValues($this->documentFields(), $content->workingRevision->document));
+        $state = DocumentState::fromValues($this->documentFields(), $content->workingRevision->document);
+        $entries = count($state['blocks'], COUNT_RECURSIVE);
+        $this->excessEntries = $entries > DocumentForm::MAX_ENTRIES ? $entries : 0;
+        $this->form->fill($this->excessEntries === 0 ? $state : []);
     }
 
     protected function documentFields(): array

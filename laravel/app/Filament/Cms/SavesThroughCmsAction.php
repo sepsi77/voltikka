@@ -55,6 +55,16 @@ trait SavesThroughCmsAction
         return null;
     }
 
+    /** Livewire refuses a request above livewire.payload.max_size; bootstrap/app.php answers it with 413. */
+    protected function setUpErrorNotifications(): void
+    {
+        $this->registerErrorNotification(
+            'Ei tallennettu: lomake on liian suuri',
+            'Tekstisi on edelleen lomakkeessa. Kopioi muutokset talteen ja tallenna ne osissa, tai käytä komentoa cms:save.',
+            413,
+        );
+    }
+
     protected function hasUnsavedDataChangesAlert(): bool
     {
         return true;

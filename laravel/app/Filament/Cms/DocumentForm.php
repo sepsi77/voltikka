@@ -26,6 +26,12 @@ use Illuminate\Support\Str;
  */
 final class DocumentForm
 {
+    /**
+     * Entries of the blocks in the form state, counted at every level. A page takes about 0.05 MB of
+     * memory for each, and PHP has 128 MB in production.
+     */
+    public const MAX_ENTRIES = 1000;
+
     /** A text with a longer limit gets a text area. */
     private const LONG_TEXT = 200;
 

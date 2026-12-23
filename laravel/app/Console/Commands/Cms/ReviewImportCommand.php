@@ -11,8 +11,8 @@ class ReviewImportCommand extends CmsCommand
 {
     public const ACCESS = self::WRITE;
 
-    /** Characters of base64 for one file. The files of a month are below 5 kB. */
-    private const MAX_BASE64 = 400_000;
+    /** Characters of base64 for the largest file. */
+    private const MAX_BASE64 = BundleValidator::MAX_FILE_BYTES / 3 * 4;
 
     protected $signature = 'cms:review-import';
 

@@ -82,6 +82,9 @@ RUN mkdir -p storage/logs storage/framework/{cache,sessions,views} bootstrap/cac
     && chmod -R 775 storage bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 
+# PHP limits for the upload forms of the admin panel (the image has no php.ini)
+COPY php-uploads.ini /usr/local/etc/php/conf.d/voltikka-uploads.ini
+
 # Copy supervisor configuration
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 

@@ -56,7 +56,17 @@ Contents (`Resources/CmsContents/`: articles, categories, market reviews) and th
   `config/livewire.php` refuses every Livewire upload, and `LivewireTemporaryUploadTest` keeps it so. The
   panel routes with CSRF are `filament.admin.cms-media-upload` and `filament.admin.cms-review-import`
   (`Http/Controllers/Cms/Admin*Controller`). `filament.admin.cms-media-file` shows an image that is not public.
-  PHP's own `upload_max_filesize` applies before the limits of the CMS.
+- **Upload limits.** `php-uploads.ini` at the repository root (copied by the `Dockerfile`, listed in
+  `.dockerignore`) sets 10 MiB for a file and 11 MiB for a form: just above the largest image
+  (`ImageProcessor::MAX_BYTES`) and the four bundle files (`BundleValidator::MAX_FILE_BYTES` each). A larger file
+  gets an error in the form; a larger form gets the plain 413 answer of `bootstrap/app.php`. Local PHP keeps its own
+  limits, normally 2 MiB.
+- **The form is smaller than the document limit of 512 KiB.** The page takes about 0.05 MB of memory for each entry
+  of the blocks in the form state, and production PHP has 128 MB, so a document above `DocumentForm::MAX_ENTRIES`
+  (1000) shows a note instead of the form and is edited with `cms:save`. Long text is no problem: a document of
+  500 KiB of prose opens and saves with a request of about 0.7 MiB. Only when most of such a text changes at once does the request
+  pass the 1 MiB of Livewire (`livewire.payload.max_size`); it gets 413, and the panel says that nothing was
+  saved and keeps the text. Do not raise that limit: it holds for every public Livewire page.
 - **Parity.** `tests/Feature/Cms/CmsParityTest.php` maps each command to its place in the panel and compares
   the services that both sides use. A new command or action fails it until the panel offers it too.
 
