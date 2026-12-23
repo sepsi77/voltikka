@@ -5,9 +5,8 @@ set -e
 mkdir -p /app/storage/logs \
          /app/storage/framework/cache \
          /app/storage/framework/sessions \
-         /app/storage/framework/views \
          /app/storage/app/public/logos \
-         /app/bootstrap/cache
+         "$VIEW_COMPILED_PATH"
 
 # Set permissions. A volume-backed service serves no traffic until this container is
 # up, so keep this fast: touch only entries that differ, and skip the file-cache

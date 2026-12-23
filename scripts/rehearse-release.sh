@@ -170,7 +170,7 @@ sql() {
 ledger() { sql 'SELECT migration FROM migrations ORDER BY id'; }
 expect() { [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"; }
 
-PAGES="/ /sahkosopimus /sahkosopimus/sahkoyhtiot /sahkosopimus/tilastot /spot-price /postinumerolotto /tietoa"
+PAGES="/ /sahkosopimus /sahkosopimus/sahkoyhtiot /sahkosopimus/tilastot /spot-price /postinumerolotto /markkinakatsaus /tietoa"
 check_pages() { # WEB
   local path
   for path in $PAGES; do expect "$1 $path" "$(page "$1" "$path")" 200; done
