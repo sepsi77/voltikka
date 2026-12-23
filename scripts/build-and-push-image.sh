@@ -5,15 +5,15 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/build-and-push-image.sh [--no-push] [TAG]
 
-Build the Voltikka production image for linux/amd64 from a clean `git archive` export of
-the committed HEAD and push it to GHCR with one immutable tag.
+Ask the shared publisher on taskbuddy-de to build HEAD from main's first-parent
+history for linux/amd64 and push it to ghcr.io/sepsi77/voltikka.
 
 - Uncommitted changes never ship: the build context is the committed HEAD, not the working
   tree. The script refuses to run when tracked files have uncommitted changes, so that the
   tested tree and the shipped tree are the same. Untracked files are ignored.
 - With no TAG, the next tag is generated from the GHCR package history as
-  deploy-NNNNNN-<sha12>. An explicit TAG must end with -<sha12> of HEAD.
-- The script refuses `latest` and refuses a tag that already exists in GHCR.
+  deploy-NNNNNN-<sha12>. An explicit TAG must match this format and HEAD exactly.
+- The publisher refuses existing tags. There is no local push fallback.
 - --no-push builds and loads voltikka:local-<sha12> into the local Docker engine. It does
   not read or write GHCR. Use it to validate Dockerfile changes.
 
@@ -37,6 +37,7 @@ while [[ $# -gt 0 ]]; do
     --no-push) PUSH=0; shift ;;
     --help|-h) usage; exit 0 ;;
     -*) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    '') echo 'TAG cannot be empty.' >&2; exit 2 ;;
     *)
       if [[ -n "$TAG" ]]; then
         echo "Only one TAG is allowed." >&2
@@ -58,7 +59,7 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
 fi
 
 COMMIT="$(git rev-parse HEAD)"
-SHA12="$(git rev-parse --short=12 HEAD)"
+SHA12="${COMMIT:0:12}"
 
 untracked_count="$(git status --porcelain --untracked-files=normal | grep -c '^??' || true)"
 if [[ "$untracked_count" != "0" ]]; then
@@ -167,68 +168,40 @@ PY
 }
 
 if (( PUSH )); then
+  if [[ "$IMAGE_REPO" != ghcr.io/sepsi77/voltikka || "$PACKAGE_NAME" != voltikka ]]; then
+    echo 'The publisher supports only ghcr.io/sepsi77/voltikka.' >&2
+    exit 2
+  fi
+
   if [[ -z "${TAG}" ]]; then
     TAG="$(next_tag)"
   fi
 
-  if [[ "${TAG}" == "latest" ]]; then
-    echo "Refusing to push mutable tag ':latest'. Use a generated deployment tag." >&2
+  if [[ ! "$TAG" =~ ^deploy-[0-9]{6}-${SHA12}$ ]]; then
+    echo "Expected deploy-NNNNNN-${SHA12} with six decimal digits." >&2
     exit 1
   fi
 
-  if [[ ! "${TAG}" =~ ^[A-Za-z0-9_.-]+$ ]]; then
-    echo "Invalid image tag '${TAG}'. Use only letters, numbers, dots, underscores, and hyphens." >&2
-    exit 1
-  fi
-
-  if [[ "${TAG}" != *"-${SHA12}" ]]; then
-    echo "Refusing tag '${TAG}': it must end with -${SHA12} (the HEAD commit) so the tag matches the image source." >&2
-    exit 1
-  fi
-
-  IMAGE="${IMAGE_REPO}:${TAG}"
-
-  if docker buildx imagetools inspect "${IMAGE}" >/dev/null 2>&1; then
-    echo "Refusing to overwrite existing image ${IMAGE}. Tags are immutable." >&2
-    exit 1
-  fi
-
-  OUTPUT_ARGS=(--push)
-else
-  IMAGE="voltikka:local-${SHA12}"
-  OUTPUT_ARGS=(--load)
+  # The runner uses the same host lock for the tag checks, build and push.
+  printf 'publish %s %s\n' "$COMMIT" "$TAG" |
+    ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes deploy@taskbuddy-de 'sudo -n /usr/local/sbin/voltikka-publish'
+  exit 0
 fi
 
-EXPORT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/voltikka-image-src.XXXXXX")"
-cleanup() {
-  rm -rf "${EXPORT_DIR}"
-}
-trap cleanup EXIT
-
-git archive --format=tar "${COMMIT}" | tar -xf - -C "${EXPORT_DIR}"
-
-if (( PUSH )); then
-  echo "IMAGE_TAG=${TAG}"
-fi
+IMAGE="voltikka:local-${SHA12}"
 echo "IMAGE=${IMAGE}"
 echo "SOURCE_COMMIT=${COMMIT}"
 echo "Building ${IMAGE} for linux/amd64 from a clean export of ${SHA12}"
 
 # --pull: without it, buildx reuses a locally cached base tag. deploy-000002..000004 were built
 # from a cached dunglas/frankenphp:1-php8.4 with PHP 8.4.26 after upstream had moved to 8.4.27.
-docker buildx build \
+git archive --format=tar "$COMMIT" | docker buildx build \
   --pull \
   --platform linux/amd64 \
-  --file "${EXPORT_DIR}/Dockerfile" \
   --label "org.opencontainers.image.source=https://github.com/sepsi77/voltikka" \
   --label "org.opencontainers.image.revision=${COMMIT}" \
   --build-arg "SOURCE_COMMIT=${COMMIT}" \
   --tag "${IMAGE}" \
-  "${OUTPUT_ARGS[@]}" \
-  "${EXPORT_DIR}"
+  --load -
 
-if (( PUSH )); then
-  echo "Pushed ${IMAGE}"
-else
-  echo "Loaded ${IMAGE} into the local Docker engine (not pushed)"
-fi
+echo "Loaded ${IMAGE} into the local Docker engine (not pushed)"
