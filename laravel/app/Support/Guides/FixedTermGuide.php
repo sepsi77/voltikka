@@ -47,7 +47,12 @@ final class FixedTermGuide
             default => 'Hintakehitys vaihteli sopimusajan mukaan.',
         };
         $forecastDurations = collect($forecast['durations'] ?? [])->keyBy('duration_months');
-        $dataDate = $articleData['data_date'] ?? null;
+        $marketDates = [
+            'annual' => $annual['date'] ?? null,
+            'current' => $current['date'] ?? null,
+            'history' => $history['end_date'] ?? null,
+            'forecast' => $forecast['date'] ?? null,
+        ];
         $fiDate = fn ($date) => $date ? Carbon::parse($date)->translatedFormat('j.n.Y') : 'Ei saatavilla';
         $fmt = fn ($value, $decimals = 2) => $value === null ? 'Ei saatavilla' : number_format((float) $value, $decimals, ',', ' ');
         $confidenceLabels = ['high' => 'pitkä hintahistoria', 'medium' => 'kohtalainen hintahistoria', 'low' => 'rajallinen hintahistoria'];
@@ -129,7 +134,7 @@ final class FixedTermGuide
             'historyChart',
             'historyLead',
             'forecastDurations',
-            'dataDate',
+            'marketDates',
             'fiDate',
             'fmt',
             'confidenceLabels',

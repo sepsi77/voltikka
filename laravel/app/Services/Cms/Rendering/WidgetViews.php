@@ -9,9 +9,10 @@ final class WidgetViews
 {
     /**
      * Widget id => view, data source ("spot", "fixed-term" or none for a Livewire chart, which reads
-     * its own data) and the entry in the section list, if the widget is a section of the article.
+     * its own data), which date of the guide its figures have (FixedTermGuide, marketDates) and the
+     * entry in the section list, if the widget is a section of the article.
      *
-     * @var array<string, array{view: string, data?: string, toc?: array{string, string}}>
+     * @var array<string, array{view: string, data?: string, date?: string, toc?: array{string, string}}>
      */
     private const VIEWS = [
         'spot-market-scoreboard' => ['view' => 'guides.spot.scoreboard', 'data' => 'spot'],
@@ -20,18 +21,18 @@ final class WidgetViews
         'spot-seasonality' => ['view' => 'cms.widgets.spot-seasonality'],
         'spot-win-rate' => ['view' => 'cms.widgets.spot-win-rate'],
         'spot-volatility' => ['view' => 'cms.widgets.spot-volatility', 'toc' => ['hintavaihtelu', 'Tuntihintojen vaihtelu ja riskit']],
-        'fixed-term-verdict' => ['view' => 'guides.fixed-term.verdict', 'data' => 'fixed-term'],
-        'fixed-term-annual' => ['view' => 'guides.fixed-term.annual', 'data' => 'fixed-term', 'toc' => ['annual-heading', 'Mitä eri sopimustyypit maksavat vuodessa?']],
-        'fixed-term-risk' => ['view' => 'guides.fixed-term.risk', 'data' => 'fixed-term'],
-        'fixed-term-vs-spot' => ['view' => 'guides.fixed-term.spot', 'data' => 'fixed-term'],
-        'fixed-term-vs-open-ended' => ['view' => 'guides.fixed-term.open-ended', 'data' => 'fixed-term'],
-        'fixed-term-vs-reset' => ['view' => 'guides.fixed-term.reset', 'data' => 'fixed-term'],
-        'fixed-term-vs-quarterly' => ['view' => 'guides.fixed-term.quarterly', 'data' => 'fixed-term'],
-        'fixed-term-vs-hybrid' => ['view' => 'guides.fixed-term.hybrid', 'data' => 'fixed-term'],
-        'fixed-term-current' => ['view' => 'guides.fixed-term.current', 'data' => 'fixed-term', 'toc' => ['current-heading', 'Mikä on kiinteän sähkön hinta nyt?']],
-        'fixed-term-duration' => ['view' => 'guides.fixed-term.duration', 'data' => 'fixed-term', 'toc' => ['duration-heading', 'Mitä sopimusajan pituus merkitsee?']],
-        'fixed-term-history' => ['view' => 'guides.fixed-term.history', 'data' => 'fixed-term', 'toc' => ['history-heading', 'Miten määräaikaisten sopimusten hinnat ovat muuttuneet?']],
-        'fixed-term-forecast' => ['view' => 'guides.fixed-term.forecast', 'data' => 'fixed-term', 'toc' => ['forecast-heading', 'Mitä ennuste kertoo hinnoista?']],
+        'fixed-term-verdict' => ['view' => 'guides.fixed-term.verdict', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-annual' => ['view' => 'guides.fixed-term.annual', 'data' => 'fixed-term', 'date' => 'annual', 'toc' => ['annual-heading', 'Mitä eri sopimustyypit maksavat vuodessa?']],
+        'fixed-term-risk' => ['view' => 'guides.fixed-term.risk', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-vs-spot' => ['view' => 'guides.fixed-term.spot', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-vs-open-ended' => ['view' => 'guides.fixed-term.open-ended', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-vs-reset' => ['view' => 'guides.fixed-term.reset', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-vs-quarterly' => ['view' => 'guides.fixed-term.quarterly', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-vs-hybrid' => ['view' => 'guides.fixed-term.hybrid', 'data' => 'fixed-term', 'date' => 'annual'],
+        'fixed-term-current' => ['view' => 'guides.fixed-term.current', 'data' => 'fixed-term', 'date' => 'current', 'toc' => ['current-heading', 'Mikä on kiinteän sähkön hinta nyt?']],
+        'fixed-term-duration' => ['view' => 'guides.fixed-term.duration', 'data' => 'fixed-term', 'date' => 'current', 'toc' => ['duration-heading', 'Mitä sopimusajan pituus merkitsee?']],
+        'fixed-term-history' => ['view' => 'guides.fixed-term.history', 'data' => 'fixed-term', 'date' => 'history', 'toc' => ['history-heading', 'Miten määräaikaisten sopimusten hinnat ovat muuttuneet?']],
+        'fixed-term-forecast' => ['view' => 'guides.fixed-term.forecast', 'data' => 'fixed-term', 'date' => 'forecast', 'toc' => ['forecast-heading', 'Mitä ennuste kertoo hinnoista?']],
     ];
 
     public function __construct(private readonly GuideData $guides) {}
@@ -73,18 +74,19 @@ final class WidgetViews
     }
 
     /**
-     * The date of the market data, when the document shows the fixed-term guide.
+     * The newest date of the market data that the document shows: a widget of another part of the
+     * fixed-term guide can have newer data, which says nothing about this page.
      *
      * @param  array<string, mixed>  $document
      */
     public function marketDate(array $document): ?string
     {
-        foreach ($document['blocks'] as $block) {
-            if (isset($block['widget']) && (self::VIEWS[$block['widget']]['data'] ?? null) === 'fixed-term') {
-                return $this->guides->fixedTerm()['dataDate'];
-            }
-        }
+        $shown = array_filter(array_map(
+            fn (string $widget) => self::VIEWS[$widget]['date'] ?? null,
+            array_column($document['blocks'], 'widget'),
+        ));
+        $dates = $shown === [] ? [] : array_filter(array_intersect_key($this->guides->fixedTerm()['marketDates'], array_flip($shown)));
 
-        return null;
+        return $dates === [] ? null : max($dates);
     }
 }

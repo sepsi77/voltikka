@@ -8,22 +8,25 @@ namespace App\Services\Cms\Documents;
  */
 final class Widgets
 {
+    /** For each widget that shows annual costs, but not both facts itself. */
+    private const ANNUAL_BASIS = '. Annual costs: the text beside it must state the consumption (5,000 kWh a year) and the date of the data';
+
     /** Widgets for a `widget` block. The fixed-term ones are the computed sections of the guide. */
     public const BLOCK = [
         'spot-market-scoreboard' => 'Spot and fixed 12-month median annual cost now, side by side. As the first block (or after the video) it runs full width above the article',
-        'spot-market-conclusion' => 'Short answer from the same medians. As the first text block it is the drop-cap opening',
+        'spot-market-conclusion' => 'Short answer from the same medians. As the first text block it is the drop-cap opening'.self::ANNUAL_BASIS,
         'contract-price-comparison' => 'Median annual cost of spot and fixed contracts over time (chart)',
         'spot-seasonality' => 'Monthly spot price, day and night (chart)',
         'spot-win-rate' => 'How often spot was cheaper than a fixed price (chart)',
         'spot-volatility' => 'Variation of the hourly spot price (chart)',
-        'fixed-term-verdict' => 'Fixed 12-month contract against the other types: the verdict',
+        'fixed-term-verdict' => 'Fixed 12-month contract against the other types: the verdict'.self::ANNUAL_BASIS,
         'fixed-term-annual' => 'Median annual cost by contract type (chart and table)',
-        'fixed-term-risk' => 'Price and price risk side by side',
-        'fixed-term-vs-spot' => 'Fixed 12 months against spot',
-        'fixed-term-vs-open-ended' => 'Fixed 12 months against an open-ended contract',
-        'fixed-term-vs-reset' => 'Fixed 12 months against periodically changing prices',
-        'fixed-term-vs-quarterly' => 'Fixed 12 months against quarterly contracts',
-        'fixed-term-vs-hybrid' => 'Fixed 12 months against contracts with a consumption effect',
+        'fixed-term-risk' => 'Price and price risk side by side'.self::ANNUAL_BASIS,
+        'fixed-term-vs-spot' => 'Fixed 12 months against spot'.self::ANNUAL_BASIS,
+        'fixed-term-vs-open-ended' => 'Fixed 12 months against an open-ended contract'.self::ANNUAL_BASIS,
+        'fixed-term-vs-reset' => 'Fixed 12 months against periodically changing prices'.self::ANNUAL_BASIS,
+        'fixed-term-vs-quarterly' => 'Fixed 12 months against quarterly contracts'.self::ANNUAL_BASIS,
+        'fixed-term-vs-hybrid' => 'Fixed 12 months against contracts with a consumption effect'.self::ANNUAL_BASIS,
         'fixed-term-current' => 'Current unit prices of fixed contracts',
         'fixed-term-duration' => 'What the 6, 12 and 24 month terms mean now',
         'fixed-term-history' => 'Fixed prices over time (chart and table)',
@@ -32,12 +35,12 @@ final class Widgets
 
     /** Widgets for the `lead_widget` field of an article: live text before the lead in the hero. */
     public const LEAD = [
-        'spot-market-conclusion' => 'One sentence: which median annual cost is lower now, spot or fixed 12 months',
+        'spot-market-conclusion' => 'One sentence: which median annual cost is lower now, spot or fixed 12 months'.self::ANNUAL_BASIS,
     ];
 
     /** Live items for a `steps` block. */
     public const STEP = [
-        'spot-market-summary' => 'Which median annual cost is lower now, spot or fixed 12 months',
+        'spot-market-summary' => 'Which median annual cost is lower now, spot or fixed 12 months'.self::ANNUAL_BASIS,
     ];
 
     /** The heading ids inside the widgets. A heading block of the same document cannot use them. */

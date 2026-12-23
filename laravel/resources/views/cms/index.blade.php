@@ -6,7 +6,7 @@
             <h1 class="vk-lr-title">Artikkelit</h1>
             <x-ink.wave width="360" stroke="5" class="vk-lr-title-wave" />
         </div>
-        <p class="vk-lr-hero-lead">Kerromme, mitä sähkö maksaa, miksi hinta liikkuu ja milloin sopimus kannattaa vaihtaa.</p>
+        <p class="vk-lr-hero-lead">Kerromme, mitä sähkö maksaa, miksi hinta liikkuu ja mikä sopimustyyppi kannattaa valita.</p>
     </x-site.longread-hero>
 
     <x-page-action-strip />
@@ -21,7 +21,7 @@
             <x-page-feedback page-type="article" />
 
             <section class="vk-lr-more">
-                <h2 class="vk-lr-more-title">Sähkön hinta juuri nyt</h2>
+                <h2 class="vk-lr-more-title">Lisää sähkön hinnasta</h2>
                 <div class="vk-lr-more-links">
                     <a href="/markkinakatsaus" class="vk-focus">Sähkömarkkinakatsaus</a>
                     <a href="/spot-price" class="vk-focus">Pörssisähkön hinta tänään</a>

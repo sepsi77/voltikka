@@ -70,7 +70,7 @@ final class ContentPage
     {
         return view('cms.index', ['context' => $context, 'lists' => $this->listing->index(), 'layout' => [
             'title' => 'Artikkelit sähkön hinnasta ja sähkösopimuksista | Voltikka',
-            'metaDescription' => 'Voltikan artikkelit kertovat, mitä sähkö maksaa, miksi hinta liikkuu ja milloin sähkösopimus kannattaa vaihtaa.',
+            'metaDescription' => 'Voltikan artikkelit kertovat, mitä sähkö maksaa, miksi hinta liikkuu ja mikä sähkösopimus kannattaa valita.',
             'canonical' => config('app.url').'/artikkeli',
         ]]);
     }

@@ -61,22 +61,13 @@ final class SpotMarketSnapshot
                 $fixed = $stats->get('fixed_term_12');
                 $open = $stats->get('open_ended');
 
-                $snapshot = [
+                return [
                     'date' => Carbon::parse($latestDate)->translatedFormat('j.n.Y'),
                     'pricing_basis' => $pricingBasis,
                     'spot' => $spot ? round($spot->median_value, 0) : null,
                     'fixed' => $fixed ? round($fixed->median_value, 0) : null,
                     'openEnded' => $open ? round($open->median_value, 0) : null,
                 ];
-
-                if ($snapshot['spot'] && $snapshot['fixed']) {
-                    $snapshot['diff'] = $snapshot['fixed'] - $snapshot['spot'];
-                    $snapshot['diffPercent'] = $snapshot['fixed'] > 0
-                        ? round(($snapshot['diff'] / $snapshot['fixed']) * 100, 1)
-                        : 0;
-                }
-
-                return $snapshot;
             },
         );
     }

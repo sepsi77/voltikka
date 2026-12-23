@@ -8,6 +8,7 @@ use App\Livewire\ArticleSpotVolatilityChart;
 use App\Livewire\ArticleSpotWinRateChart;
 use App\Models\SpotPriceAverage;
 use App\Services\ContractStatistics\Enums\AnnualCostMethodVersion;
+use App\Support\Guides\SpotGuide;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -254,6 +255,19 @@ class ArticleSpotElectricityStatisticsQueryTest extends TestCase
         $response->assertSee('Yksittäisten sopimusten hinnat vaihtelevat, joten markkinoilta voi löytyä mediaania halvempi kiinteä tai pörssisopimus.');
         $response->assertDontSee('sopimuspari');
         $response->assertDontSee('contract-type-comparison', false);
+        $response->assertSee('+100 €/v');
+        $response->assertSee('Kiinteä 12 kk 11,1 % edullisempi');
+    }
+
+    /** "x % cheaper" compares with the dearer of the two. */
+    public function test_the_difference_of_the_medians_is_a_share_of_the_dearer_price(): void
+    {
+        $label = fn (?int $spot, ?int $fixed) => SpotGuide::viewData(['date' => '27.7.2026', 'spot' => $spot, 'fixed' => $fixed])['differenceLabel'];
+
+        $this->assertSame('Pörssisähkö 11,1 % edullisempi', $label(800, 900));
+        $this->assertSame('Kiinteä 12 kk 11,1 % edullisempi', $label(900, 800));
+        $this->assertSame('Sama hintataso', $label(800, 800));
+        $this->assertSame('Pörssisähkö edullisempi', $label(-20, 0));
     }
 
     private function assertAccessibleChartTable(string $component, string $caption, string $takeawayId)

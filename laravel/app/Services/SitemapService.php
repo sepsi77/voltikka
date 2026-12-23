@@ -15,7 +15,7 @@ use Carbon\Carbon;
 class SitemapService
 {
     // v7: the song page comes from the CMS (VOL-62); v6: stored with its CMS tree version (VOL-62); v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
-    public const CACHE_KEY = 'sitemap_xml_v7';
+    public const CACHE_KEY = 'sitemap_xml_v8';
 
     /**
      * Housing types for SEO pages.

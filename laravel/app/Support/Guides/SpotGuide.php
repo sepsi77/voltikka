@@ -20,6 +20,15 @@ final class SpotGuide
         $marketResult = ! $hasMedianComparison
             ? 'unavailable'
             : ($spotMedian < $fixedMedian ? 'spot_lower' : ($fixedMedian < $spotMedian ? 'fixed_lower' : 'equal'));
+        // "x % cheaper" compares with the dearer price, whichever contract type that is.
+        $savingPercent = $hasMedianComparison && max($spotMedian, $fixedMedian) > 0
+            ? number_format(abs($fixedMedian - $spotMedian) / max($spotMedian, $fixedMedian) * 100, 1, ',', '').' % '
+            : '';
+        $differenceLabel = match ($marketResult) {
+            'spot_lower' => "Pörssisähkö {$savingPercent}edullisempi",
+            'fixed_lower' => "Kiinteä 12 kk {$savingPercent}edullisempi",
+            default => 'Sama hintataso',
+        };
         $marketConclusion = match ($marketResult) {
             'spot_lower' => 'Voltikan nykyisessä markkinavertailussa pörssisähkösopimusten vuosikustannuksen mediaani on 5 000 kWh kulutuksella pienempi kuin kiinteiden 12 kuukauden sopimusten.',
             'fixed_lower' => 'Voltikan nykyisessä markkinavertailussa kiinteiden 12 kuukauden sopimusten vuosikustannuksen mediaani on 5 000 kWh kulutuksella pienempi kuin pörssisähkösopimusten.',
@@ -33,6 +42,6 @@ final class SpotGuide
             default => 'Nykyistä mediaanivertailua ei ole saatavilla.',
         };
 
-        return compact('marketSnapshot', 'spotMedian', 'fixedMedian', 'hasMedianComparison', 'marketConclusion', 'marketSummaryHeading');
+        return compact('marketSnapshot', 'spotMedian', 'fixedMedian', 'hasMedianComparison', 'differenceLabel', 'marketConclusion', 'marketSummaryHeading');
     }
 }

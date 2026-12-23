@@ -204,19 +204,12 @@ class ContractMarketInsightService
                 $annualComparison = $this->annualComparison();
                 $history = $this->fixedTermHistory();
                 $forecast = $this->fixedTermArticleForecast($pricingBasis);
-                $dates = array_values(array_filter([
-                    $current['date'] ?? null,
-                    $annualComparison['date'] ?? null,
-                    $history['end_date'] ?? null,
-                    $forecast['date'] ?? null,
-                ]));
 
                 return [
                     'current' => $current,
                     'annual_comparison' => $annualComparison,
                     'history' => $history,
                     'forecast' => $forecast,
-                    'data_date' => $dates === [] ? null : max($dates),
                     'pricing_basis' => $pricingBasis->value,
                 ];
             },
