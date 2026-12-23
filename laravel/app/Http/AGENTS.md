@@ -57,6 +57,13 @@ feature flag is retired by a separate decision.
 There is no contract API response cache. A change to this shape does not require an application
 cache-version bump.
 
+## Spot price CSV
+
+`SpotPriceCsvController` includes official FI hours through tomorrow in Helsinki.
+Forecasts start after the last official hour, or at tomorrow's midnight if there
+is no official history. Keep the download non-cacheable so a pre-publication
+forecast cannot mask newly published day-ahead prices.
+
 ## Contract statistics CSV
 
 `GET /sahkosopimus/tilastot.csv` is an audit export. It includes every daily-statistics method

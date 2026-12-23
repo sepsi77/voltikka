@@ -10,6 +10,7 @@ use App\Models\SpotPriceQuarter;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -601,8 +602,8 @@ class SpotPriceComponentTest extends TestCase
     public function test_does_not_make_http_requests(): void
     {
         // This test ensures we don't make any HTTP calls to external services
-        \Illuminate\Support\Facades\Http::fake([
-            '*' => \Illuminate\Support\Facades\Http::response(['error' => 'Should not be called'], 500),
+        Http::fake([
+            '*' => Http::response(['error' => 'Should not be called'], 500),
         ]);
 
         $this->createFullDayPrices(2026, 1, 20);
@@ -1613,6 +1614,7 @@ class SpotPriceComponentTest extends TestCase
 
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $this->assertStringContainsString('attachment', (string) $response->headers->get('Content-Disposition'));
         $this->assertStringContainsString('voltikka-porssisahkon-hinta', (string) $response->headers->get('Content-Disposition'));
     }
@@ -1639,17 +1641,7 @@ class SpotPriceComponentTest extends TestCase
         $this->createFullDayPrices(2026, 1, 20);
 
         for ($hour = 0; $hour < 6; $hour++) {
-            SpotPriceForecast::create([
-                'source' => SpotPriceForecast::SOURCE_NORDPOOL_PREDICT_FI,
-                'region' => self::REGION,
-                'timestamp' => Carbon::create(2026, 1, 21, $hour, 0, 0, self::TIMEZONE)->setTimezone('UTC')->timestamp,
-                'utc_datetime' => Carbon::create(2026, 1, 21, $hour, 0, 0, self::TIMEZONE)->setTimezone('UTC'),
-                'price_with_tax' => 7.50,
-                'vat_rate' => 0.255,
-                'source_url' => 'https://github.com/vividfog/nordpool-predict-fi',
-                'fetched_at' => Carbon::now('UTC'),
-                'metadata' => null,
-            ]);
+            $this->createCsvForecast(21, $hour);
         }
 
         $csvData = $this->fetchSpotPriceCsv();
@@ -1660,6 +1652,64 @@ class SpotPriceComponentTest extends TestCase
 
         $this->assertCount(24, $realizedLines);
         $this->assertCount(6, $forecastLines);
+    }
+
+    public function test_csv_publishes_tomorrows_official_prices_instead_of_the_forecast(): void
+    {
+        $this->createFullDayPrices(2026, 1, 20);
+        $this->createFullDayPrices(2026, 1, 21, range(1, 24));
+        $this->createCsvForecast(21, 1);
+        $this->createCsvForecast(22, 0);
+
+        $chart = Livewire::test(SpotPrice::class)->instance()->getTomorrowPricesWithMeta();
+        $this->assertCount(24, $chart);
+        $lines = $this->csvDataLines($this->fetchSpotPriceCsv());
+        $this->assertCount(49, $lines);
+        foreach ($chart as $hour => $price) {
+            $this->assertStringStartsWith(sprintf('2026-01-21,%02d:00-', $hour), $lines[24 + $hour]);
+            $this->assertStringEndsWith(
+                ','.number_format($price['price_with_vat'], 2, '.', '').',25.5,Toteutunut',
+                $lines[24 + $hour]
+            );
+        }
+        $this->assertStringStartsWith('2026-01-22,00:00-', $lines[48]);
+        $this->assertStringEndsWith(',7.50,25.5,Ennuste', $lines[48]);
+    }
+
+    public function test_csv_forecasts_start_after_partial_day_ahead_publication(): void
+    {
+        $this->createSpotPrice(2026, 1, 21, 0, 4.0);
+        $this->createCsvForecast(21, 0);
+        $this->createCsvForecast(21, 1);
+
+        $this->assertSame([
+            '2026-01-21,00:00-01:00,4.00,5.02,25.5,Toteutunut',
+            '2026-01-21,01:00-02:00,5.98,7.50,25.5,Ennuste',
+        ], $this->csvDataLines($this->fetchSpotPriceCsv()));
+    }
+
+    public function test_csv_keeps_tomorrows_forecast_without_any_official_history(): void
+    {
+        $this->createCsvForecast(21, 0);
+
+        $this->assertSame(['2026-01-21,00:00-01:00,5.98,7.50,25.5,Ennuste'],
+            $this->csvDataLines($this->fetchSpotPriceCsv()));
+    }
+
+    private function createCsvForecast(int $day, int $hour): void
+    {
+        $at = Carbon::create(2026, 1, $day, $hour, 0, 0, self::TIMEZONE)->setTimezone('UTC');
+        SpotPriceForecast::create([
+            'source' => SpotPriceForecast::SOURCE_NORDPOOL_PREDICT_FI,
+            'region' => self::REGION,
+            'timestamp' => $at->timestamp,
+            'utc_datetime' => $at,
+            'price_with_tax' => 7.50,
+            'vat_rate' => 0.255,
+            'source_url' => 'https://github.com/vividfog/nordpool-predict-fi',
+            'fetched_at' => Carbon::now('UTC'),
+            'metadata' => null,
+        ]);
     }
 
     public function test_weekly_chart_uses_finnish_day_names(): void

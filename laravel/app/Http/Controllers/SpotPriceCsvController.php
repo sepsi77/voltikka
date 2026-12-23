@@ -11,20 +11,24 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class SpotPriceCsvController extends Controller
 {
     private const REGION = 'FI';
+
     private const TIMEZONE = 'Europe/Helsinki';
+
     private const HISTORY_DAYS = 7;
+
     private const FORECAST_DAYS = 7;
 
     public function __invoke(Request $request): StreamedResponse
     {
         $helsinkiNow = Carbon::now(self::TIMEZONE);
         $historyStartUtc = $helsinkiNow->copy()->subDays(self::HISTORY_DAYS - 1)->startOfDay()->setTimezone('UTC');
-        $historyEndUtc = $helsinkiNow->copy()->endOfDay()->setTimezone('UTC');
+        $tomorrow = $helsinkiNow->copy()->addDay()->startOfDay();
+        $historyEndUtc = $tomorrow->copy()->endOfDay()->setTimezone('UTC');
         $forecastEndUtc = $helsinkiNow->copy()->addDays(self::FORECAST_DAYS)->endOfDay()->setTimezone('UTC');
         $generatedAt = Carbon::now()->toIso8601String();
         $filename = "voltikka-porssisahkon-hinta-{$helsinkiNow->toDateString()}.csv";
 
-        return response()->streamDownload(function () use ($historyStartUtc, $historyEndUtc, $forecastEndUtc, $generatedAt) {
+        return response()->streamDownload(function () use ($historyStartUtc, $historyEndUtc, $tomorrow, $forecastEndUtc, $generatedAt) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
@@ -58,7 +62,7 @@ class SpotPriceCsvController extends Controller
 
                         fputcsv($out, [
                             $helsinkiTime->format('Y-m-d'),
-                            $helsinkiTime->format('H') . ':00-' . $helsinkiTime->copy()->addHour()->format('H') . ':00',
+                            $helsinkiTime->format('H').':00-'.$helsinkiTime->copy()->addHour()->format('H').':00',
                             number_format($price->price_without_tax, 2, '.', ''),
                             number_format($price->price_with_tax, 2, '.', ''),
                             number_format($price->vat_rate * 100, 1, '.', ''),
@@ -71,7 +75,7 @@ class SpotPriceCsvController extends Controller
 
             $forecastStartUtc = $latestActualUtc
                 ? Carbon::parse($latestActualUtc)->shiftTimezone('UTC')->addHour()
-                : $historyEndUtc->copy()->addSecond();
+                : $tomorrow->setTimezone('UTC');
 
             SpotPriceForecast::forRegion(self::REGION)
                 ->forSource(SpotPriceForecast::SOURCE_NORDPOOL_PREDICT_FI)
@@ -86,7 +90,7 @@ class SpotPriceCsvController extends Controller
 
                         fputcsv($out, [
                             $helsinkiTime->format('Y-m-d'),
-                            $helsinkiTime->format('H') . ':00-' . $helsinkiTime->copy()->addHour()->format('H') . ':00',
+                            $helsinkiTime->format('H').':00-'.$helsinkiTime->copy()->addHour()->format('H').':00',
                             number_format($forecast->price_without_tax, 2, '.', ''),
                             number_format($forecast->price_with_tax, 2, '.', ''),
                             number_format($forecast->vat_rate * 100, 1, '.', ''),
@@ -98,7 +102,7 @@ class SpotPriceCsvController extends Controller
             fclose($out);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Cache-Control' => 'public, max-age=300',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 }
