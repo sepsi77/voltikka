@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Cms;
 
+use App\Filament\Cms\CmsLabels;
 use App\Filament\Cms\DocumentState;
 use App\Filament\Resources\CmsContents\Pages\CmsContentHistory;
 use App\Filament\Resources\CmsContents\Pages\CreateCmsContent;
@@ -12,8 +13,10 @@ use App\Models\Cms\CmsContent;
 use App\Models\User;
 use App\Services\Cms\Documents\DocumentSchema;
 use App\Services\Cms\Documents\Field;
+use App\Services\ContractCard\Enums\PricingBucket;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -215,7 +218,7 @@ class CmsAdminTest extends TestCase
         $state = ['blocks' => ['a' => ['type' => 'prose', 'data' => []], 'b' => ['type' => 'widget', 'data' => []]]];
 
         $this->assertSame(
-            ['path' => 'blocks', 'where' => 'Sisältö › lohko 2 (Elävä osio)', 'item' => 'lohko 2 (Elävä osio)'],
+            ['path' => 'blocks', 'where' => 'Sisältö › lohko 2 (Ajantasainen osio)', 'item' => 'lohko 2 (Ajantasainen osio)'],
             DocumentState::place($fields, $state, 'blocks[1].id'),
         );
         $this->assertSame('blocks.b.data.widget', DocumentState::place($fields, $state, 'blocks[1].widget')['path']);
@@ -235,7 +238,7 @@ class CmsAdminTest extends TestCase
         $page->call('save')
             ->assertSet('conflictVersion', 2)
             ->assertSet('data.title', 'Sepon otsikko')
-            ->assertSee('Joku muu ehti tallentaa ensin')
+            ->assertSee('Sisältö muuttui, kun lomake oli auki')
             ->assertSee("/admin/cms-contents/{$id}/history?from=1&amp;to=working", false);
         $this->assertSame('Agentin otsikko', $this->cms('cms:show', ['id' => $id])['document']['title']);
 
@@ -249,6 +252,34 @@ class CmsAdminTest extends TestCase
         $this->save($id, ['title' => 'Agentin viimeinen']);
         $page->set('data.title', 'Hylättävä')->call('save')->assertSet('conflictVersion', 5)
             ->call('takeLatest')->assertSet('data.title', 'Agentin viimeinen')->assertSet('version', 5)->assertSet('conflictVersion', null);
+    }
+
+    public function test_a_publication_without_a_save_is_no_other_person_who_saved(): void
+    {
+        $id = $this->create('article', $this->article());
+        $page = $this->edit($id)->set('data.title', 'Oma otsikko');
+        $history = Livewire::test(CmsContentHistory::class, ['record' => $id]);
+        $this->publish($id);
+
+        $page->call('save')->assertSet('conflictVersion', 2)->assertSet('data.title', 'Oma otsikko')
+            ->assertSee('Tallessa oleva sisältö tai sen julkaisutila on muuttunut')
+            ->assertNotified('Ei tallennettu: sisältö muuttui sillä välin');
+        // The number of the lock is not the number of a revision: revision 1 is still the newest.
+        $page->assertSee('versio 1')->assertDontSee('versio 2');
+
+        $this->save($id, ['title' => 'Toinen']);
+        $history->callAction(TestAction::make('restore')->table('1-save'))->assertNotified(
+            Notification::make()->danger()->persistent()->title('Versiota ei palautettu')
+                ->body('Sisältö tai sen julkaisutila muuttui, kun tämä sivu oli auki. Historia on nyt ajan tasalla: tarkista se ja yritä uudelleen.'),
+        );
+    }
+
+    public function test_the_names_of_the_pricing_types_are_those_of_the_public_filter(): void
+    {
+        $filter = file_get_contents(resource_path('views/partials/pricing-bucket-pills.blade.php'));
+        foreach (PricingBucket::cases() as $bucket) {
+            $this->assertStringContainsString("'label' => '".CmsLabels::option($bucket->value)."'", $filter);
+        }
     }
 
     public function test_the_history_compares_and_restores(): void
@@ -323,8 +354,31 @@ class CmsAdminTest extends TestCase
 
         $this->get("/admin/cms-contents/{$id}/publish?revision=9")->assertNotFound();
         Livewire::withQueryParams(['revision' => 1])->test(PublishCmsContent::class, ['record' => $id, 'operation' => 'publish'])
-            ->assertSee('versio 1')->call('confirm')->assertRedirect();
+            ->tap(fn (Testable $page) => $this->assertSame('Ensimmäinen · versio 1', $page->instance()->getSubheading()))
+            ->assertSee('Ensimmäinen · versio 1')->assertDontSee('Toinen')->call('confirm')->assertRedirect();
         $this->get('/artikkeli/lammitys-talvella')->assertSee('Ensimmäinen')->assertDontSee('Toinen');
+
+        // Unpublishing removes revision 1, whatever the newest title is.
+        $this->publicationPage($id, 'unpublish')->assertSee('Ensimmäinen · versio 1')->assertDontSee('Toinen');
+        // Nothing is left to remove: the page names the content itself.
+        $this->publicationPage($id, 'unpublish')->call('confirm')->assertRedirect();
+        $this->publicationPage($id, 'unpublish')->assertSee('Esteet')->assertSee('Toinen');
+    }
+
+    public function test_the_heading_names_the_same_revision_after_a_conflict(): void
+    {
+        $id = $this->create('article', $this->article(['title' => 'Ensimmäinen']));
+        $publish = $this->publicationPage($id, 'publish')->assertSee('Ensimmäinen · versio 1');
+        $this->save($id, ['title' => 'Toinen']);
+        $publish->call('confirm')->assertNoRedirect()->assertSee('Mitään ei muutettu')
+            ->assertSee('Ensimmäinen · versio 1')->assertDontSee('Toinen')
+            ->call('confirm')->assertRedirect();
+
+        // Another revision becomes public while the page is open: that one would now be removed.
+        $unpublish = $this->publicationPage($id, 'unpublish')->assertSee('Ensimmäinen · versio 1');
+        $this->publish($id);
+        $this->save($id, ['title' => 'Kolmas']);
+        $unpublish->call('confirm')->assertNoRedirect()->assertSee('Toinen · versio 2')->assertDontSee('Kolmas');
     }
 
     private function edit(string $id): Testable

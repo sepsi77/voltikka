@@ -39,7 +39,7 @@
                 @foreach ($uses as $use)
                     <li>
                         <a href="{{ CmsContentResource::getUrl('edit', ['record' => $use['id']]) }}" style="text-decoration:underline">{{ $use['title'] }}</a>
-                        ({{ mb_strtolower(CmsLabels::TYPES[$use['type']]) }}, {{ implode(' ja ', array_filter([$use['working'] ? 'luonnos' : null, $use['published'] ? 'julkaistu versio' : null])) }})
+                        ({{ mb_strtolower(CmsLabels::TYPES[$use['type']]) }}, {{ implode(' ja ', array_filter([$use['working'] ? 'uusin versio' : null, $use['published'] ? 'julkaistu versio' : null])) }})
                     </li>
                 @endforeach
             </ul>

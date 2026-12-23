@@ -47,15 +47,19 @@ Contents (`Resources/CmsContents/`: articles, categories, market reviews) and th
   the form field of an error path such as `blocks[3].rows[1][2]`. A new block type or field needs only its
   Finnish label (and hint) in `Cms/CmsLabels`; a new reference kind needs its options in
   `Cms/ReferenceOptions`. The test `a real page saves unchanged` opens and saves every bundled document.
-- **A refused save keeps the text.** `Cms/SavesThroughCmsAction` holds the version that the person read. A
-  conflict offers the comparison, "Jatka omalla tekstilläni" (the next save replaces the other version) and
-  "Hylkää tekstini ja lataa uusin". Validation errors show at their field and in a list at the top.
+- **A refused save keeps the text.** `Cms/SavesThroughCmsAction` holds the version that the person read. That
+  version is the lock, not a revision number: a publication or a move of a parent also raises it. So the texts
+  say that the content changed, not that somebody saved, and show no version number. A conflict offers the
+  comparison, "Jatka omalla tekstilläni" (the next save replaces the other version) and "Hylkää
+  tekstini ja lataa uusin". Validation errors show at their field and in a list at the top.
 - **Publication** (`Pages/PublishCmsContent`, also for unpublishing) shows the impact and sends its digest
-  with the confirmation, so a change after the page was opened is refused.
+  with the confirmation, so a change after the page was opened is refused. Its heading has the title of the
+  revision that is published or removed, not of the newest one.
 - **Files come with a normal multipart form**, never with Livewire or a Filament `FileUpload`:
   `config/livewire.php` refuses every Livewire upload, and `LivewireTemporaryUploadTest` keeps it so. The
   panel routes with CSRF are `filament.admin.cms-media-upload` and `filament.admin.cms-review-import`
-  (`Http/Controllers/Cms/Admin*Controller`). `filament.admin.cms-media-file` shows an image that is not public.
+  (`Http/Controllers/Cms/Admin*Controller`). `filament.admin.cms-media-file` shows an image that is not public,
+  as `private, no-store`.
 - **Upload limits.** `php-uploads.ini` at the repository root (copied by the `Dockerfile`, listed in
   `.dockerignore`) sets 10 MiB for a file and 11 MiB for a form: just above the largest image
   (`ImageProcessor::MAX_BYTES`) and the four bundle files (`BundleValidator::MAX_FILE_BYTES` each). A larger file

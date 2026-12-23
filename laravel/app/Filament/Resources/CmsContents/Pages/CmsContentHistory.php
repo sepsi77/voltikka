@@ -154,7 +154,7 @@ class CmsContentHistory extends Page implements HasTable
             Notification::make()->danger()->persistent()
                 ->title('Versiota ei palautettu')
                 ->body($isConflict
-                    ? 'Joku muu muutti sisältöä, kun tämä sivu oli auki. Historia on nyt ajan tasalla: tarkista se ja yritä uudelleen.'
+                    ? 'Sisältö tai sen julkaisutila muuttui, kun tämä sivu oli auki. Historia on nyt ajan tasalla: tarkista se ja yritä uudelleen.'
                     : implode(' ', [$exception->getMessage(), ...array_map(
                         fn (string $field, string $message) => "{$field}: {$message}", array_keys($exception->fields), $exception->fields,
                     )]))

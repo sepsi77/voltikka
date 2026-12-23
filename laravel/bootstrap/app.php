@@ -42,7 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         });
         // A Livewire request or a form with a file above the limit. The admin panel shows its own text for 413.
         $exceptions->render(fn (PayloadTooLargeException|PostTooLargeException $exception) => response(
-            'Lähetys on liian suuri. Mitään ei tallennettu.', 413, [
+            'Lähetys on liian suuri, eikä mitään tallennettu. Palaa edelliselle sivulle ja yritä uudelleen pienemmällä tiedostolla tai lyhyemmällä tekstillä.', 413, [
                 'Content-Type' => 'text/plain; charset=UTF-8',
                 'Cache-Control' => 'no-store, private',
             ],

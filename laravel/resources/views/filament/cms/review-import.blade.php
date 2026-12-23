@@ -6,7 +6,7 @@
 <form method="POST" action="{{ route('filament.admin.cms-review-import') }}" enctype="multipart/form-data" style="display:grid;gap:1.5rem;max-width:40rem">
     @csrf
     <p>
-        Kuvioiden tiedot ja luvut, jotka market-review/tools/site_payloads.py ja katsauksen CSV-tiedosto sisältävät.
+        Kuvioiden tiedot, jotka market-review/tools/site_payloads.py kirjoittaa, ja katsauksen avainluvut CSV-tiedostona.
         Tuonti ei muuta julkisia sivuja: valitse aineisto sen jälkeen katsauksen lomakkeella.
     </p>
 

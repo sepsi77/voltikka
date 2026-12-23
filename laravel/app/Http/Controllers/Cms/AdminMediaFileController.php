@@ -18,8 +18,8 @@ class AdminMediaFileController extends Controller
         return response($assets->bytes($found), 200, [
             'Content-Type' => $found->mime(),
             'Content-Disposition' => ($request->boolean('download') ? 'attachment' : 'inline')."; filename=\"{$asset}-{$found->fileName()}\"",
-            // A file of this address never changes, and only this browser keeps it.
-            'Cache-Control' => 'private, max-age=3600',
+            // The file can be private, so not even the browser keeps it after the logout.
+            'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

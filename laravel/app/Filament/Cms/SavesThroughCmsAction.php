@@ -20,7 +20,7 @@ use Livewire\Attributes\Locked;
 
 /**
  * A page whose form is saved by one CMS action with the version that the person read. A refused save
- * changes nothing in the form: it shows each error at its field, or who has to give way in a conflict.
+ * changes nothing in the form: it shows each error at its field, or a choice between the two versions in a conflict.
  */
 trait SavesThroughCmsAction
 {
@@ -29,11 +29,11 @@ trait SavesThroughCmsAction
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
-    /** The version that the form was read from; the action compares it. */
+    /** The version of the lock that the form was read from; the action compares it. It is no revision number. */
     #[Locked]
     public int $version = 0;
 
-    /** The version that somebody else saved after it. */
+    /** The version after a save, publication or move that came later. */
     #[Locked]
     public ?int $conflictVersion = null;
 
@@ -49,7 +49,7 @@ trait SavesThroughCmsAction
     /** @return array<string, Field> */
     abstract protected function documentFields(): array;
 
-    /** Where the changes of the other person can be read. */
+    /** Where the other changes can be read. */
     protected function conflictUrl(): ?string
     {
         return null;
@@ -93,10 +93,10 @@ trait SavesThroughCmsAction
     protected function formContent(string $saveLabel): array
     {
         return [
-            Callout::make('Joku muu ehti tallentaa ensin')
+            Callout::make('Sisältö muuttui, kun lomake oli auki')
                 ->warning()
                 ->visible(fn () => $this->conflictVersion !== null)
-                ->description(fn () => "Avasit version {$this->version}, ja nyt tallessa on versio {$this->conflictVersion}. "
+                ->description('Tallessa oleva sisältö tai sen julkaisutila on muuttunut sen jälkeen, kun avasit lomakkeen. '
                     .'Tekstisi on edelleen lomakkeessa, mutta sitä ei ole tallennettu.')
                 ->actions([
                     Action::make('showConflict')
@@ -107,7 +107,7 @@ trait SavesThroughCmsAction
                     Action::make('keepMine')
                         ->label('Jatka omalla tekstilläni')
                         ->requiresConfirmation()
-                        ->modalDescription('Seuraava tallennus korvaa toisen tekemät muutokset lomakkeen tekstillä.')
+                        ->modalDescription('Seuraava tallennus korvaa tallessa olevan sisällön lomakkeen tekstillä.')
                         ->action(fn () => $this->keepMine()),
                     Action::make('takeLatest')
                         ->label('Hylkää tekstini ja lataa uusin')
@@ -149,7 +149,7 @@ trait SavesThroughCmsAction
     {
         if ($exception->error === CmsError::VersionConflict) {
             $this->conflictVersion = $exception->details['current_version'];
-            Notification::make()->warning()->title('Ei tallennettu: joku muu ehti ensin')->send();
+            Notification::make()->warning()->title('Ei tallennettu: sisältö muuttui sillä välin')->send();
 
             return;
         }

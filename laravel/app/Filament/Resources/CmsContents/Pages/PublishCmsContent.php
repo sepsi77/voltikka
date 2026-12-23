@@ -67,10 +67,13 @@ class PublishCmsContent extends Page
         return $this->getTitle();
     }
 
+    /** The title of the revision that is published or removed: the newest one can have another. */
     public function getSubheading(): string
     {
-        return $this->stored()->workingRevision->document['title']
-            .($this->impact['revision'] === null ? '' : " · versio {$this->impact['revision']}");
+        $number = $this->impact['revision'];
+        $revision = app(ContentRepository::class)->revision($this->stored(), $number ?? 'working');
+
+        return $revision->document['title'].($number === null ? '' : " · versio {$number}");
     }
 
     public function content(Schema $schema): Schema

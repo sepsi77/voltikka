@@ -50,7 +50,11 @@ class CmsAdminMediaTest extends TestCase
 
         $article = $this->create('article', $this->article(['blocks' => [['id' => 'kuva', 'type' => 'image', 'asset_id' => $asset['id']]]]));
         $this->get("/admin/cms-media/{$asset['id']}/edit")->assertOk()
-            ->assertSee('Yksityinen')->assertSee("/admin/cms-contents/{$article}/edit", false)->assertSee('960 × 517');
+            ->assertSee('Yksityinen')->assertSee("/admin/cms-contents/{$article}/edit", false)->assertSee('960 × 517')
+            ->assertSee('artikkeli, uusin versio)');
+        // One revision can be both; then it is no draft.
+        $this->publish($article);
+        $this->get("/admin/cms-media/{$asset['id']}/edit")->assertSee('Julkinen')->assertSee('artikkeli, uusin versio ja julkaistu versio)');
         $titles = fn (string $search) => Livewire::test(ListCmsMedia::class)->searchTable($search)->instance()->getTableRecords()->pluck('title')->all();
         $this->assertSame([['Kettu'], []], [$titles('KETTU'), $titles('ei ole')]);
     }
@@ -83,9 +87,9 @@ class CmsAdminMediaTest extends TestCase
     {
         $this->upload(self::picture(700, 400));
         $file = '/admin/cms-media-file/'.CmsAsset::query()->first()->id.'/700';
-        $response = $this->get($file)->assertOk()->assertHeader('Content-Type', 'image/webp');
-        $this->assertStringContainsString('private', $response->headers->get('Cache-Control'));
-        $this->get("{$file}?download=1")->assertDownload();
+        // The picture can be private, so no browser keeps it for the next person at the same computer.
+        $this->get($file)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get("{$file}?download=1")->assertDownload()->assertHeader('Cache-Control', 'no-store, private');
         $this->get(str_replace('/700', '/960', $file))->assertNotFound();
 
         // The tests normally skip the token check, so this part runs as another environment.

@@ -68,7 +68,8 @@ class CmsPanelLimitsTest extends TestCase
     public function test_a_form_above_the_limit_of_php_gets_the_same_answer(): void
     {
         $tooLong = ['CONTENT_LENGTH' => UploadedFile::getMaxFilesize() * 100];
-        $this->call('POST', '/admin/cms-media-upload', server: $tooLong)->assertStatus(413)->assertSee('Lähetys on liian suuri');
+        $this->call('POST', '/admin/cms-media-upload', server: $tooLong)->assertStatus(413)
+            ->assertSee('Lähetys on liian suuri, eikä mitään tallennettu. Palaa edelliselle sivulle');
     }
 
     /** The files of the image, not the PHP that runs the tests. */
