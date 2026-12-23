@@ -137,6 +137,8 @@ final class BundledContent
             && strlen($entry['id']) <= 40
             && (! isset($entry['fixed_path']) || $isPath($entry['fixed_path']))
             && $isPath($entry['paths']['current'] ?? null)
+            // The first publication after an edit puts the content at its fixed path.
+            && ($entry['fixed_path'] ?? $entry['paths']['current']) === $entry['paths']['current']
             && array_filter($entry['paths']['aliases'] ?? [], fn (mixed $alias) => ! $isPath($alias)) === []
             && is_string($entry['published_at'] ?? null)
             && is_string($entry['document']['title'] ?? null)

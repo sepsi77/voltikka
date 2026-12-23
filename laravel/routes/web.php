@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\Cms\ContentPageController;
 use App\Http\Controllers\ContractPriceStatisticsCsvController;
 use App\Http\Controllers\DefaultSupplyController;
 use App\Http\Controllers\DefaultSupplyCsvController;
 use App\Http\Controllers\MarketReviewCsvController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SpotPriceCsvController;
 use App\Livewire\AboutPage;
 use App\Livewire\CheapestContracts;
@@ -24,10 +26,8 @@ use App\Livewire\SpotPrice;
 use App\Livewire\TermsOfService;
 use App\Livewire\VarttiKerrallaanPage;
 use App\Models\Municipality;
-use App\Services\SitemapService;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
@@ -36,6 +36,7 @@ Route::get('/', HomePage::class);
 Route::get('/tietoa', AboutPage::class)->name('about');
 Route::get('/tietosuoja', PrivacyPolicy::class)->name('privacy');
 Route::get('/kayttoehdot', TermsOfService::class)->name('terms');
+
 Route::get('/spot-price', SpotPrice::class)
     ->withoutMiddleware([
         StartSession::class,
@@ -51,17 +52,7 @@ Route::get('/spot-price.csv', SpotPriceCsvController::class)
     ])
     ->name('spot-price.csv');
 
-// Sitemap (cached for 7 days)
-Route::get('/sitemap.xml', function (SitemapService $sitemapService) {
-    $xml = Cache::remember(SitemapService::CACHE_KEY, 604800, function () use ($sitemapService) {
-        return $sitemapService->generateXml();
-    });
-
-    return response($xml, 200, [
-        'Content-Type' => 'text/xml; charset=UTF-8',
-        'Cache-Control' => 'public, max-age=604800',
-    ]);
-})->name('sitemap');
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 // =============================================================================
 // All electricity contract related pages under /sahkosopimus/
@@ -274,6 +265,15 @@ Route::get('/postinumerolotto.csv', DefaultSupplyCsvController::class)
 Route::get(DefaultSupplyController::PATH, DefaultSupplyController::class)
     ->withoutMiddleware($publicListingWithoutMiddleware)
     ->name('default-supply');
+
+// CMS articles and categories (VOL-62): the tree decides which nested paths exist
+// (app/Services/Cms/AGENTS.md). Lowercase only: MySQL compares paths without case.
+Route::withoutMiddleware($publicListingWithoutMiddleware)->group(function () {
+    Route::get('/artikkeli', [ContentPageController::class, 'index'])->name('cms.index');
+    Route::get('/artikkeli/{path}', [ContentPageController::class, 'show'])
+        ->where('path', '[a-z0-9-]+(?:/[a-z0-9-]+)*')
+        ->name('cms.content');
+});
 
 // Main comparison index page (must come BEFORE city catch-all)
 Route::get('/sahkosopimus', SahkosopimusIndex::class)

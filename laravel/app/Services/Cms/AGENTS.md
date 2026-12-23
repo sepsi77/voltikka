@@ -5,18 +5,25 @@ Filament uses the same actions. Plan and architecture: Task Buddy, Space `voltik
 `tasks/VOL-62/plan.md` and `tasks/VOL-62/architecture.md`.
 
 Built so far: content identity, revisions, history, compare, restore, the document schema, the
-private CLI operations and the media library. Not built yet: publication and public URLs, rendering and
-preview, review imports, Filament. Nothing here changes a public page yet.
+media library, publication with paths, redirects, category listings and sitemap, and the CLI operations
+for them. Not built yet: rendering and preview (`/artikkeli` has a placeholder view with `noindex`), review
+imports (the market review pages do not read CMS reviews yet), Filament.
 
 ## Files
 
 - `ContentRepository`: the only way to read. `BundledContent`: initial content from files.
-- `ContentWriter`: the lock, the version check, materialization and the new revision. `Actions/`: the
-  only writers (`CreateContent`, `SaveContent`, `RestoreRevision`).
+- `ContentWriter`: the lock, the version check, materialization, the new revision, paths and events.
+  `Actions/`: the only writers (`CreateContent`, `SaveContent`, `RestoreRevision`, `PublishContent`,
+  `UnpublishContent`).
+- `Publication/`: `ImpactCalculator` computes the `Impact` of a publish or unpublish; `PublishedTree`
+  derives paths; `TypePublicationChecks` is the one place for checks of one type (the review slice adds its
+  bundle and correction checks there).
+- `PublicContent`: a path → content, redirect or nothing; a content id → its public path (the resolver for
+  `cms:` links). `ContentListing`: category and `/artikkeli` listings. `CmsSitemap`: sitemap entries.
 - `Documents/DocumentSchema`: the one definition of types and blocks. `Field`: one typed field.
   `FieldValidator` walks the definitions; `DocumentValidator` adds the rules between fields.
   `Widgets`: the closed widget list.
-- `References/`: checkers for ids in a document. `Markdown/`: safe Markdown and the link policy.
+- `References/`: checkers for ids in a document; `DocumentReferences` lists the contents it refers to. `Markdown/`: safe Markdown and the link policy.
 - `ContentView`, `ContentSearch`, `ContentHistory`, `RevisionComparison`: the read operations.
 - `CmsException` with the closed `CmsError` list; `Actor`.
 - `../../Models/Cms/`, `../../Console/Commands/Cms/` (base `CmsCommand`), `../../../config/cms.php`.
@@ -63,6 +70,32 @@ preview, review imports, Filament. Nothing here changes a public page yet.
 - Ids are lowercase (generated ULIDs too). Bundled ids start with their type, so they cannot equal a ULID.
 - A draft can refer to another draft. Category cycles, slug and month collisions and the public state of
   references are publication checks: they need the current paths, which a save does not decide.
+- **One publication operation.** First publication, correction, restored revision and move are the same
+  `PublishContent`; the paths follow from the document. The caller sends the digest of the impact that it
+  read. The action computes the impact again inside the lock and refuses any difference with
+  `impact_changed`. The digest covers every affected id with paths and version, the blockers and the
+  notices, so also a private save of a moved article makes it stale. On 2026-12-23 eight parallel
+  publications for one path on MySQL 9.7 gave one success and seven `impact_changed`.
+- **Paths come from published documents only**: slugs of the published ancestors and of the content.
+  Drafts never change a path. A fixed path (guides, from the bundled file only) wins over the tree. A move
+  writes a `moved` event and a new version for each descendant, never a revision.
+- **A category that a page needs must be public**: parent, primary and secondary. So the ancestors of a
+  public content are always public, and unpublishing a category with public content below it is refused
+  (also with a fixed-path article that has it as primary category). Links and featured articles can be
+  private: links then show only their text, and the impact names them as notices.
+- **A path belongs to one content forever**, also after a move or an unpublish. A former path resolves to
+  the current path of its content, so each redirect is one step after every number of moves. An unpublished
+  content answers 404 on all its paths. Moving back uses the old row again; therefore the 301 is `no-cache`,
+  because a browser that kept the earlier redirect would loop.
+- **Reserved paths are asked from the router**: the route that answers a new path must be `cms.content`
+  (`market-review.show` for a review). A new page below `/artikkeli` needs its route before `cms.content`.
+- **A publication has no after-commit work.** Listings read the database, and `/sitemap.xml`
+  (`SitemapController`) compares the stored `tree_version` on read. It deletes no cache and never touches a
+  pricing cache. If a later slice adds after-commit work, its failure must be a warning in the result, not a
+  failed command: the publication is already public.
+- Newest first means `published_on`, else the first publication. A correction does not move an article up.
+  Sitemap `lastmod` is the last publication date; a move of the category does not change it.
+- When a deploy changes a bundled file, raise `SitemapService::CACHE_KEY`: `tree_version` does not see files.
 - Every `cms_*` table is outside the local production sync (`DevelopmentDatabase`), by prefix.
 
 ## Media
@@ -116,6 +149,9 @@ block, the widgets, rules, limits and error codes, from the definitions that the
 | `cms:history` | `id` |
 | `cms:compare` | `id`, `from`, `to` |
 | `cms:restore` | `id`, `revision`, `expected_version` |
+| `cms:impact` | `id`, `operation?` (publish, unpublish), `revision?` |
+| `cms:publish` | `id`, `expected_version`, `impact_digest`, `revision?`, `authority` |
+| `cms:unpublish` | `id`, `expected_version`, `impact_digest`, `authority` |
 | `cms:media-upload` | `file` (base64), `title`, `alt`, `caption?` |
 | `cms:media-list` | `query?`, `limit?` |
 | `cms:media-show` | `id` (also returns `public` and `used_by`) |
@@ -140,6 +176,10 @@ php artisan cms:save < /tmp/create.json          # → id, version 1
 echo '{"id": "<id>"}' | php artisan cms:show     # change the document, then save it with expected_version
 echo '{"id": "<id>", "from": 1, "to": "working"}' | php artisan cms:compare
 echo '{"id": "<id>"}' | php artisan cms:history
+echo '{"id": "<id>"}' | php artisan cms:impact    # read changes, blockers and notices; keep the digest
+# Only when the assignment authorizes this publication. The request has the declarations as above and
+# {"id": "<id>", "expected_version": 1, "impact_digest": "<digest>", "authority": "publish"}.
+php artisan cms:publish < /tmp/publish.json       # → url, version, changes
 # An image without base64: stdin is the file, the JSON is an option.
 php artisan cms:media-upload --stdin-binary < kuva.png --request='{"environment": "local",
  "actor": {"name": "Claude", "session": "<session>", "assignment": "VOL-…"}, "title": "Kettu", "alt": "Kettu lukee mittaria"}'

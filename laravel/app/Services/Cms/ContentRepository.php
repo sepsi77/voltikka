@@ -28,18 +28,32 @@ final class ContentRepository
     /** @return Collection<int, CmsContent> */
     public function all(?string $type = null): Collection
     {
+        $bundled = $this->bundledWithoutRow($type);
         $rows = CmsContent::query()
             ->with(['workingRevision', 'publishedRevision', 'paths'])
             ->when($type !== null, fn ($query) => $query->where('type', $type))
             ->get()
             ->toBase();
-        $stored = $rows->pluck('id')->flip();
-        $bundled = collect($this->bundled->types())
-            ->filter(fn (string $bundledType, string $id) => ($type === null || $bundledType === $type) && ! $stored->has($id))
-            ->keys()
-            ->map(fn (string $id) => $this->bundled->find($id));
 
-        return $rows->concat($bundled)->values();
+        return $rows->concat($bundled)->unique('id')->values();
+    }
+
+    /**
+     * Only what is public, without the working revisions.
+     *
+     * @return Collection<int, CmsContent> by id
+     */
+    public function published(?string $type = null): Collection
+    {
+        $bundled = $this->bundledWithoutRow($type);
+        $rows = CmsContent::query()
+            ->with(['publishedRevision', 'paths'])
+            ->whereNotNull('published_revision_id')
+            ->when($type !== null, fn ($query) => $query->where('type', $type))
+            ->get()
+            ->toBase();
+
+        return $rows->concat($bundled)->unique('id')->sortBy('id')->values();
     }
 
     public function typeOf(string $id): ?string
@@ -71,5 +85,20 @@ final class ContentRepository
 
         // A stored content owns only its stored paths.
         return $bundledOwner !== null && CmsContent::query()->whereKey($bundledOwner)->exists() ? null : $bundledOwner;
+    }
+
+    /**
+     * Read it before the rows: a content that gets its row in between is then in both, and the row wins.
+     *
+     * @return Collection<int, CmsContent>
+     */
+    private function bundledWithoutRow(?string $type): Collection
+    {
+        $ids = collect($this->bundled->types())
+            ->filter(fn (string $bundledType) => $type === null || $bundledType === $type)
+            ->keys();
+        $stored = $ids->isEmpty() ? collect() : CmsContent::query()->whereKey($ids->all())->pluck('id');
+
+        return $ids->diff($stored)->map(fn (string $id) => $this->bundled->find($id))->values();
     }
 }

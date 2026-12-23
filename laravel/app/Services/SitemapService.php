@@ -7,14 +7,15 @@ use App\Livewire\TermsOfService;
 use App\Models\Company;
 use App\Models\ElectricityContract;
 use App\Models\Postcode;
+use App\Services\Cms\CmsSitemap;
 use App\Support\DefaultSupplyAreas;
 use App\Support\MarketReviews;
 use Carbon\Carbon;
 
 class SitemapService
 {
-    // v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
-    public const CACHE_KEY = 'sitemap_xml_v5';
+    // v6: stored with its CMS tree version (VOL-62); v5: /postinumerolotto (VOL-77); v4: the song page /vartti-kerrallaan (VOL-61). A new key keeps a sitemap cached before the deploy from being served.
+    public const CACHE_KEY = 'sitemap_xml_v6';
 
     /**
      * Housing types for SEO pages.
@@ -81,6 +82,7 @@ class SitemapService
         return array_merge(
             $this->getMainPageUrls(),
             $this->getMarketReviewUrls(),
+            app(CmsSitemap::class)->urls(),
             $this->getPricingTypeUrls(),
             $this->getHousingTypeUrls(),
             $this->getEnergySourceUrls(),
