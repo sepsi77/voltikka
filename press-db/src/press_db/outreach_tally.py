@@ -4,11 +4,14 @@
 A month is due from the month of the first `outreach_threads` row through last month. It is posted
 once its data is complete (VOL-58 review M9, verification V5): an ok `outreach_sync` run started
 after the month ended (its last replies), an ok `discover` run started after the month ended (the
-articles published at its end), and an ok `fetch_and_enrich` run started after that discovery
-finished with no failed article (counts `errors` and `fetch_retry` zero), so every discovered
-article was read. Until then the month waits (counted `waiting`, exit 0). On day `LAST_DAY` of the
-next month (the schedule's last tick) or later it is posted anyway, with a line `Incomplete:
-<reason>`, so a month is never lost to a failing source. A posted month
+articles published at its end), an ok `fetch_and_enrich` run started after that discovery finished
+with no failed article (counts `errors` and `fetch_retry` zero) and no article limit (count
+`limited`), so every discovered article was read, and an ok `match` run started after that fetch
+finished, so the authors are linked and the syndicated copies grouped (VOL-125). The earliest such
+discovery and fetch count: the daily runs after them ask for no newer match. Until then the month
+waits (counted `waiting`, exit 0). On day `LAST_DAY` of the next month (the schedule's last tick) or
+later it is posted anyway, with a line `Incomplete: <reason>`, so a month is never lost to a failing
+source. A posted month
 has a `runs` row with job `outreach_tally:<YYYY-MM>` and status ok, so later runs skip it without a
 Task Buddy read. Before posting, the task's comments are checked for the month's heading, so a run
 that posted and then lost its answer (or failed before the runs row) never posts twice. Task Buddy
@@ -45,8 +48,9 @@ _COUNTED = ("sent", "uncertain")
 # The schedule's last tick (outreach-tally runs on days 1-10, orchestration schedules.py): from this
 # day of the next month on, a month whose data is incomplete is posted with an Incomplete line.
 LAST_DAY = 10
-# Article-fetch counts that mean a failed article which a later run retries (pipeline.py).
-_FAILED_ARTICLES = ("errors", "fetch_retry")
+# Article-fetch counts (pipeline.py) of a run that may have left articles unread: a failed article,
+# which a later run retries, or a limit on the number of articles.
+_PARTIAL_FETCH = ("errors", "fetch_retry", "limited")
 
 
 def heading(month: str) -> str:
@@ -116,8 +120,13 @@ def due_months(conn, today: date) -> list[str]:
 
 def incomplete(conn, month: str) -> str | None:
     """Why the month's mail or articles may still be incomplete, or None (V5): no ok `outreach_sync`
-    run started after the month ended; no ok `discover` run started after it; no ok
-    `fetch_and_enrich` run without failed articles that started after such a discovery finished."""
+    run started after the month ended; no ok `discover` run started after it; no ok, clean
+    `fetch_and_enrich` run that started after such a discovery finished; no ok `match` run that
+    started after such a fetch finished (VOL-125).
+
+    Each step takes the earliest finish of the step before it. A later daily discovery or fetch
+    therefore never moves the requirement, and a fetch with failed articles is passed over for the
+    first clean one after it."""
     end = month_end(month)
     reasons = []
     if not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_sync' AND status = 'ok' AND started_at >= ?",
@@ -127,16 +136,22 @@ def incomplete(conn, month: str) -> str | None:
                          "AND started_at >= ?", (end,)).fetchone()[0]
     if found is None:
         reasons.append("no ok article discovery since the month ended")
-    elif not any(_clean(r[0]) for r in conn.execute(
-            "SELECT counts FROM runs WHERE job = 'fetch_and_enrich' AND status = 'ok' AND started_at >= ?", (found,))):
-        reasons.append("no article fetch without failed articles after the discovery")
+    else:
+        read = min((r["finished_at"] for r in conn.execute(
+            "SELECT finished_at, counts FROM runs WHERE job = 'fetch_and_enrich' AND status = 'ok' "
+            "AND started_at >= ?", (found,)) if _clean(r["counts"])), default=None)
+        if read is None:
+            reasons.append("no complete article fetch without failed articles after the discovery")
+        elif not conn.execute("SELECT 1 FROM runs WHERE job = 'match' AND status = 'ok' AND started_at >= ?",
+                              (read,)).fetchone():
+            reasons.append("no ok author matching after the article fetch")
     return "; ".join(reasons) or None
 
 
 def _clean(counts: str | None) -> bool:
-    """An article-fetch run with no article that failed and waits for a retry."""
+    """An article-fetch run that read every article: none failed and no limit applied."""
     c = jload(counts, {}) or {}
-    return not any(c.get(k) for k in _FAILED_ARTICLES)
+    return not any(c.get(k) for k in _PARTIAL_FETCH)
 
 
 def deadline(month: str) -> date:

@@ -1,5 +1,6 @@
 """`outreach tally` (VOL-58 U8, DW7): monthly counts and stories, posted once per month."""
 
+import json
 from datetime import date
 
 from fakes import parse_mentions
@@ -12,12 +13,12 @@ from press_db.taskbuddy import TaskBuddy
 TODAY = date(2026, 12, 3)
 
 
-READY_JOBS = ("outreach_sync", "discover", "fetch_and_enrich")
+READY_JOBS = ("outreach_sync", "discover", "fetch_and_enrich", "match")
 
 
 def _ready(conn, started_at="2026-12-02T08:00:00Z", jobs=READY_JOBS, status="ok", counts="{}"):
-    """Runs of the mailbox sync, the article discovery and the article fetch, started (and
-    finished) at started_at (UTC), in that order."""
+    """Runs of the mailbox sync, the article discovery, the article fetch and the author matching,
+    started (and finished) at started_at (UTC), in that order."""
     for job in jobs:
         conn.execute("INSERT INTO runs (job, started_at, finished_at, status, counts) VALUES (?, ?, ?, ?, ?)",
                      (job, started_at, started_at, status, counts))
@@ -192,8 +193,10 @@ def test_a_month_waits_for_a_sync_and_an_article_fetch_that_started_after_it_end
     assert _comments(fake_taskbuddy) == [] and fake_taskbuddy.calls == []
     waiting = conn.execute("SELECT counts FROM runs WHERE job = 'outreach_tally' ORDER BY id DESC").fetchone()[0]
     assert '"waiting": 1' in waiting
-    # The weekly discovery and article fetch on Monday 7 December: November posts, once.
-    _ready(conn, "2026-12-07T11:00:00Z", jobs=["discover", "fetch_and_enrich"])
+    # A daily discovery and article fetch, then the matching on Monday 7 December: November posts, once.
+    _ready(conn, "2026-12-01T07:30:00Z", jobs=["discover", "fetch_and_enrich"])
+    assert _tally(conn, outreach_settings, date(2026, 12, 7), ready=False) == ([], "ok")
+    _ready(conn, "2026-12-07T11:00:00Z", jobs=["match"])
     assert _tally(conn, outreach_settings, date(2026, 12, 8), ready=False) == (["2026-11"], "ok")
     assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
     assert [c.splitlines()[0] for c in _comments(fake_taskbuddy)] == ["Outreach tally 2026-11"]
@@ -208,7 +211,7 @@ def _november(conn):
 
 def test_a_failed_discovery_then_an_ok_article_fetch_waits_and_the_recovery_posts(conn, outreach_settings,
                                                                                 fake_taskbuddy):
-    """V5: the weekly chain runs `enrich` even when `discover` failed; that fetch (even of an empty
+    """V5: the daily job runs `enrich` even when `discover` failed; that fetch (even of an empty
     batch) does not prove the month's late articles were found."""
     _november(conn)
     _ready(conn, "2026-12-07T11:00:00Z", jobs=["discover"], status="failed")
@@ -219,10 +222,13 @@ def test_a_failed_discovery_then_an_ok_article_fetch_waits_and_the_recovery_post
     _ready(conn, "2026-12-08T08:00:00Z", jobs=["discover"])
     _ready(conn, "2026-12-08T09:00:00Z", jobs=["fetch_and_enrich"], counts='{"enriched": 3, "fetch_retry": 1}')
     _ready(conn, "2026-12-08T10:00:00Z", jobs=["fetch_and_enrich"], counts='{"enriched": 3, "errors": 1}')
+    _ready(conn, "2026-12-08T10:30:00Z", jobs=["match"])
     assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
     assert fake_taskbuddy.calls == []
-    # The recovery: a fetch that read every article posts November, complete.
+    # The recovery: a fetch that read every article, matched afterwards, posts November, complete.
     _ready(conn, "2026-12-08T12:00:00Z", jobs=["fetch_and_enrich"], counts='{"enriched": 1}')
+    assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
+    _ready(conn, "2026-12-08T13:00:00Z", jobs=["match"])
     assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == (["2026-11"], "ok")
     [november] = _comments(fake_taskbuddy)
     assert november.startswith(f"Outreach tally 2026-11\n\n{outreach_tally.SCOPE}\n\n- First messages: 1")
@@ -244,6 +250,79 @@ def test_on_day_10_an_incomplete_month_posts_with_an_incomplete_line(conn, outre
     run = conn.execute("SELECT counts FROM runs WHERE job = 'outreach_tally:2026-11'").fetchone()[0]
     assert '"incomplete": "no ok article discovery since the month ended"' in run
     assert _tally(conn, outreach_settings, date(2026, 12, 10), ready=False) == ([], "ok")   # posted once
+
+
+NO_FETCH = "no complete article fetch without failed articles after the discovery"
+NO_MATCH = "no ok author matching after the article fetch"
+
+
+def _run(conn, job, started, finished=None, status="ok", counts="{}"):
+    """One run on December days of 2026: "01 07:30" (UTC)."""
+    at = [f"2026-12-{t.replace(' ', 'T')}:00Z" if t else None for t in (started, finished or started)]
+    conn.execute("INSERT INTO runs (job, started_at, finished_at, status, counts) VALUES (?, ?, ?, ?, ?)",
+                 (job, *at, status, counts))
+
+
+def test_later_daily_runs_ask_for_no_newer_match(conn, outreach_settings):
+    """VOL-125: the earliest discovery and clean fetch after the month count, so the match that
+    followed them stays enough however many daily runs come after it."""
+    _november(conn)
+    _run(conn, "discover", "01 07:30", "01 07:50")
+    _run(conn, "fetch_and_enrich", "01 07:50", "01 08:20")
+    _run(conn, "match", "07 11:00")
+    assert outreach_tally.incomplete(conn, "2026-11") is None
+    for day in ("08", "09"):
+        _run(conn, "discover", f"{day} 07:30", f"{day} 07:50")
+        _run(conn, "fetch_and_enrich", f"{day} 07:50", f"{day} 08:20")
+        assert outreach_tally.incomplete(conn, "2026-11") is None
+
+
+def test_the_match_must_follow_the_first_clean_fetch_not_an_unclean_one(conn, outreach_settings):
+    _november(conn)
+    _run(conn, "discover", "01 07:30", "01 07:50")
+    _run(conn, "fetch_and_enrich", "01 07:50", "01 08:20", counts='{"fetch_retry": 1}')
+    _run(conn, "match", "01 11:00")
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_FETCH
+    _run(conn, "discover", "02 07:30", "02 07:50")
+    _run(conn, "fetch_and_enrich", "02 07:50", "02 08:20")
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_MATCH
+    _run(conn, "match", "02 08:19")                       # started while the fetch was still at work
+    _run(conn, "match", "07 11:00", status="failed")
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_MATCH
+    _run(conn, "match", "08 11:00")
+    assert outreach_tally.incomplete(conn, "2026-11") is None
+
+
+def test_partial_and_limited_fetches_do_not_count(conn, outreach_settings):
+    _november(conn)
+    _run(conn, "discover", "01 07:30", "01 07:50")
+    _run(conn, "fetch_and_enrich", "01 08:00", counts='{"limited": 1}')
+    _run(conn, "fetch_and_enrich", "01 09:00", status="budget_stopped")
+    _run(conn, "fetch_and_enrich", "01 07:40", "01 08:10")       # started before the discovery finished
+    _run(conn, "match", "07 11:00")
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_FETCH
+
+
+def test_a_limited_enrich_run_is_marked_in_its_counts(conn, outreach_settings):
+    outreach_settings.env["OPENROUTER_API_KEY"] = "never-called"   # there is no article to read
+    for limit, expected in ((5, {"limited": 1}), (None, {})):
+        assert cli.job_enrich(conn, outreach_settings, limit) == "ok"
+        counts = conn.execute("SELECT counts FROM runs ORDER BY id DESC LIMIT 1").fetchone()[0]
+        assert json.loads(counts) == expected
+    outreach_settings.raw["max_articles_per_run"] = 5
+    assert cli.job_enrich(conn, outreach_settings) == "ok"
+    assert json.loads(conn.execute("SELECT counts FROM runs ORDER BY id DESC LIMIT 1").fetchone()[0]) == {"limited": 1}
+
+
+def test_a_missed_monday_posts_on_day_10_as_incomplete(conn, outreach_settings, fake_taskbuddy):
+    _november(conn)
+    for day in range(1, 11):
+        _run(conn, "discover", f"{day:02d} 07:30", f"{day:02d} 07:50")
+        _run(conn, "fetch_and_enrich", f"{day:02d} 07:50", f"{day:02d} 07:55")
+    assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
+    assert fake_taskbuddy.calls == []
+    assert _tally(conn, outreach_settings, date(2026, 12, 10), ready=False) == (["2026-11"], "ok")
+    assert _comments(fake_taskbuddy)[0].splitlines()[4] == f"Incomplete: {NO_MATCH}."
 
 
 def test_an_article_title_mentions_nobody_in_task_buddy(conn, outreach_settings, fake_taskbuddy):

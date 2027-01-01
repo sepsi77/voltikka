@@ -992,7 +992,8 @@ EXPECTED_SCHEDULES = {
     "spot-check-freshness": ("spot", [["spot:check-freshness"]], [(list(range(24)), 10, None, None)]),
     "spot-fetch-neighbours": ("spot", [["spot:fetch-neighbours"]], [(list(range(24)), 25, None, None)]),
     "spot-fetch-forecast": ("spot", [["spot:fetch-forecast"]], [([0, 6, 12, 18], 0, None, None)]),
-    "press-db-weekly": ("press-db", [["discover"], ["enrich"], ["freshness"], ["contacts"],
+    "press-db-news": ("press-db", [["discover"], ["enrich"]], [([9], 30, None, None)]),
+    "press-db-weekly": ("press-db", [["match"], ["freshness"], ["contacts"],
                                      ["outreach", "plan", "--pitches"]], [([13], 0, 1, None)]),
     "outreach-mail": ("press-db", [["outreach", "mail"]], [([9, 13, 17], 0, None, None)]),
     "outreach-reviews": ("press-db", [["outreach", "plan", "--reviews"]], [([8], 30, None, list(range(1, 11)))]),
@@ -1288,10 +1289,55 @@ async def test_one_sentry_event_per_failed_job(env, tmp_path, monkeypatch, trans
     assert [event["fingerprint"] for event in transport.events] == events
 
 
-def test_press_db_steps_run_the_press_db_cli_and_continue_after_a_failure():
-    steps = schedules(Settings.from_env())["press-db-weekly"].action.args[0].steps
-    assert {step.kind for step in steps} == {"press-db"}
-    assert [step.always for step in steps] == [False, True, True, True, True]
+def utc_starts(name: str, first: date, days: int) -> list[str]:
+    """The real UTC start times of a schedule on `days` Helsinki dates from `first`, from its own
+    calendar and time zone (the server resolves wall-clock times in the same way)."""
+    spec = schedules(Settings.from_env())[name].spec
+    [calendar] = spec.calendars
+    dates = [first + timedelta(days=n) for n in range(days)]
+    return [datetime(d.year, d.month, d.day, hour, minute, tzinfo=ZoneInfo(spec.time_zone_name))
+            .astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M")
+            for d in dates if d.isoweekday() % 7 in expand(calendar.day_of_week) and d.day in expand(calendar.day_of_month)
+            for hour in expand(calendar.hour) for minute in expand(calendar.minute)]
+
+
+def test_press_db_news_and_matching_keep_helsinki_time_over_a_clock_change():
+    # Summer time starts on Sunday 28 March 2027 and ends on Sunday 31 October 2027.
+    assert utc_starts("press-db-news", date(2027, 3, 26), 4) == [
+        "2027-03-26 07:30", "2027-03-27 07:30", "2027-03-28 06:30", "2027-03-29 06:30"]
+    assert utc_starts("press-db-news", date(2027, 10, 29), 4) == [
+        "2027-10-29 06:30", "2027-10-30 06:30", "2027-10-31 07:30", "2027-11-01 07:30"]
+    assert utc_starts("press-db-weekly", date(2027, 3, 22), 14) == ["2027-03-22 11:00", "2027-03-29 10:00"]
+    assert utc_starts("press-db-weekly", date(2027, 10, 25), 14) == ["2027-10-25 10:00", "2027-11-01 11:00"]
+
+
+@pytest.mark.parametrize("name, failing, ran", [
+    # Daily news: articles saved earlier are still read after a failed discovery.
+    ("press-db-news", "discover", ["discover", "enrich"]),
+    # Weekly: no new pitches after incomplete matching, nor after any other failed step.
+    ("press-db-weekly", "match", ["match", "freshness", "contacts"]),
+    ("press-db-weekly", "contacts", ["match", "freshness", "contacts"]),
+    ("press-db-weekly", None, ["match", "freshness", "contacts", "outreach plan --pitches"]),
+])
+async def test_press_db_jobs_after_a_failed_step(env, name, failing, ran):
+    fake = FakeArtisan(failing={failing} if failing else ())
+    params = schedules(Settings.from_env())[name].action.args[0]
+    if failing:
+        with pytest.raises(WorkflowFailureError):
+            await execute(env, fake, ArtisanJob.run, params)
+    else:
+        await execute(env, fake, ArtisanJob.run, params)
+    assert fake.names() == ran
+    assert [r.facts["command"] for r in fake.reports] == ([failing] if failing else [])
+
+
+def test_press_db_steps_run_the_press_db_cli():
+    wanted = schedules(Settings.from_env())
+    for name in ("press-db-news", "press-db-weekly"):
+        assert {step.kind for step in wanted[name].action.args[0].steps} == {"press-db"}, name
+    # Idempotent and resumable, without a durable claim: a deploy may interrupt and repeat each step.
+    assert all(step.interruptible for name in ("press-db-news", "press-db-weekly")
+               for step in wanted[name].action.args[0].steps)
     request = CommandRequest("press-db", ["discover"])
     argv, cwd = Activities(Settings.from_env())._argv(request)
     assert argv[1:] == ["-m", "press_db.cli", "discover"] and cwd is None
@@ -1303,6 +1349,6 @@ def test_outreach_mail_syncs_and_sends_in_one_step():
     # and the command sends nothing after a failed sync (sync takes `approved` off a replied task).
     [step] = wanted["outreach-mail"].action.args[0].steps
     assert (step.args, step.interruptible, step.timeout_minutes) == (["outreach", "mail"], False, 30)
-    assert {"outreach-mail", "outreach-reviews", "outreach-tally", "press-db-weekly"} <= GROUPS["press-db"]
+    assert {"outreach-mail", "outreach-reviews", "outreach-tally", "press-db-news", "press-db-weekly"} == GROUPS["press-db"]
     for name in ("outreach-mail", "outreach-reviews", "outreach-tally"):
         assert {step.kind for step in wanted[name].action.args[0].steps} == {"press-db"}, name

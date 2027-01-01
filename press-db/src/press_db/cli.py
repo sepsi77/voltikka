@@ -152,15 +152,16 @@ def main(argv=None) -> int:
     b.add_argument("--months", type=int)
     b.add_argument("--no-google", action="store_true")
     b.add_argument("--no-archives", action="store_true")
-    e = sub.add_parser("enrich", help="fetch_and_enrich: fetch, extract and LLM-enrich")
-    e.add_argument("--limit", type=int)
+    e = sub.add_parser("enrich", help="daily, after discover: fetch_and_enrich (fetch, extract and LLM-enrich)")
+    e.add_argument("--limit", type=int, help="at most this many articles (the monthly tally does not count such a run)")
     e.add_argument("--retry-no-author", action="store_true",
                    help="re-read relevant fetched articles that have no byline (after a selector fix)")
-    sub.add_parser("match", help="weekly, local: link waiting bylines to journalists and syndicated copies")
+    sub.add_parser("match", help="weekly, before freshness; local: link waiting bylines to journalists, group "
+                                "syndicated copies")
     sub.add_parser("reclassify", help="apply content_types to stored articles (after editing them)")
-    sub.add_parser("contacts", help="weekly contact enrichment")
-    sub.add_parser("freshness", help="monthly: primary outlet, inactive status, topic scores")
-    r = sub.add_parser("run-all", help="discover → enrich → freshness → contacts (add --backfill on a first run)")
+    sub.add_parser("contacts", help="weekly, after freshness: contact enrichment")
+    sub.add_parser("freshness", help="weekly, after match: primary outlet, inactive status, topic scores")
+    r = sub.add_parser("run-all", help="discover → enrich → match → freshness → contacts (add --backfill on a first run)")
     r.add_argument("--backfill", action="store_true")
     r.add_argument("--limit", type=int)
     n = sub.add_parser("news", help="read-only: archive articles enriched in [since, until) as JSON Lines on stdout")
@@ -262,7 +263,8 @@ def main(argv=None) -> int:
         statuses.append(job_freshness(conn, settings))
     elif args.cmd == "run-all":
         jobs = [lambda: job_discover(conn, settings), lambda: job_enrich(conn, settings, args.limit),
-                lambda: job_freshness(conn, settings), lambda: job_contacts(conn, settings)]
+                lambda: job_match(conn, settings), lambda: job_freshness(conn, settings),
+                lambda: job_contacts(conn, settings)]
         if args.backfill:
             jobs.insert(0, lambda: job_backfill(conn, settings, int(settings.get("backfill.months", 12))))
         first_exc = None
@@ -350,8 +352,11 @@ def main(argv=None) -> int:
         # still exits non-zero when either failed.
         print(f"{sched['discover_and_enrich']} {cmd} discover >> data/cron.log 2>&1; d=$?; "
               f"{cmd} enrich >> data/cron.log 2>&1; e=$?; exit $((d || e))")
-        print(f"{sched['contacts']} {cmd} contacts >> data/cron.log 2>&1")
-        print(f"{sched['freshness']} {cmd} freshness >> data/cron.log 2>&1")
+        # One line, because the order matters: each step reads what the step before it wrote. Like the
+        # line above, every step runs and the line exits non-zero when any failed.
+        print(f"{sched['match_freshness_contacts']} {cmd} match >> data/cron.log 2>&1; m=$?; "
+              f"{cmd} freshness >> data/cron.log 2>&1; f=$?; "
+              f"{cmd} contacts >> data/cron.log 2>&1; c=$?; exit $((m || f || c))")
     # A job that ended failed or budget_stopped exits non-zero (one Sentry Issue in production).
     return 1 if any(s != "ok" for s in statuses) else 0
 

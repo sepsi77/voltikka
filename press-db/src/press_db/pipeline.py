@@ -55,6 +55,8 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     if limit:
         sql += " LIMIT ?"
         params.append(int(limit))
+        # Also when the limit left nothing out: such a run never proves a month complete (outreach_tally).
+        ledger.count("limited")
     if retry_no_author:
         # Re-read relevant pages that were fetched but gave no byline (after a selector fix).
         conn.execute("UPDATE articles SET status = 'new', attempts = 0 WHERE topic = ? AND status = 'enriched' "

@@ -32,17 +32,18 @@ A fallback with a missing or rejected key is skipped for the rest of the run.
 
 ## Jobs
 
-Production runs the first four weekly, in this order (see "Production" below).
+Production runs `discover` and `enrich` daily and `match`, `freshness` and `contacts` weekly, in this
+order (see "Production" below).
 
 | Command | Schedule | What it does |
 |---|---|---|
-| `press-db discover` | weekly | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
-| `press-db enrich` | weekly, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call. The named authors of price stories wait for `match` |
-| `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to, then email verification |
-| `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
+| `press-db discover` | daily | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
+| `press-db enrich` | daily, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call. The named authors of price stories wait for `match` |
 | `press-db match` | weekly, after enrich | local only (no fetch, no LLM, no keys): link the waiting authors to journalists, then link syndicated copies. Ends `failed` (exit 1) when an article or the grouping failed; the next run retries what is left |
+| `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
+| `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to, then email verification |
 | `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
-| `press-db run-all [--backfill]` | — | discover → enrich → freshness → contacts in one command |
+| `press-db run-all [--backfill]` | — | discover → enrich → match → freshness → contacts in one command |
 
 Every job is safe to re-run: discoveries, URLs, author links and contacts have unique keys, and
 `enrich` only picks up articles that are new or failed fewer than `max_attempts` times.
@@ -64,15 +65,19 @@ uv run press-db --settings config/test/settings.yaml run-all
 
 ## Production
 
-- **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`). Schedule
-  `press-db-weekly` (group `press-db`, `orchestration/src/voltikka_orchestration/schedules.py`)
-  runs `discover`, `enrich`, `freshness` and `contacts` every Monday at 13:00 Helsinki (freshness
-  before contacts, so pattern emails follow a changed primary outlet), then `outreach plan
-  --pitches`. A failed step sends one Sentry Issue; the later steps still run. Outreach (VOL-58,
+- **Where:** the Temporal worker role on the Breezily VPS (`config/deploy.yml`), Schedule group
+  `press-db` (`orchestration/src/voltikka_orchestration/schedules.py`), Helsinki time:
+  - `press-db-news`, every day at 09:30: `discover`, then `enrich`, also after a failed discovery.
+  - `press-db-weekly`, Monday 13:00: `match`, `freshness` and `contacts` (freshness before contacts,
+    so pattern emails follow a changed primary outlet), then `outreach plan --pitches`. Freshness and
+    contacts run even when an earlier step failed; the pitches do not.
+
+  A failed step sends one Sentry Issue. Outreach (VOL-58,
   same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
   17:00; no send after a failed sync), `outreach-reviews` (`outreach plan --reviews`, 08:30 on days 1–10) and
-  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync, an article discovery
-  and a clean article fetch ran after it ended, and on day 10 posts anyway, marked incomplete). Mail goes out only after Seppo's `approved` label. `press-db` is a
+  `outreach-tally` (10:00 on days 1–10; a month waits until a mailbox sync, an article discovery,
+  a clean article fetch and then a `match` ran after it ended, and on day 10 posts anyway, marked
+  incomplete). Mail goes out only after Seppo's `approved` label. `press-db` is a
   Temporal-only schedule group, not a `TEMPORAL_SCHEDULE_GROUPS` group of the web role: releasing
   it means deploying the worker role and applying the group (AGENTS.md, "Release procedure").
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
@@ -244,6 +249,10 @@ Legal basis: legitimate interest (relevant press material about the journalist's
   and a social profile that page links to. No LinkedIn, nothing behind a login.
 - Every contact row has `source_url` and `collected_at`. A generated address is
   `pattern_generated` and never shown as confirmed until it is verified.
+- The byline of a price story (names, author page links, the byline text) waits in a private table
+  (`pending_bylines`) from the daily `enrich` until the weekly `match` links it, normally at most a
+  week. Erasure and name suppression remove the person from it too. Other electricity news stores no
+  byline, and `press-db news` never prints one.
 
 ### Email verification (VOL-55)
 
@@ -430,8 +439,9 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   stories. A story is an article published that month by a journalist who got a first message in
   the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
   copies count once. A month is posted only after an ok sync and an ok article discovery that
-  started after the month ended, and an ok article fetch without failed articles after that
-  discovery (until then it waits, exit 0). On day 10 of the next month it is posted anyway, with
+  started after the month ended, an ok article fetch without failed articles or a limit after that
+  discovery, and an ok `match` after that fetch (until then it waits, exit 0). Later daily runs do
+  not move this. On day 10 of the next month it is posted anyway, with
   an `Incomplete: <reason>` line. Every comment says its counts are what press-db found when it
   was posted; later finds are not added. A month is posted once; a month
   missed while Task Buddy was down is posted by the next run.

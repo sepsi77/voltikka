@@ -83,11 +83,11 @@ budgets:
   contacts: 10
   freshness: 1
 
-# Cron expressions (Europe/Helsinki) printed by `press-db crontab`.
+# Cron expressions (Europe/Helsinki) printed by `press-db crontab`: the production times of
+# orchestration schedules.py (press-db-news, press-db-weekly).
 schedule:
-  discover_and_enrich: "15 6 * * *"
-  contacts: "30 7 * * 1"
-  freshness: "0 8 1 * *"
+  discover_and_enrich: "30 9 * * *"
+  match_freshness_contacts: "0 13 * * 1"
 
 # Journalist outreach (VOL-58). Task Buddy tasks per conversation, sends from the outreach mailbox.
 # Env (worker only; AGENTS.md "Outreach mailbox"): OUTREACH_GMAIL_CLIENT_ID, OUTREACH_GMAIL_CLIENT_SECRET,

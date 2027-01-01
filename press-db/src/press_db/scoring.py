@@ -1,4 +1,4 @@
-"""Monthly freshness: primary outlet, inactive status and topic scores."""
+"""Weekly freshness, after `match`: primary outlet, inactive status and topic scores."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ def run(conn, settings, ledger) -> None:
     inactive_days = int(settings.get("freshness.inactive_after_days", 120))
     half_life = float(settings.get("freshness.score_half_life_days", 180))
     today = datetime.now(UTC)
-    conn.execute("BEGIN")
+    # IMMEDIATE: a daily fetch can commit meanwhile, and a transaction that reads first and writes later
+    # then fails at once ("database is locked"), without the busy timeout.
+    conn.execute("BEGIN IMMEDIATE")
     for j in conn.execute("SELECT id, name_key, primary_outlet_id, status FROM journalists").fetchall():
         # Distinct relevant stories (a syndicated copy counts once) with their outlet and date.
         stories = conn.execute(

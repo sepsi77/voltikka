@@ -8,10 +8,21 @@ personal data that must not enter the site database, its local production snapsh
 
 ## Production (since 2026-12-05)
 
-- Runs in the Temporal worker role (`orchestration/`): Schedule `press-db-weekly` (group
-  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `freshness`, `contacts` as
+- Runs in the Temporal worker role (`orchestration/`, Schedule group `press-db`, Helsinki time) as
   `python -m press_db.cli` steps (command kind `press-db`). The image installs the package as a
-  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`.
+  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`. Two Schedules
+  collect and process (VOL-125; the code has them, production gets them with the release below):
+  - `press-db-news`, daily 09:30, weekends included: `discover`, then `enrich` (`always`, so it also
+    reads earlier articles after a failed discovery). News is in the archive after this run.
+  - `press-db-weekly`, Monday 13:00: `match`, `freshness`, `contacts`, then `outreach plan
+    --pitches`. It fetches and classifies no article. `freshness` and `contacts` run after a failed
+    `match`; the pitches do not run after **any** failed step of the job, so a failed `freshness`
+    or `contacts` also blocks that week's pitches (plan VOL-125: incomplete matching opens no new
+    pitches).
+  - Monday's daily run can still be at work at 13:00. That is safe: `match` has a cutoff, and every
+    writer waits for SQLite's lock (60 s). A transaction that reads before it writes must start with
+    `BEGIN IMMEDIATE`; a plain `BEGIN` fails at once when the other run commits in between
+    (`scoring.run` did until VOL-125).
 - The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
   (`PRESS_DB_DATABASE`, set in the Dockerfile). Only the worker writes it. The web role reads it
   through the Laravel connection `press` for the read-only Filament page "Toimittajat"
@@ -31,13 +42,13 @@ personal data that must not enter the site database, its local production snapsh
   `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
   fetcher skips it without credentials.
 - **Outreach schedules (VOL-58, group `press-db`):** `press-db-weekly` ends with `outreach plan
-  --pitches` (`always`); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
+  --pitches` (not `always`, see above); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
   then send in **one process on one worker** (VOL-58 review M10; `cli.job_outreach_mail`). Sync
   takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
   command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
   `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 10:00 on
-  days 1–10 (a month waits until a sync, an article discovery and a clean article fetch ran after
-  it: review M9, V5; on day 10 it posts anyway with an `Incomplete:` line). Mail goes
+  days 1–10 (a month waits until a sync, an article discovery, a clean article fetch and then a
+  `match` ran after it: review M9, V5, VOL-125; on day 10 it posts anyway with an `Incomplete:` line). Mail goes
   out only for a task Seppo labelled `approved`.
 - **Release procedure for the press-db group (review M12).** `press-db` is a Temporal-only group: it
   never ran in `laravel/routes/console.php`, so it is **not** a `TEMPORAL_SCHEDULE_GROUPS` group and
@@ -47,11 +58,35 @@ personal data that must not enter the site database, its local production snapsh
   04:00–09:00 Helsinki). (2) Print the plan, `python -m voltikka_orchestration.schedules --group
   press-db`, then apply it, `… --apply --group press-db` (a production schedule change: the user's
   approval). Apply again whenever a release changes a press-db schedule (the tally's moved from
-  the 1st at 08:00 to days 1–10 at 10:00 in VOL-58 F1c); an apply replaces whole schedules.
+  the 1st at 08:00 to days 1–10 at 10:00 in VOL-58 F1c); an apply replaces whole schedules, so it
+  also resumes a paused one.
   Rollback: pause the group's schedules (`temporal schedule toggle --pause --schedule-id <id>` for
-  `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
+  `press-db-news`, `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
   (`temporal schedule delete --schedule-id <id>`), then deploy the earlier worker image if needed.
   `schedules.py` has no delete; an apply of the earlier code recreates the earlier schedules.
+- **Release of the news archive (VOL-125, migration 008): worker and schedules in one window.** Both
+  steps are production changes, each with its own approval. `check-release-migrations.sh` does not
+  read press-db migrations (`scripts/AGENTS.md`).
+  1. Deploy the worker role. 2. Right after it, print and apply `--group press-db`. Not around
+     09:30 or Monday 13:00. Between the two steps the old weekly schedule would call `enrich`
+     without `match`: nothing is lost, but the authors wait for the next Monday and the scores and
+     pitches of that run miss them. The other order is worse: the old image has no `match`.
+  3. Check after the first 09:30 run (the first command that opens the database migrates it; until
+     then `news` exits 1): `news` for that day prints stories, `report` shows `discover` and
+     `fetch_and_enrich` as `ok`, and the `runs` counts and cost (`by_class`) are far below the caps
+     in `budgets` (README "Measured cost" has the estimate and the half-of-cap volumes). After the
+     first Monday: `match` is `ok` and `pending_bylines` holds only later articles.
+  - **Rollback, in the other order:** (1) pause `press-db-news` and `press-db-weekly` and let a
+    running job end; (2) run `match` on the new image until it ends ok (local, no cost), so that
+    `pending_bylines` is empty; (3) deploy the earlier worker image; (4) from it, apply `--group
+    press-db`, which restores the old weekly job, and delete `press-db-news`, which that apply does
+    not know.
+  - **Rows left in `pending_bylines` during a rollback:** the earlier image runs on schema 8 but does
+    not know the table. Their articles have no author link or stored byline, so they miss the
+    scores, pitches and stories, and **`delete-journalist` and `suppress --name` of the earlier image
+    do not redact them**. That is why step 2 comes first. What is left is linked by the first
+    `match` after a new release, which checks the suppressions. Price stories that the earlier image
+    stores meanwhile get `in_archive = 0` and stay out of `news`.
 - **Outreach secrets and env (worker role only, never web):** see "Outreach mailbox" below. Any
   empty variable makes every `outreach` command skip (D3). Setup steps: README "Outreach setup".
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
@@ -127,6 +162,7 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `match`, and its redaction.
 - `match.py`: `press-db match` (job `match`, `cli.job_match`): `match_article` links the waiting
   authors, `link_syndication` groups copies.
+- `news.py`: `press-db news`, the read-only archive output ("News archive output" below).
 - `people.py`: journalist resolution, manual merge, GDPR delete (`delete`) and its external clean-up
   (`erasure_cleanup`, CLI `erasure-cleanup`; table `erasure_leftovers`, migration 007).
 - `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
@@ -703,13 +739,18 @@ other internal workflows. README "News archive output" has the contract for cons
   per complete Helsinki month, from the month of the first `outreach_threads` row through last
   month, **once its mail and articles are read (review M9, V5, `incomplete`, `month_end`):** an ok
   `outreach_sync` run started after the month ended, an ok `discover` run started after it, and an
-  ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) that
-  started after that discovery finished. Otherwise the month waits (ledger count `waiting`, exit
+  ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) and no
+  article limit (`limited`) that started after that discovery finished, and an ok `match` run that
+  started after that fetch finished (VOL-125: stories need linked authors and grouped copies). The
+  earliest such discovery and fetch set the requirement, so later daily runs never move it; an
+  unclean fetch is passed over for the next clean one. `limited` is counted whenever `--limit` or
+  `max_articles_per_run` applied, also when it left nothing out: the plan excludes limited runs, and
+  that needs no second query for what was left. Production sets no limit. Otherwise the month waits (ledger count `waiting`, exit
   0) and a later tick of days 1–10 posts it. From day `LAST_DAY` (10, Helsinki) of the next month
   it posts anyway, with the line `Incomplete: <reasons>.` (ledger `posted incomplete`; the `runs`
   row's counts keep the reason). Every comment's third line (`outreach_tally.SCOPE`, Greptile #6)
   says the counts are what press-db found when it was posted; later finds are never added to a
-  posted month. Discovery and enrich run weekly (Monday 13:00), so a month normally posts on the first
+  posted month. `match` runs weekly (Monday 13:00), so a month normally posts on the first
   10:00 tick after the first Monday of the next month. Posted on the
   standing task found by marker `Marker: outreach:tally` or created once (title
   "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,

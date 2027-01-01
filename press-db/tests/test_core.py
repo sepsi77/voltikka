@@ -591,9 +591,10 @@ def test_run_all_runs_every_job_then_fails(settings, monkeypatch):
     monkeypatch.setattr(cli, "job_enrich", lambda conn, s, limit=None: ran.append("enrich") or "budget_stopped")
     monkeypatch.setattr(cli, "job_contacts", lambda conn, s: ran.append("contacts") or "ok")
     monkeypatch.setattr(cli, "job_freshness", lambda conn, s: ran.append("freshness") or "ok")
+    monkeypatch.setattr(cli, "job_match", lambda conn, s: ran.append("match") or "ok")
     with pytest.raises(RuntimeError):
         cli.main(["--settings", str(settings.path), "run-all"])
-    assert ran == ["discover", "enrich", "freshness", "contacts"]
+    assert ran == ["discover", "enrich", "match", "freshness", "contacts"]
     monkeypatch.setattr(cli, "job_discover", lambda conn, s: "ok")
     assert cli.main(["--settings", str(settings.path), "run-all"]) == 1   # enrich was budget_stopped
 
