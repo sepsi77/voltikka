@@ -67,12 +67,23 @@ personal data that must not enter the site database, its local production snapsh
 - **Release of the news archive (VOL-125, migration 008): worker and schedules in one window.** Both
   steps are production changes, each with its own approval. `check-release-migrations.sh` does not
   read press-db migrations (`scripts/AGENTS.md`).
-  1. Deploy the worker role. 2. Right after it, print and apply `--group press-db`. Not around
-     09:30 or Monday 13:00. Between the two steps the old weekly schedule would call `enrich`
-     without `match`: nothing is lost, but the authors wait for the next Monday and the scores and
-     pitches of that run miss them. The other order is worse: the old image has no `match`.
-  3. Check after the first 09:30 run (the first command that opens the database migrates it; until
-     then `news` exits 1): `news` for that day prints stories, `report` shows `discover` and
+  1. Not around 09:30 or Monday 13:00. **Check that no `press-db-weekly` workflow is open** (running
+     or retrying; Temporal UI, or `temporal workflow list`). An open workflow keeps the steps it
+     started with, also after step 3: on the new image it would run `enrich` without `match` and
+     still plan that week's pitches. Wait until it has ended.
+  2. Deploy the worker role.
+  3. Right after it, print and apply `--group press-db`. Until then the old weekly schedule would call
+     `enrich` without `match`: nothing is lost, but the authors wait for the next Monday and the scores
+     and pitches of that run miss them. The other order is worse: the old image has no `match`. Then
+     check that **both** schedules show the new steps (`press-db-news`: `discover`, `enrich`;
+     `press-db-weekly`: `match`, `freshness`, `contacts`, `outreach plan --pitches`). When the apply
+     stopped half-way, run it again before the next trigger, or pause the two schedules.
+  4. Count the syndication chains that were stored before (read only; the grouping keeps new groups flat
+     but does not repair them). Report the number; a repair needs its own approval:
+     `SELECT COUNT(*) FROM articles c JOIN articles p ON p.id = c.syndication_of WHERE p.syndication_of IS NOT NULL;`
+  5. Migration 008 runs with the first press-db command after the deploy, which can be an outreach job.
+     `news` migrates nothing and exits 1 until then.
+  6. Check after the first 09:30 run: `news` for that day prints stories, `report` shows `discover` and
      `fetch_and_enrich` as `ok`, and the `runs` counts and cost (`by_class`) are far below the caps
      in `budgets` (README "Measured cost" has the estimate and the half-of-cap volumes). After the
      first Monday: `match` is `ok` and `pending_bylines` holds only later articles.
@@ -86,7 +97,8 @@ personal data that must not enter the site database, its local production snapsh
     scores, pitches and stories, and **`delete-journalist` and `suppress --name` of the earlier image
     do not redact them**. That is why step 2 comes first. What is left is linked by the first
     `match` after a new release, which checks the suppressions. Price stories that the earlier image
-    stores meanwhile get `in_archive = 0` and stay out of `news`.
+    stores meanwhile get `in_archive = 0`, and migration 008 does not run again; `news` shows them after
+    the new release all the same, because it also accepts `is_relevant = 1`.
 - **Outreach secrets and env (worker role only, never web):** see "Outreach mailbox" below. Any
   empty variable makes every `outreach` command skip (D3). Setup steps: README "Outreach setup".
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
@@ -200,7 +212,9 @@ other internal workflows. README "News archive output" has the contract for cons
   key or network call is involved. It opens the file with `mode=ro`. Keep it above `connect()`.
 - **Fixed fields.** `FIELDS` and the explicit column list are the privacy boundary: no author, contact,
   byline evidence or outreach field. A new field is a product decision.
-- **Rows:** `status = 'enriched'`, `in_archive = 1`, `anonymised = 0`. There is no content-type filter.
+- **Rows:** `status = 'enriched'`, `in_archive = 1 OR is_relevant = 1`, `anonymised = 0`. The second flag
+  covers the price stories that an image from before migration 008 stored during a rollback. There is no
+  content-type filter.
 - **WAL:** it reads committed rows while another process writes. SQLite needs the `-shm` file, also for
   a reader: with no other connection open it creates empty `press.db-wal` and `press.db-shm` files and
   can leave them there. In a directory it cannot write to, it works only while they already exist;
@@ -227,7 +241,9 @@ other internal workflows. README "News archive output" has the contract for cons
   which refuses loopback, private, link-local, reserved and multicast destinations. The worker
   shares a Docker network with MySQL and Redis; do not remove the hook.
 - **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
-  `feed`, `google_link`, `article`); a kind with work and no success makes the job `failed`. The
+  `google_broad_search`, `feed`, `google_link`, `article`); a kind with work and no success makes the job
+  `failed`. Broad searches are a kind of their own, so that they cannot hide that every price search
+  failed. `match` is stricter: it calls `Ledger.fail` after any failed step. The
   CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
 - **Google-link retries:** a failed resolution is retried in every run for 9 days
   (`RESOLVE_RETRY_DAYS`). The tries go straight to Google and cost nothing. The
@@ -252,7 +268,9 @@ other internal workflows. README "News archive output" has the contract for cons
   also is the topic of the headline check (`discover.SCREEN_SYSTEM`), so it must keep covering
   everything in `description`. A price story is always in the archive. Rules:
   - Both must be JSON booleans. Anything else raises and the article takes the normal failed/`attempts`
-    path; a string such as "false" must never count as an answer. There is no second request within
+    path; a string such as "false" must never count as an answer. The error names the key and the JSON
+    type, never the value: `articles.fetch_error` and `runs.errors` keep it, and no redaction reaches
+    model output there. There is no second request within
     the run: the model runs at temperature 0, and the next run asks again.
   - An archive-only article keeps its angles but stores no quoted sources or byline.
   - `broad_queries` run only in the daily window: the coverage grows forward, and a backfill stays a
@@ -266,8 +284,9 @@ other internal workflows. README "News archive output" has the contract for cons
     use `Ledger.thread_spent()` differences, because `spent_run` mixes the worker threads.
 - **Pending byline evidence (VOL-125, `evidence.py`, `match.py`).** An article is usable news as soon
   as `enrich` commits it; its authors are linked later by the weekly `press-db match`. `apply` writes
-  the article and its `pending_bylines` row (validated names, author URLs, raw byline) in one
-  transaction. Rules:
+  the article and its `pending_bylines` row in one transaction. `people` holds `{name, url, byline_raw}`
+  per person: the page that named a person first gives their link its byline and URL, also when an alias
+  page names others. The row's own `byline_raw` is the newest one and becomes the article's. Rules:
   - Only a price story (`is_relevant = 1`, `content_type = 'article'`) with a named person waits.
     While it waits, `articles.byline_raw` is NULL. Agency-only and guest bylines wait for nobody, so
     they are stored in `articles.byline_raw` at ingestion. An archive-only article
@@ -277,26 +296,37 @@ other internal workflows. README "News archive output" has the contract for cons
     run), and drops the evidence when the article is no longer a price story. `reclassify` drops it
     for pages that are not articles, `match` checks eligibility again, and a folded duplicate row
     takes its evidence with it (cascade).
-  - **Redaction** covers the names, the author URLs and the raw string, which can name people who
+  - **Redaction** covers the names, the author URLs and every raw string, which can name people who
     were not parsed as authors (a photographer). Only name hashes are stored, so `_redact_raw` hashes
-    every run of up to six words. It runs at capture, in `suppress --name`
+    every run of up to six words. **What ends a name is defined once**, in `bylines.py`
+    (`NAME_SEPARATORS`, `NAME_EDGE`), for the parser and the redactor: a character that only the parser
+    knows leaves a suppressed name in the raw string (it was `·`). A raw string that still contains a
+    removed name after the redaction is dropped. Redaction runs at capture, in `suppress --name`
     (`people.suppress_name`), in `people.delete` and in `match`. `apply` takes `BEGIN IMMEDIATE`
     before it reads the suppressions, so a name suppressed during an enrich run never stays.
+  - A row never waits without people: when redaction removes the last one, the row goes and the article
+    gets the redacted byline at once (`evidence.redact`), as at capture.
   - `people.delete` also anonymises waiting articles that `match` would link to the person
     (`people.resolve`, the one identity rule), as it does linked ones. With `--no-suppress` (a
     misparsed name) only those articles lose the name; otherwise every waiting byline does.
-  - `report` and `spot-check` treat a waiting person as an author.
+  - `report` counts a waiting person as an author. `spot-check` writes `(waits for match)` instead of
+    the name: the names stay inside the table until they are matched.
 - **`match` run contract (VOL-125):** one cutoff (`enriched_at`) is taken at the start; later
   articles wait for the next run. One `BEGIN IMMEDIATE` transaction per article, then the grouping
   in its own, always, so links missing after a crash are made up without any waiting row. A failure
   rolls back only its own article, and the run then ends `failed`: `runs` status `ok` means that
-  everything up to the start is matched and grouped.
+  everything up to the start is matched and grouped. Articles are matched in the order they were read
+  (`enriched_at`, then id), because the first one with a new name decides which namesake is `active` and
+  which is `possible_move`. An article without a publication date was seen at its `enriched_at`.
 - **Syndication groups stay flat (VOL-125, `match.link_syndication`).** A copy points to a lower
   article id, and an article can be matched weeks after newer copies were grouped. When a group's
   canonical article itself gets a canonical article, its copies move there too; a chain 8 → 7 → 5
   would count one story twice, because every reader uses `COALESCE(syndication_of, id)`. Waiting
   articles are left out (their authors are unknown, so they would look like articles without a
-  byline), as are archive-only and post-cutoff ones. Existing links are never cleared.
+  byline), as are archive-only and post-cutoff ones, and articles whose stored publication date does not
+  exist (2027-02-30; `discover._date` refuses such a date since VOL-125). Existing links are never
+  cleared. Groups that are flat stay flat; chains stored before VOL-125 are **not** repaired (the release
+  steps above have a query that counts them).
 - **Same name at an unrelated outlet is never merged automatically** (`possible_move` + review).
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
 - **`pipeline.reclassify` never hard-deletes a journalist with an outreach conversation** (VOL-58
@@ -741,7 +771,9 @@ other internal workflows. README "News archive output" has the contract for cons
   `outreach_sync` run started after the month ended, an ok `discover` run started after it, and an
   ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) and no
   article limit (`limited`) that started after that discovery finished, and an ok `match` run that
-  started after that fetch finished (VOL-125: stories need linked authors and grouped copies). The
+  started in a later second than that fetch finished (VOL-125: stories need linked authors and grouped
+  copies; run times have whole seconds, so at a tie the match may have listed its articles before the
+  fetch stored its last one, and the month waits for the next match). The
   earliest such discovery and fetch set the requirement, so later daily runs never move it; an
   unclean fetch is passed over for the next clean one. `limited` is counted whenever `--limit` or
   `max_articles_per_run` applied, also when it left nothing out: the plan excludes limited runs, and

@@ -1335,9 +1335,11 @@ def test_press_db_steps_run_the_press_db_cli():
     wanted = schedules(Settings.from_env())
     for name in ("press-db-news", "press-db-weekly"):
         assert {step.kind for step in wanted[name].action.args[0].steps} == {"press-db"}, name
-    # Idempotent and resumable, without a durable claim: a deploy may interrupt and repeat each step.
-    assert all(step.interruptible for name in ("press-db-news", "press-db-weekly")
-               for step in wanted[name].action.args[0].steps)
+    # Idempotent and resumable, without a durable claim: a deploy may interrupt and repeat each of these.
+    # Not `outreach plan --pitches`: its `running` row in press-db blocks erasures until it has finished.
+    steps = {step.args[0]: step for name in ("press-db-news", "press-db-weekly")
+             for step in wanted[name].action.args[0].steps}
+    assert all(steps[command].interruptible for command in ("discover", "enrich", "match", "freshness", "contacts"))
     request = CommandRequest("press-db", ["discover"])
     argv, cwd = Activities(Settings.from_env())._argv(request)
     assert argv[1:] == ["-m", "press_db.cli", "discover"] and cwd is None

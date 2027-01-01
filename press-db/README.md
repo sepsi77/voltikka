@@ -54,7 +54,9 @@ stops with status `budget_stopped` when its next call would pass its monthly cap
 other threads (at most 8 searches or 6 articles) can pass it by their own cost, under $0.10. DataForSEO and OpenRouter return the real cost of each call;
 Firecrawl and Decodo costs are estimated from `prices`.
 
-Run the test config end to end (2 queries, Yle + MT + Kaleva, 15 articles, separate database):
+Run the small configuration end to end: 8 Google News searches (2 price and 2 archive queries in Finnish
+and in Swedish), Yle + MT + Kaleva, at most 15 articles, a separate database. It calls the live, paid
+providers:
 
 ```bash
 uv run press-db --settings config/test/settings.yaml run-all
@@ -141,6 +143,8 @@ articles and cost per class (price, archive only, unrelated) and new items and c
 
 ```bash
 uv run press-db news --since 2027-01-01T07:30:00Z --until 2027-01-02T07:30:00Z
+# inside the production worker container (its virtual environment is not on PATH):
+/opt/orchestration/.venv/bin/python -m press_db.cli news --since 2027-01-01T07:30:00Z --until 2027-01-02T07:30:00Z
 ```
 
 Prints the archive's electricity news as JSON Lines (UTF-8, one object per line, split on `\n`), ordered
@@ -171,7 +175,8 @@ uv run press-db report                       # totals, coverage and backfill dep
 uv run press-db export --out exports/journalists.csv            # ≥3 relevant articles in 365 days
 uv run press-db export --out x.csv --angle spot_market --outlet-type regional \
     --active-within-days 90 --min-score 2 --min-articles 1
-uv run press-db spot-check --out sample.csv -n 30               # random articles for a manual check
+uv run press-db spot-check --out sample.csv -n 30               # random articles for a manual check; an author
+                                             # who is not matched yet shows as "(waits for match)"
 uv run press-db reviews                      # same name at another outlet, waiting for a decision
 uv run press-db merge-journalists KEEP_ID DROP_ID
 ```
