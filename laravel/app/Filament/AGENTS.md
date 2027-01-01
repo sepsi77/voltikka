@@ -93,3 +93,7 @@ Contents (`Resources/CmsContents/`: articles, categories, market reviews) and th
 ## Assets and dependencies
 
 The application uses Filament 5 with Livewire 4. Composer runs `php artisan filament:upgrade` after autoload generation. The production Docker build runs Composer inside the image, so it publishes the required Filament files to `public/css/filament`, `public/js/filament`, and `public/fonts/filament` during the build. These generated package assets are not source files and are not tracked in this repository. Do not hand-edit them or copy files from `vendor` into source control.
+
+## News archive (VOL-127)
+
+The read-only Uutiset index at `/admin/uutiset` uses the same article selection as `press-db news`, independent of journalist links. Keep topic labels in sync with `press-db/config/topics/electricity_prices.yaml`. Publication days use Helsinki time. Without press migration 008 the resource stays hidden. Do not expose byline evidence or contact fields here.
