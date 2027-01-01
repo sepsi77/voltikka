@@ -218,7 +218,7 @@ other internal workflows. README "News archive output" has the contract for cons
   - Both must be JSON booleans. Anything else raises and the article takes the normal failed/`attempts`
     path; a string such as "false" must never count as an answer. There is no second request within
     the run: the model runs at temperature 0, and the next run asks again.
-  - An archive-only article keeps its angles but stores no quoted sources, competitors or byline.
+  - An archive-only article keeps its angles but stores no quoted sources or byline.
   - `broad_queries` run only in the daily window: the coverage grows forward, and a backfill stays a
     price backfill (its archive sitemaps do use the wider keywords).
   - A strong keyword skips the headline check and costs an article call. Keep strong patterns specific

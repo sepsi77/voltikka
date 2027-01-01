@@ -90,8 +90,7 @@ def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_n
         if person or org:
             quotes.append({"organisation": org, "person_name": person, "person_title": title})
     # Competitor names are checked in the text itself; the model's list is not trusted alone.
-    # An archive-only article stores none.
-    competitors = set() if in_archive and not relevant else set(mentioned_competitors(topic, shown_text))
+    competitors = set(mentioned_competitors(topic, shown_text))
     # The alias match alone is kept apart (voltikka_alias_match): outreach trusts it, not the model flag.
     alias = any(re.search(rf"\b{re.escape(fold(b))}", folded) for b in topic.own_brand)
     voltikka = bool(result.get("mentions_voltikka")) or alias

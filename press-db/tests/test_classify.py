@@ -255,12 +255,12 @@ def test_articles_are_classified_for_the_archive_and_for_prices(conn, settings, 
     assert cli.job_enrich(conn, settings) == "ok" and len(newsroom.asked) == 7
 
 
-def test_a_broad_only_article_stores_no_personal_or_competitor_data(conn, settings, newsroom):
+def test_a_broad_only_article_stores_no_byline_or_quoted_sources(conn, settings, newsroom):
     broad = newsroom.add("https://yle.fi/a/74-1", "Loviisan reaktorin vuosihuolto alkoi", BROAD)
     price = newsroom.add("https://yle.fi/a/74-2", "Sähkön hinta nousi", PRICE)
     assert cli.job_enrich(conn, settings) == "ok"
     a = _row(conn, broad)
-    assert (a["byline_raw"], a["competitors_mentioned"], a["summary_fi"]) == (None, "[]", "Tiivistelmä.")
+    assert (a["byline_raw"], a["competitors_mentioned"], a["summary_fi"]) == (None, '["Fortum"]', "Tiivistelmä.")
     assert _row(conn, price)["competitors_mentioned"] == '["Fortum"]'
     assert [r[0] for r in conn.execute("SELECT article_id FROM pending_bylines")] == [price]
     assert [tuple(r) for r in conn.execute("SELECT article_id, person_name FROM quoted_sources")] == [(price, "Jukka Lähde")]

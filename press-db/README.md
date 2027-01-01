@@ -201,8 +201,8 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
     discovery, scoring and pitches, and they are always in the archive.
 
   An answer that is not a plain true or false fails the article, and a later run tries it again (up to
-  `max_attempts`). An archive-only article keeps its angles and summary, but no byline, quoted sources or
-  competitors. A topic file without `archive_description` and `broad_queries` archives its price stories only.
+  `max_attempts`). An archive-only article keeps its angles and summary, but no byline or quoted
+  sources. A topic file without `archive_description` and `broad_queries` archives its price stories only.
 - **Author.** In order: JSON-LD `author`, meta tags (`article:author`, `author`, …), the outlet's
   byline element, and last the LLM reading the first 2,000 characters. `author_source` records the
   method. The LLM's names must appear in the text it saw. Agency bylines (STT, Lehtikuva,
