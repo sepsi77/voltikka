@@ -28,6 +28,8 @@ def _job(conn, settings, name: str, fn) -> str:
             # One bad item never stops a job, but a job whose every call or item failed is a failure.
             status = "failed"
             ledger.error("nothing succeeded: " + ", ".join(failed))
+            if failed == ["google_broad_search"] and not ledger.incomplete:
+                ledger.count(discover.PRICE_NEWS_COMPLETE)
         if ledger.incomplete:
             status = "failed"   # the job has named the reason itself
     except BudgetExceeded as exc:

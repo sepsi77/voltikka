@@ -320,6 +320,20 @@ def test_a_match_in_the_second_the_fetch_ended_waits_for_the_next_match(conn, ou
     assert "Incomplete" not in november and "- Stories that mention or link Voltikka: 1" in november.splitlines()
 
 
+def test_an_outage_of_the_wider_searches_alone_does_not_hold_the_month_back(conn, outreach_settings):
+    _november(conn)
+    _run(conn, "discover", "01 07:30", "01 07:50", status="failed", counts='{"google_errors": 16}')   # price news too
+    _run(conn, "discover", "01 08:30", "01 08:50", status="budget_stopped")
+    for job, start in (("fetch_and_enrich", "01 09:00"), ("match", "01 09:10")):
+        _run(conn, job, start)
+    assert "no ok article discovery" in outreach_tally.incomplete(conn, "2026-11")
+    _run(conn, "discover", "02 07:30", "02 07:50", status="failed", counts='{"price_news_complete": 1}')
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_FETCH
+    _run(conn, "fetch_and_enrich", "02 07:50", "02 08:00")
+    _run(conn, "match", "07 11:00")
+    assert outreach_tally.incomplete(conn, "2026-11") is None
+
+
 def test_partial_and_limited_fetches_do_not_count(conn, outreach_settings):
     _november(conn)
     _run(conn, "discover", "01 07:30", "01 07:50")

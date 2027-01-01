@@ -578,7 +578,8 @@ def test_a_name_that_only_the_raw_byline_has_takes_it_away(raw, name, known):
     """A photographer is not parsed as an author, but the raw string names them."""
     matti = {"name": "Matti Meikäläinen", "url": "https://yle.fi/p/matti"}
     found = evidence.Reading("x", [matti], raw)
-    assert found.without({people.name_hash(name)}, name if known else None) == evidence.Reading("x", [matti], None)
+    assert found.without({people.name_hash(name)}, name if known else None) == \
+        evidence.Reading("x", [{"name": "Matti Meikäläinen", "url": None}], None)
     assert found.without({people.name_hash("Liisa Virta")}, "Liisa Virta" if known else None) is found
 
 
@@ -601,6 +602,56 @@ def _suppress(conn, name):
 def _delete(conn, name):
     """Delete the journalist, whom an article linked before the evidence was stored made."""
     people.delete(conn, conn.execute("SELECT id FROM journalists WHERE full_name = ?", (name,)).fetchone()[0], "x")
+
+
+@pytest.mark.parametrize("when", ["before", "waiting", "deleted"])
+def test_a_reading_that_loses_a_person_loses_every_author_link(conn, settings, when):
+    """CODE-012 and CODE-013: a second link on the same page, and a name that the URL encodes."""
+    linked = _ingest(conn, "https://yle.fi/a/73-1", ["Liisa Mäkelä", "Matti Meikäläinen"],
+                     urls={"Matti Meikäläinen": "https://yle.fi/p/matti"})
+    assert cli.job_match(conn, settings) == "ok"
+    if when == "before":
+        _suppress(conn, "Liisa Mäkelä")
+    page = extract("<html><body><a rel='author' href='/p/456'>Liisa Mäkelä</a>"
+                   "<a rel='author' href='/p/123'>Liisa Mäkelä, Matti Meikäläinen</a></body></html>", "https://yle.fi/", [])
+    assert page.author_urls["Matti Meikäläinen"] == "https://yle.fi/p/123"
+    shared = _ingest(conn, "https://yle.fi/a/74-1", page.people, urls=page.author_urls, raw=page.byline_raw)
+    encoded = _ingest(conn, "https://yle.fi/a/74-2", ["Liisa Mäkelä", "Matti Meikäläinen"],
+                      urls={"Matti Meikäläinen": "https://yle.fi/p/matti-ja-liisa-m%C3%A4kel%C3%A4"})
+    other = _ingest(conn, "https://yle.fi/a/74-3", ["Matti Meikäläinen"], urls={"Matti Meikäläinen": "https://yle.fi/p/matti"})
+    if when != "before":
+        (_suppress if when == "waiting" else _delete)(conn, "Liisa Mäkelä")
+    assert cli.job_match(conn, settings) == "ok"
+    links = dict(conn.execute("SELECT aa.article_id, aa.author_url FROM article_authors aa JOIN journalists j "
+                              "ON j.id = aa.journalist_id WHERE j.full_name = 'Matti Meikäläinen'").fetchall())
+    # The co-author stays on every article; other readings and the link made earlier keep their URL.
+    assert links == {linked: "https://yle.fi/p/matti", shared: None, encoded: None, other: "https://yle.fi/p/matti"}
+
+
+def test_removing_one_person_hides_no_other_name_from_a_later_removal(conn, settings):
+    """CODE-013: the raw byline that named the photographer goes with Maija, and so must the link."""
+    aid = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Aho", "Matti Meikäläinen"],
+                  raw="Maija Aho, Matti Meikäläinen Kuvat: Liisa Virtanen",
+                  urls={"Matti Meikäläinen": "https://yle.fi/p/liisa-virtanen"})
+    _suppress(conn, "Maija Aho")
+    _suppress(conn, "Liisa Virtanen")
+    assert "liisa" not in _private(conn).lower()
+    assert cli.job_match(conn, settings) == "ok"
+    assert _authors(conn, aid) == ["Matti Meikäläinen"] and "liisa" not in _private(conn).lower()
+
+
+@pytest.mark.parametrize("waits", [False, True])
+@pytest.mark.parametrize("raw, left", [("STT Kuvat: Liisa Virtanen", None), ("STT Kuvat: Aino Kuvaaja", "STT Kuvat: Aino Kuvaaja")])
+def test_a_suppressed_name_is_not_stored_from_a_byline_without_authors(conn, settings, waits, raw, left):
+    _suppress(conn, "Liisa Virtanen")
+    aid = _new(conn, "https://yle.fi/a/74-1")
+    before = _row(conn, aid)
+    if waits:
+        _read(conn, before, ["Matti Meikäläinen"])
+    _read(conn, before, agencies=["STT"], raw=raw)
+    assert "Liisa" not in _private(conn)
+    assert cli.job_match(conn, settings) == "ok"
+    assert _row(conn, aid)["byline_raw"] == left and "Liisa" not in _private(conn)
 
 
 @pytest.mark.parametrize("remove", [_suppress, _delete])
@@ -636,7 +687,7 @@ def test_a_name_inside_another_name_is_not_that_name(conn, settings, when):
         people.suppress_name(conn, "Anna Aho", "x")
     assert cli.job_match(conn, settings) == "ok"
     assert [tuple(r) for r in conn.execute("SELECT article_id, byline_raw, author_url FROM article_authors")] == [
-        (alone, "Hanna Ahonen", "https://yle.fi/p/hanna-ahonen"), (both, None, "https://yle.fi/p/hanna-ahonen")]
+        (alone, "Hanna Ahonen", "https://yle.fi/p/hanna-ahonen"), (both, None, None)]
     assert _authors(conn, both) == ["Hanna Ahonen"] and _row(conn, alone)["byline_raw"] == "Hanna Ahonen"
 
 

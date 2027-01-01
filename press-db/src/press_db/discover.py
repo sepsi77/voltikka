@@ -33,6 +33,11 @@ SCREEN_SYSTEM = (
 )
 
 
+# Count of a run that is `failed` only because every wider archive search failed. The failure stays visible
+# (status, exit code, Sentry Issue), but the price news is there, which is all the outreach tally needs.
+PRICE_NEWS_COMPLETE = "price_news_complete"
+
+
 # -- recording ------------------------------------------------------------------------------
 def record(conn, topic: str, source: str, detail: str, url: str, title: str | None,
            snippet: str | None, published_at: str | None, outlet_hint: str | None = None) -> bool:

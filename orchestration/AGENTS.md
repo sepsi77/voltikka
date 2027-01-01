@@ -59,7 +59,8 @@ scheduler would run its `contracts:complete-import`).
   journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its jobs, all in group
   `press-db`: `press-db-news` (daily 09:30: `discover`, then `enrich` as an `always` step),
   `press-db-weekly` (Monday 13:00: `match`, `freshness`, `contacts`, then `outreach plan --pitches`,
-  which is not `always`, so any failed step blocks the week's pitches; VOL-125) and the
+  which has `requires="match"`: it runs after a failed `freshness` or `contacts`, but not when this run's
+  `match` failed; VOL-125) and the
   journalist outreach jobs of VOL-58: `outreach-mail` (09:00, 13:00, 17:00: one step `outreach
   mail`, which runs sync and then send in one process on one worker and sends nothing after a
   failed sync (VOL-58 review M10); not interruptible, because send is claim-based),

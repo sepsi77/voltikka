@@ -4,9 +4,10 @@ Table `pending_bylines` is a queue: one row per reading, which is what one enric
 article found out about its authors. Readings are never merged. `match` replays them in `id` order, so the
 links, the observation times and the active namesake come out as if each reading had been linked at once.
 
-A reading that names a suppressed or erased person loses the person and its whole raw byline. Nothing is
-cut out of the text: a person's name has more spellings and neighbours than a rule can list. Every caller
-holds the write transaction, so a suppression is either seen here or finds the row that was just written.
+A reading that names a suppressed or erased person loses the person, its whole raw byline and all its author
+URLs. Nothing is cut out of the text and no URL is judged on its own: a person's name has more spellings and
+neighbours than a rule can list, and a co-author's link can lead to the person's page. Every caller holds
+the write transaction, so a suppression is either seen here or finds the row that was just written.
 """
 
 from __future__ import annotations
@@ -44,14 +45,9 @@ class Reading:
         them. Of a suppressed person only the hash is stored. A caller that knows the name gives it too:
         the raw byline is then also compared folded, which finds spellings the hash does not."""
         gone = [p for p in self.people if name_hash(p["name"]) in hashes]
-        found = {p["name"] for p in gone} | _named(self.byline_raw, hashes, name)
-        if not found:
+        if not gone and not _names(self.byline_raw, hashes, name):
             return self
-        # One link around two names gives both the same URL, which can be the removed person's page.
-        urls = {p["url"] for p in gone}
-        return replace(self, byline_raw=None, people=[
-            {**p, "url": None if p["url"] in urls or any(_has(p["url"], n) for n in found) else p["url"]}
-            for p in self.people if p not in gone])
+        return replace(self, byline_raw=None, people=[{**p, "url": None} for p in self.people if p not in gone])
 
 
 def _has(text: str | None, name: str) -> bool:
@@ -59,22 +55,22 @@ def _has(text: str | None, name: str) -> bool:
     return bool(fold(name)) and f" {fold(name)} " in f" {fold(text)} "
 
 
-def _named(raw: str | None, hashes: set[str], name: str | None) -> set[str]:
-    """The hashed names (and name, when it is known) that the raw byline holds, as it spells them. The
-    text is searched as it is and as the parser reads it, without e-mail addresses, because an address
-    can stand between two words of a name."""
-    found = set()
+def _names(raw: str | None, hashes: set[str], name: str | None) -> bool:
+    """The raw byline holds one of the hashed names (or name, when it is known). The text is searched as
+    it is and as the parser reads it, without e-mail addresses, because an address can stand between two
+    words of a name."""
     for text in {raw, *parts(raw)} if raw else ():
         text = unicodedata.normalize("NFC", text)
         if name and _has(text, name):
-            found.add(name)
+            return True
         words = list(_WORD.finditer(text))
         for i, first in enumerate(words):
             for j, last in enumerate(words[i:i + _MAX_WORDS], i + 1):
                 ends = range(last.end(), _NAME_END.match(text, last.end()).end() + 1)
                 spellings = {text[first.start():end] for end in ends} | {" ".join(w[0] for w in words[i:j])}
-                found |= {s for s in spellings if name_hash(s) in hashes}
-    return found
+                if any(name_hash(s) in hashes for s in spellings):
+                    return True
+    return False
 
 
 def suppressed(conn) -> set[str]:
@@ -93,9 +89,8 @@ def waiting(conn, article_id: int) -> list[Reading]:
 
 def add(conn, article_id: int, found: Reading) -> None:
     """Queue one reading. One that names nobody only waits behind readings that do, as the newest raw
-    byline; without them there is nobody to match, and the article gets its byline as it is."""
-    if found.people or waiting(conn, article_id):
-        found = found.without(suppressed(conn))
+    byline; without them there is nobody to match, and the article gets its byline at once."""
+    found = found.without(suppressed(conn))
     conn.execute("INSERT INTO pending_bylines (article_id, observed_at, people, byline_raw) VALUES (?, ?, ?, ?)",
                  (article_id, found.observed_at, jdump(found.people), found.byline_raw))
     _settle(conn, article_id)

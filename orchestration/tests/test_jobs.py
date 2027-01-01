@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import os
 import re
@@ -1314,13 +1315,17 @@ def test_press_db_news_and_matching_keep_helsinki_time_over_a_clock_change():
 @pytest.mark.parametrize("name, failing, ran", [
     # Daily news: articles saved earlier are still read after a failed discovery.
     ("press-db-news", "discover", ["discover", "enrich"]),
-    # Weekly: no new pitches after incomplete matching, nor after any other failed step.
+    # Weekly: no new pitches after incomplete matching, whatever else fails; other failures do not stop them.
     ("press-db-weekly", "match", ["match", "freshness", "contacts"]),
-    ("press-db-weekly", "contacts", ["match", "freshness", "contacts"]),
-    ("press-db-weekly", None, ["match", "freshness", "contacts", "outreach plan --pitches"]),
+    ("press-db-weekly", "match freshness contacts", ["match", "freshness", "contacts"]),
+    ("press-db-weekly", "freshness", ["match", "freshness", "contacts", "outreach plan --pitches"]),
+    ("press-db-weekly", "contacts", ["match", "freshness", "contacts", "outreach plan --pitches"]),
+    ("press-db-weekly", "freshness contacts", ["match", "freshness", "contacts", "outreach plan --pitches"]),
+    ("press-db-weekly", "", ["match", "freshness", "contacts", "outreach plan --pitches"]),
 ])
 async def test_press_db_jobs_after_a_failed_step(env, name, failing, ran):
-    fake = FakeArtisan(failing={failing} if failing else ())
+    failing = failing.split()
+    fake = FakeArtisan(failing=failing)
     params = schedules(Settings.from_env())[name].action.args[0]
     if failing:
         with pytest.raises(WorkflowFailureError):
@@ -1328,7 +1333,31 @@ async def test_press_db_jobs_after_a_failed_step(env, name, failing, ran):
     else:
         await execute(env, fake, ArtisanJob.run, params)
     assert fake.names() == ran
-    assert [r.facts["command"] for r in fake.reports] == ([failing] if failing else [])
+    assert [r.facts["command"] for r in fake.reports] == failing
+
+
+async def test_a_lost_attempt_of_match_that_recovers_does_not_stop_the_pitches(env):
+    fake = FakeArtisan(lost_once={"match"})
+    await execute(env, fake, ArtisanJob.run, schedules(Settings.from_env())["press-db-weekly"].action.args[0])
+    assert fake.names() == ["match", "match", "freshness", "contacts", "outreach plan --pitches"]
+
+
+@pytest.mark.parametrize("failing", ["", "discover", "contacts"])
+async def test_a_weekly_job_that_started_before_the_match_step_keeps_its_steps(env, failing):
+    """Its stored input has the five steps of the earlier release and no `requires` key."""
+    commands = [["discover"], ["enrich"], ["freshness"], ["contacts"], ["outreach", "plan", "--pitches"]]
+    steps = [{k: v for k, v in dataclasses.asdict(Step(args, always=n > 0, kind="press-db")).items() if k != "requires"}
+             for n, args in enumerate(commands)]
+    fake = FakeArtisan(failing=failing.split())
+    async with Worker(env.client, task_queue=QUEUE, workflows=WORKFLOWS, activities=[fake.run_command, fake.report_issue],
+                      workflow_failure_exception_types=[Exception]):
+        handle = await env.client.start_workflow(
+            "ArtisanJob", {"name": "press-db-weekly", "steps": steps}, id=f"jobs-test-{uuid.uuid4()}", task_queue=QUEUE)
+        with contextlib.suppress(WorkflowFailureError):
+            await handle.result()
+        history = await handle.fetch_history()
+    assert fake.names() == [" ".join(args) for args in commands]
+    await Replayer(workflows=PRODUCTION_WORKFLOWS).replay_workflow(history)
 
 
 def test_press_db_steps_run_the_press_db_cli():

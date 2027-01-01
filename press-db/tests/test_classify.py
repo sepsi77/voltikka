@@ -181,7 +181,10 @@ def test_a_working_broad_search_does_not_hide_that_every_price_search_failed(con
     assert cli.main(["--settings", str(settings.path), "discover"]) == code
     found = {r[0].removesuffix(" [daily]") for r in conn.execute("SELECT detail FROM discoveries")}
     assert found == set(narrow + broad) - set(failing)   # what worked stays
-    assert conn.execute("SELECT status FROM runs").fetchone()[0] == ("failed" if code else "ok")
+    status, counts = conn.execute("SELECT status, counts FROM runs").fetchone()
+    assert status == ("failed" if code else "ok")
+    # Only a run that has its price news counts for the outreach tally although it failed.
+    assert bool(json.loads(counts).get("price_news_complete")) == (set(failing) == set(broad))
 
 
 def test_backfill_leaves_the_broad_queries_out(conn, settings, google):

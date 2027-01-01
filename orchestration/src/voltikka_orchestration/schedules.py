@@ -132,11 +132,11 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
         # After freshness: pattern emails follow the primary outlet that freshness may have changed.
         Step(["contacts"], 60, always=True, kind="press-db"),
         # Journalist outreach (VOL-58): this ISO week's pitch tasks, after contacts verified the
-        # addresses. Not `always` (VOL-125): incomplete matching must open no new pitches. run_steps
-        # skips it after any failed step, so a failed freshness or contacts also blocks the week's
-        # pitches. Every `outreach` command is a quiet no-op (exit 0) until the outreach secrets are
-        # set (press-db AGENTS.md, agent decision D3).
-        Step(["outreach", "plan", "--pitches"], 20, kind="press-db"),
+        # addresses. It runs after a failed freshness or contacts, as before VOL-125, but not when this
+        # run's `match` failed: incomplete matching must open no new pitches. Every `outreach` command
+        # is a quiet no-op (exit 0) until the outreach secrets are set (press-db AGENTS.md, agent
+        # decision D3).
+        Step(["outreach", "plan", "--pitches"], 20, always=True, requires="match", kind="press-db"),
     )),
     # Outreach mailbox: one command, `outreach mail`, reads replies (sync) and then sends what Seppo
     # approved, in one process on one worker (VOL-58 review M10): a failed sync sends nothing,

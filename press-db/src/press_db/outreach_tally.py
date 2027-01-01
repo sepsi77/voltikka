@@ -4,7 +4,8 @@
 A month is due from the month of the first `outreach_threads` row through last month. It is posted
 once its data is complete (VOL-58 review M9, verification V5): an ok `outreach_sync` run started
 after the month ended (its last replies), an ok `discover` run started after the month ended (the
-articles published at its end), an ok `fetch_and_enrich` run started after that discovery finished
+articles published at its end; one that failed only in the wider archive searches counts too), an ok
+`fetch_and_enrich` run started after that discovery finished
 with no failed article (counts `errors` and `fetch_retry` zero) and no article limit (count
 `limited`), so every discovered article was read, and an ok `match` run started later than that fetch
 finished (a tie waits), so the authors are linked and the syndicated copies grouped (VOL-125). The earliest such
@@ -36,6 +37,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from .apis import ApiError, Uncertain
 from .db import jdump, jload, now
+from .discover import PRICE_NEWS_COMPLETE
 from .outreach import HELSINKI
 from .taskbuddy import marker_line, no_mentions
 
@@ -120,7 +122,7 @@ def due_months(conn, today: date) -> list[str]:
 
 def incomplete(conn, month: str) -> str | None:
     """Why the month's mail or articles may still be incomplete, or None (V5): no ok `outreach_sync`
-    run started after the month ended; no ok `discover` run started after it; no ok, clean
+    run started after the month ended; no `discover` run with its price news started after it; no ok, clean
     `fetch_and_enrich` run that started after such a discovery finished; no ok `match` run that
     started after such a fetch finished (VOL-125).
 
@@ -137,8 +139,9 @@ def incomplete(conn, month: str) -> str | None:
     if not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_sync' AND status = 'ok' AND started_at >= ?",
                         (end,)).fetchone():
         reasons.append("no ok outreach sync since the month ended")
-    found = conn.execute("SELECT MIN(finished_at) FROM runs WHERE job = 'discover' AND status = 'ok' "
-                         "AND started_at >= ?", (end,)).fetchone()[0]
+    found = min((r["finished_at"] for r in conn.execute(
+        "SELECT finished_at, status, counts FROM runs WHERE job = 'discover' AND status IN ('ok', 'failed') "
+        "AND started_at >= ?", (end,)) if r["status"] == "ok" or _price_news(r["counts"])), default=None)
     if found is None:
         reasons.append("no ok article discovery since the month ended")
     else:
@@ -151,6 +154,11 @@ def incomplete(conn, month: str) -> str | None:
                               (read,)).fetchone():
             reasons.append("no ok author matching after the article fetch")
     return "; ".join(reasons) or None
+
+
+def _price_news(counts: str | None) -> bool:
+    """A failed discovery that missed only the wider archive news (VOL-125, lead decision)."""
+    return bool((jload(counts, {}) or {}).get(PRICE_NEWS_COMPLETE))
 
 
 def _clean(counts: str | None) -> bool:

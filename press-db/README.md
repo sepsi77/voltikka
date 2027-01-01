@@ -73,8 +73,8 @@ PRESS_DB_DATABASE="$PWD/data/test.db" uv run press-db --settings config/test/set
   `press-db` (`orchestration/src/voltikka_orchestration/schedules.py`), Helsinki time:
   - `press-db-news`, every day at 09:30: `discover`, then `enrich`, also after a failed discovery.
   - `press-db-weekly`, Monday 13:00: `match`, `freshness` and `contacts` (freshness before contacts,
-    so pattern emails follow a changed primary outlet), then `outreach plan --pitches`. Freshness and
-    contacts run even when an earlier step failed; the pitches do not.
+    so pattern emails follow a changed primary outlet), then `outreach plan --pitches`. Every step runs
+    even when an earlier one failed, except that the pitches do not run when `match` failed.
 
   A failed step sends one Sentry Issue. Outreach (VOL-58,
   same group): `outreach-mail` (`outreach mail`: sync, then send in one process; 09:00, 13:00,
@@ -259,7 +259,7 @@ Legal basis: legitimate interest (relevant press material about the journalist's
 - The byline of a price story (names, author page links, the byline text) waits in a private table
   (`pending_bylines`) from the daily `enrich` until the weekly `match` links it, normally at most a
   week. Erasure and name suppression remove the person from it too, and with them the whole byline text
-  that named them. Other electricity news stores no byline, and `press-db news` never prints one.
+  that named them and the author page links of that page. Other electricity news stores no byline, and `press-db news` never prints one.
 
 ### Email verification (VOL-55)
 
@@ -446,8 +446,8 @@ uv run press-db outreach tally            # monthly tally comment on the task "O
   `OUTREACH_OWNER`, created once): first messages, follow-ups, replies, opt-outs, bounces, and
   stories. A story is an article published that month by a journalist who got a first message in
   the 90 days before, whose text names Voltikka or whose content links to voltikka.fi; syndicated
-  copies count once. A month is posted only after an ok sync and an ok article discovery that
-  started after the month ended, an ok article fetch without failed articles or a limit after that
+  copies count once. A month is posted only after an ok sync and an article discovery that
+  started after the month ended (ok, or failed only in the wider archive searches), an ok article fetch without failed articles or a limit after that
   discovery, and an ok `match` after that fetch (until then it waits, exit 0). Later daily runs do
   not move this. On day 10 of the next month it is posted anyway, with
   an `Incomplete: <reason>` line. Every comment says its counts are what press-db found when it

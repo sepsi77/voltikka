@@ -16,9 +16,9 @@ personal data that must not enter the site database, its local production snapsh
     reads earlier articles after a failed discovery). News is in the archive after this run.
   - `press-db-weekly`, Monday 13:00: `match`, `freshness`, `contacts`, then `outreach plan
     --pitches`. It fetches and classifies no article. `freshness` and `contacts` run after a failed
-    `match`; the pitches do not run after **any** failed step of the job, so a failed `freshness`
-    or `contacts` also blocks that week's pitches (plan VOL-125: incomplete matching opens no new
-    pitches).
+    `match`, and the pitches after a failed `freshness` or `contacts`, as before VOL-125. Only a failed `match`
+    **of the same run** skips the pitches (`Step.requires`; plan VOL-125: incomplete matching opens no new
+    pitches). It looks at no stored run.
   - Monday's daily run can still be at work at 13:00. That is safe: `match` has a cutoff, and every
     writer waits for SQLite's lock (60 s). A transaction that reads before it writes must start with
     `BEGIN IMMEDIATE`; a plain `BEGIN` fails at once when the other run commits in between
@@ -42,7 +42,7 @@ personal data that must not enter the site database, its local production snapsh
   `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
   fetcher skips it without credentials.
 - **Outreach schedules (VOL-58, group `press-db`):** `press-db-weekly` ends with `outreach plan
-  --pitches` (not `always`, see above); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
+  --pitches` (skipped when that run's `match` failed, see above); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
   then send in **one process on one worker** (VOL-58 review M10; `cli.job_outreach_mail`). Sync
   takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
   command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
@@ -266,7 +266,9 @@ other internal workflows. README "News archive output" has the contract for cons
 - **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
   `google_broad_search`, `feed`, `google_link`, `article`); a kind with work and no success makes the job
   `failed`. Broad searches are a kind of their own, so that they cannot hide that every price search
-  failed. `match` is stricter: it calls `Ledger.fail` after any failed step. The
+  failed. When only the broad searches failed, the run is `failed` all the same (Sentry Issue), but its counts
+  get `price_news_complete` (`discover.PRICE_NEWS_COMPLETE`), and the outreach tally accepts it as a
+  discovery. `match` is stricter: it calls `Ledger.fail` after any failed step. The
   CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
 - **Google-link retries:** a failed resolution is retried in every run for 9 days
   (`RESOLVE_RETRY_DAYS`). The tries go straight to Google and cost nothing. The
@@ -323,9 +325,10 @@ other internal workflows. README "News archive output" has the contract for cons
     with it (cascade).
   - **Removing a person** (`Reading.without`): a reading that names a suppressed or erased person, as a
     parsed author or anywhere in its raw byline (a photographer), loses the person, its **whole** raw
-    byline, and every URL that the person had too or that contains the name. Co-authors keep their link
-    without a raw byline. This runs in `evidence.add`, in `match`, in `suppress --name`
-    (`people.suppress_name`) and in `people.delete`.
+    byline and **all** its author URLs (lead decision 2027-01-01: one link can hold two names, and a URL can
+    spell a name in many ways). Co-authors keep their link to the article, without both. Other readings and
+    links that exist already are not touched. This runs in `evidence.add`, also for a reading without a
+    parsed author, in `match`, in `suppress --name` (`people.suppress_name`) and in `people.delete`.
   - Of a suppressed name only the hash is stored. Parsed people compare by hash. In a raw byline every run of
     words is hashed, as it is written and joined with single spaces, in the text as it is and in
     `bylines.parts` (the parser's own split and e-mail removal, because an address can stand inside a name).
@@ -801,7 +804,8 @@ other internal workflows. README "News archive output" has the contract for cons
 - **`outreach tally` (VOL-58 U8, `outreach_tally.tally`):** one comment `Outreach tally <YYYY-MM>`
   per complete Helsinki month, from the month of the first `outreach_threads` row through last
   month, **once its mail and articles are read (review M9, V5, `incomplete`, `month_end`):** an ok
-  `outreach_sync` run started after the month ended, an ok `discover` run started after it, and an
+  `outreach_sync` run started after the month ended, a `discover` run started after it that is ok or
+  failed only in the wider archive searches (count `price_news_complete`), and an
   ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) and no
   article limit (`limited`) that started after that discovery finished, and an ok `match` run that
   started in a later second than that fetch finished (VOL-125: stories need linked authors and grouped
