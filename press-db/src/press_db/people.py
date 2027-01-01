@@ -63,8 +63,19 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
     return ids
 
 
+def _link_waiting(conn, journalist_id: int) -> None:
+    """Link the articles whose waiting byline means this journalist, before a merge takes the row away:
+    the weekly match would not find it any more and would make the person a new journalist."""
+    name = conn.execute("SELECT full_name FROM journalists WHERE id = ?", (journalist_id,)).fetchone()[0]
+    for article_id, outlet_id in evidence.naming(conn, name):
+        if resolve(conn, name, outlet_id) == journalist_id:
+            for found in evidence.take(conn, article_id, name):
+                link_authors(conn, article_id, outlet_id, found.observed_at, found.names, found.urls, found.byline_raw)
+
+
 def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> None:
-    """Manual merge after review: move articles and contacts of drop_id to keep_id.
+    """Manual merge after review: move articles (also those that wait for the match) and contacts of
+    drop_id to keep_id.
 
     With own_transaction=False the caller holds the transaction (outlet folding)."""
     if keep_id == drop_id:
@@ -73,7 +84,8 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         if not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone():
             raise KeyError(f"journalist {jid} not found")
     if own_transaction:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")   # _link_waiting reads first
+    _link_waiting(conn, drop_id)
     conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE email_check_owners SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))

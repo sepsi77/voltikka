@@ -331,6 +331,95 @@ def test_a_run_leaves_what_a_daily_run_stored_after_its_cutoff(conn, settings, m
     assert _roots(conn) == {first: None, agency: None, late: first, late_agency: agency}
 
 
+def _alias_then_namesake(conn):
+    """Article A waits with the reading of an alias; the same name at another owner's outlet was read later."""
+    a = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"], raw="alias")
+    b = _ingest(conn, "https://www.hs.fi/talous/art-1.html", ["Maija Toimittaja"], outlet="hs")
+    return a, b
+
+
+def _during_the_first_step(monkeypatch, work):
+    """Run work after match has listed its queue and before it takes up the first reading."""
+    real, done = match.match_reading, []
+
+    def step(conn, *args):
+        if not done:
+            done.append(1)
+            work()
+        return real(conn, *args)
+
+    monkeypatch.setattr(match, "match_reading", step)
+
+
+@pytest.mark.parametrize("again", ["price story", "redacted", "not a price story"])
+def test_a_listed_reading_keeps_its_place_when_its_article_is_read_again(conn, settings, monkeypatch, clock, again):
+    a, b = _alias_then_namesake(conn)
+    clock[0] = "2026-11-02T11:00:00Z"
+
+    def daily():   # the lock of the step is not taken yet in this test: the daily run commits first
+        conn.execute("COMMIT")
+        clock[0] = "2026-11-02T11:00:05Z"
+        _read(conn, _row(conn, a), ["Maija Toimittaja"], raw="second", relevant=again != "not a price story")
+        if again == "redacted":
+            people.suppress_name(conn, "Maija Toimittaja", "x")
+        conn.execute("BEGIN IMMEDIATE")
+
+    _during_the_first_step(monkeypatch, daily)
+    assert cli.job_match(conn, settings) == "ok"
+    status = dict(conn.execute("SELECT o.key, j.status FROM journalists j JOIN outlets o ON o.id = j.primary_outlet_id"))
+    if again == "price story":
+        assert status == {"yle": "active", "hs": "possible_move"}
+        assert [r.byline_raw for r in evidence.waiting(conn, a)] == ["second"]   # the new reading waits
+        assert _roots(conn) == {a: None, b: None}
+        clock[0] = "2026-11-09T11:00:00Z"
+        assert cli.job_match(conn, settings) == "ok"
+        assert _waiting(conn) == set() and _row(conn, a)["byline_raw"] == "second"
+        assert conn.execute("SELECT COUNT(*) FROM journalists").fetchone()[0] == 2
+    else:
+        assert status == ({} if again == "redacted" else {"hs": "active"}) and _authors(conn, a) == []
+
+
+def test_a_new_reading_never_takes_the_place_of_a_listed_one(conn, settings, monkeypatch, clock):
+    """SQLite gives the id of a deleted newest row to the next row, here for the same article."""
+    a = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"])
+    clock[0] = "2026-11-02T11:00:00Z"
+
+    def daily():
+        conn.execute("COMMIT")
+        clock[0] = "2026-11-02T11:00:05Z"
+        _read(conn, _row(conn, a), relevant=False)
+        _read(conn, _row(conn, a), ["Matti Uusi"])
+        conn.execute("BEGIN IMMEDIATE")
+
+    _during_the_first_step(monkeypatch, daily)
+    assert cli.job_match(conn, settings) == "ok"
+    assert _names(conn, a) == [["Matti Uusi"]] and _authors(conn, a) == []
+    assert cli.job_match(conn, settings) == "ok"
+    assert _waiting(conn) == set() and _authors(conn, a) == ["Matti Uusi"]
+
+
+@pytest.mark.parametrize("colleague", [[], ["Matti Meikäläinen"]])
+def test_a_waiting_article_goes_with_a_merged_journalist(conn, settings, colleague):
+    """Before the weekly match an article was linked at once, so a merge moved it."""
+    first = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"])
+    moved = _ingest(conn, "https://www.hs.fi/talous/art-1.html", ["Maija Toimittaja"], outlet="hs")
+    assert cli.job_match(conn, settings) == "ok"
+    keep, drop = (r[0] for r in conn.execute("SELECT id FROM journalists ORDER BY id"))
+    url = "https://www.hs.fi/toimittaja/1"
+    late = _ingest(conn, "https://www.hs.fi/talous/art-2.html", ["Maija Toimittaja", *colleague], outlet="hs",
+                   urls={"Maija Toimittaja": url}, raw="late")
+    own = _ingest(conn, "https://yle.fi/a/74-2", ["Maija Toimittaja"])
+    people.merge(conn, keep, drop)
+    assert _names(conn, late) == ([colleague] if colleague else []) and _names(conn, own) == [["Maija Toimittaja"]]
+    assert cli.job_match(conn, settings) == "ok"
+    assert {r[0] for r in conn.execute("SELECT article_id FROM article_authors WHERE journalist_id = ?", (keep,))} == \
+        {first, moved, late, own}
+    assert conn.execute("SELECT byline_raw, author_url FROM article_authors WHERE article_id = ? AND journalist_id = ?",
+                        (late, keep)).fetchone()[:] == ("late", url)
+    assert _row(conn, late)["byline_raw"] == "late" and _authors(conn, late) == sorted(["Maija Toimittaja", *colleague])
+    assert conn.execute("SELECT COUNT(*) FROM journalists").fetchone()[0] == 1 + len(colleague)
+
+
 def test_ingestion_during_the_grouping_waits_for_the_lock_and_for_the_next_run(conn, settings, monkeypatch):
     _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"])
     started = []
@@ -603,6 +692,52 @@ def test_an_address_of_someone_else_keeps_the_reading():
     found = evidence.Reading("x", [{"name": "Matti Meikäläinen", "url": "u"}], "Matti Meikäläinen, anna-liisa.virtanen@yle.fi")
     for name in ("Anna Virtanen", "Anna-Liisa Virta", "Liisa-Virtanen"):
         assert found.without({people.name_hash(name)}) is found
+
+
+INVERTED = "Virtanen, Anna / Maija Toimittaja"
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("raw", [INVERTED, "Maija Toimittaja ja Virtanen, Anna", "Teksti: VIRTANEN,  Anna; Maija Toimittaja",
+                                 "Maija Toimittaja Kuvat: Virtanen, Anna"])
+def test_a_surname_first_entry_names_the_person(raw, known):
+    maija = {"name": "Maija Toimittaja", "url": "u"}
+    found = evidence.Reading("x", [maija], raw)
+    assert found.without({people.name_hash("Anna Virtanen")}, "Anna Virtanen" if known else None) == \
+        evidence.Reading("x", [{**maija, "url": None}], None)
+
+
+@pytest.mark.parametrize("raw", ["Matti Virtanen, Anna Korhonen", "Virtanen, Anna-Liisa / Maija Toimittaja", "Virtanen / Anna",
+                                 "Virtanen, Maija, Anna", "Anna Korhonen / Virtanen, Maija"])
+def test_a_comma_between_other_names_is_no_surname_first_entry(raw):
+    found = evidence.Reading("x", [{"name": "Maija Toimittaja", "url": "u"}], raw)
+    for name in (None, "Anna Virtanen"):
+        assert found.without({people.name_hash("Anna Virtanen")}, name) is found
+
+
+@pytest.mark.parametrize("when", ["before", "waiting", "deleted", "restored"])
+def test_a_surname_first_name_is_removed_and_the_colleague_stays(conn, settings, when):
+    """CodeRabbit 5115504075: the parser finds only Maija in this byline."""
+    _ingest(conn, "https://yle.fi/a/73-1", ["Anna Virtanen"])
+    assert cli.job_match(conn, settings) == "ok"
+    if when == "before":
+        _suppress(conn, "Anna Virtanen")
+    page = extract(f"<html><head><meta name='author' content='{INVERTED}'></head><body></body></html>", "https://yle.fi/", [])
+    assert (page.people, page.byline_raw) == (["Maija Toimittaja"], INVERTED)
+    aid = _ingest(conn, "https://yle.fi/a/74-1", page.people, raw=page.byline_raw, urls={"Maija Toimittaja": "https://yle.fi/p/1"})
+    if when == "waiting":
+        _suppress(conn, "Anna Virtanen")
+    elif when == "deleted":
+        _delete(conn, "Anna Virtanen")
+    elif when == "restored":   # only the match can still see the name
+        conn.execute("INSERT INTO suppressed_names VALUES (?, 'x', 'x')", (people.name_hash("Anna Virtanen"),))
+    if when != "restored":
+        assert [(r.names, r.urls, r.byline_raw) for r in evidence.waiting(conn, aid)] == \
+            [(["Maija Toimittaja"], {"Maija Toimittaja": None}, None)]
+    assert cli.job_match(conn, settings) == "ok"
+    assert _authors(conn, aid) == ["Maija Toimittaja"] and _row(conn, aid)["byline_raw"] is None
+    assert conn.execute("SELECT byline_raw, author_url FROM article_authors WHERE article_id = ?",
+                        (aid,)).fetchone()[:] == (None, None)
 
 
 @pytest.mark.parametrize("when", ["before", "waiting"])

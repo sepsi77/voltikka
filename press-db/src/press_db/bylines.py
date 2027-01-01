@@ -7,6 +7,7 @@ import re
 from .text import fold
 
 _SPLIT = re.compile(r"\s*(?:,|;|&|\+|/|\||\s[–—-]\s|\bja\b|\boch\b|\band\b|\bsekä\b)\s*", re.I)
+_ENTRY = re.compile(r"\s*(?:;|&|\+|/|\||\s[–—-]\s|\bja\b|\boch\b|\band\b|\bsekä\b)\s*", re.I)   # _SPLIT without the comma
 _PHOTO = re.compile(r"\b(kuvat?|valokuvat?|foto|bild|video|grafiikka|grafik)\s*:.*$", re.I)
 _PREFIX = re.compile(r"^(teksti|text|toimittaja|kirjoittaja|kirjoittanut|by|av|written by)\s*:?\s+", re.I)
 _EMAIL = re.compile(r"\S+@\S+")
@@ -35,6 +36,20 @@ class Byline:
 def parts(raw: str) -> list[str]:
     """The raw byline split between names, without e-mail addresses. evidence.py searches the same parts."""
     return [_EMAIL.sub("", part) for part in _SPLIT.split(raw)]
+
+
+def surname_first(raw: str) -> list[str]:
+    """"Anna Virtanen" for each entry that is exactly "Virtanen, Anna". parse splits at the comma and finds
+    nobody there; evidence.py looks for removed people in these."""
+    names = []
+    photo = _PHOTO.search(raw)
+    for text in (_PHOTO.sub("", raw), photo.group().partition(":")[2] if photo else ""):
+        for entry in _ENTRY.split(_EMAIL.sub("", text)):
+            entry = _PREFIX.sub("", entry.strip(" \t\n-–—:·|"))
+            surname, comma, given = entry.partition(",")
+            if comma and surname.strip() and given.strip():
+                names.append(f"{given} {surname}")
+    return names
 
 
 def parse(raw: str, agency_names: list[str]) -> Byline:

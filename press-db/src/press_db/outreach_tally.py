@@ -133,7 +133,8 @@ def incomplete(conn, month: str) -> str | None:
     The match must start in a later second than the fetch finished. Run times have whole seconds, so at
     a tie the match may have listed its articles before the fetch stored its last one; it then proves
     nothing, and the month waits for the next match. A tie between discovery and fetch counts, because
-    the fetch runs in the same job right after the discovery has ended."""
+    the fetch runs in the same job right after the discovery has ended. Known limit, older than VOL-125: a
+    manual `enrich` that starts in the second in which a discovery stores its last article looks the same."""
     end = month_end(month)
     reasons = []
     if not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_sync' AND status = 'ok' AND started_at >= ?",

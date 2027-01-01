@@ -5,10 +5,12 @@ The waiting readings (evidence.py) are replayed in the order they were stored, o
 first reading of a new name decides which outlet's journalist is active (people.link_authors). A reading
 that fails loses its place to the other articles, as an article whose storing failed did before VOL-125.
 
-Work is bounded by one cutoff taken at the start, so articles that a daily run stores meanwhile wait
-for the next pass. Each reading is its own transaction. One failure stops neither the other articles nor
-the grouping, but the job then ends `failed`: an `ok` run means that everything up to its start is
-matched and grouped. What failed stays in the queue and is retried by the next run.
+Work is bounded by one cutoff taken at the start: the queue as it was then, and articles enriched until
+then. What a daily run stores meanwhile waits for the next pass. A listed reading keeps its place also
+when its article is read again meanwhile; that article is then grouped by the next pass. Each reading is
+its own transaction. One failure stops neither the other articles nor the grouping, but the job then ends
+`failed`: an `ok` run means that every reading up to its start is matched, and every article that was not
+read again meanwhile is grouped. What failed stays in the queue and is retried by the next run.
 """
 
 from __future__ import annotations
@@ -22,16 +24,19 @@ from .text import fold, similar
 
 
 def run(conn, settings, ledger) -> None:
+    # Under the write lock no article is stored between the two lines: the queue and the cutoff agree.
+    conn.execute("BEGIN IMMEDIATE")
     topic, cutoff = settings.topic.key, now()
     queue = conn.execute(
         "SELECT p.id, p.article_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id "
         "WHERE a.topic = ? AND a.enriched_at <= ? ORDER BY p.id", (topic, cutoff)).fetchall()
+    conn.execute("COMMIT")
     failed: set[int] = set()
     for reading_id, article_id in queue:
         if article_id in failed:
             continue   # its later readings stay behind the failed one: the first link and the last byline win
         linked = _transaction(conn, ledger, f"article {article_id} match",
-                              lambda: match_reading(conn, reading_id, cutoff))
+                              lambda: match_reading(conn, reading_id))
         if linked is False:
             failed.add(article_id)
         elif linked is not None:
@@ -60,14 +65,13 @@ def _transaction(conn, ledger, what: str, work):
         return False
 
 
-def match_reading(conn, reading_id: int, cutoff: str) -> int | None:
+def match_reading(conn, reading_id: int) -> int | None:
     """Move one reading to the article's author links and byline (inside the caller's transaction). The
     number of its authors that are linked; None when there was nothing to match."""
     row = conn.execute("SELECT p.*, a.outlet_id, a.is_relevant, a.content_type FROM pending_bylines p "
-                       "JOIN articles a ON a.id = p.article_id WHERE p.id = ? AND a.enriched_at <= ?",
-                       (reading_id, cutoff)).fetchone()
+                       "JOIN articles a ON a.id = p.article_id WHERE p.id = ?", (reading_id,)).fetchone()
     if row is None:
-        return None   # erased, folded into another row or enriched again since the run selected it
+        return None   # erased, folded into another row or not a price story any more since the run listed it
     if not row["is_relevant"] or row["content_type"] != "article":
         evidence.drop(conn, row["article_id"])   # not price journalism any more: the evidence only goes
         return None

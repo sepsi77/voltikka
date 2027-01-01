@@ -334,6 +334,8 @@ other internal workflows. README "News archive output" has the contract for cons
     words is hashed, as it is written and joined with single spaces, in the text as it is and in
     `bylines.parts` (the parser's own split and e-mail removal, because an address can stand inside a name).
     In the local part of an e-mail address dots count as spaces and hyphens stay (`anna-liisa.virtanen@`).
+    An entry that is exactly `Virtanen, Anna` between two separators other than a comma is compared the
+    other way round (`bylines.surname_first`); the parser itself finds nobody in it, as before.
     `suppress --name` and `people.delete` know the name, so they also compare it folded. A misspelled name
     is not found by either. A parsed person is compared as a whole: `Liisa Virtanen Yle` (an outlet label
     that the parser left on the name) is another person than `Liisa Virtanen`, as in the identity rule. Do
@@ -343,10 +345,15 @@ other internal workflows. README "News archive output" has the contract for cons
   - `people.delete` also anonymises waiting articles that `match` would link to the person
     (`people.resolve`, the one identity rule), as it does linked ones. With `--no-suppress` (a
     misparsed name) only the person's own articles lose the name; otherwise every waiting reading does.
+  - `people.merge` first links the articles that wait for the journalist it removes (`evidence.take`), and
+    only that person; colleagues keep waiting. Without it the match would make the person a new journalist.
   - `report` counts a waiting person as an author. `spot-check` writes `(waits for match)` instead of
     the name.
-- **`match` run contract (VOL-125):** one cutoff (`enriched_at`) is taken at the start; an article that
-  is enriched later waits for the next run with all its readings. The readings are replayed in `id` order
+- **`match` run contract (VOL-125):** the queue and one cutoff (`enriched_at`, for the grouping) are
+  taken together at the start, under the write lock. Readings stored later wait for the next run. A listed
+  reading keeps its place also when its article is read again meanwhile; else a namesake could overtake it
+  (CodeRabbit, PR #85). `pending_bylines.id` is AUTOINCREMENT, so that no new reading gets a listed id. The
+  readings are replayed in `id` order
   over all articles, each as the immediate linking before VOL-125 did (`people.link_authors` with that
   page's names, URLs, raw byline and time): the first link of an author to an article keeps its byline and
   URL, the last reading gives `articles.byline_raw`, and the first reading of a new name decides which namesake
@@ -355,7 +362,8 @@ other internal workflows. README "News archive output" has the contract for cons
   own, always, so links missing after a crash are made up without any waiting row. A failure rolls back
   only its own reading and holds back the later readings of the same article; the others go on (so another
   outlet's namesake can become the active one, as when storing an article failed before VOL-125), and the
-  run ends `failed`: `runs` status `ok` means that everything up to the start is matched and grouped. The
+  run ends `failed`: `runs` status `ok` means that every reading up to the start is matched and
+  every article that was not read again meanwhile is grouped. The
   outlet is the article's at matching time. The ledger counts readings (`matched`) and their linked authors
   (`authors_linked`).
 - **Syndication groups stay flat (VOL-125, `match.link_syndication`).** A copy points to a lower

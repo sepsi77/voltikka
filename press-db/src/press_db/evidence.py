@@ -16,7 +16,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
-from .bylines import parts
+from .bylines import parts, surname_first
 from .db import jdump, jload
 from .text import fold, name_hash, name_key
 
@@ -60,7 +60,7 @@ def _names(raw: str | None, hashes: set[str], name: str | None) -> bool:
     """The raw byline holds one of the hashed names (or name, when it is known). The text is searched as
     it is and as the parser reads it, without e-mail addresses, because an address can stand between two
     words of a name. In an address the dots separate the names and a hyphen belongs to one
-    (anna-liisa.virtanen@)."""
+    (anna-liisa.virtanen@). An entry "Virtanen, Anna" is compared as a whole, the other way round."""
     for text in {raw, *parts(raw), *(m.replace(".", " ") for m in _MAIL_NAME.findall(raw))} if raw else ():
         text = unicodedata.normalize("NFC", text)
         if name and _has(text, name):
@@ -72,7 +72,7 @@ def _names(raw: str | None, hashes: set[str], name: str | None) -> bool:
                 spellings = {text[first.start():end] for end in ends} | {" ".join(w[0] for w in words[i:j])}
                 if any(name_hash(s) in hashes for s in spellings):
                     return True
-    return False
+    return any(name_hash(s) in hashes or (name and fold(s) == fold(name)) for s in surname_first(raw or ""))
 
 
 def suppressed(conn) -> set[str]:
@@ -116,6 +116,21 @@ def naming(conn, name: str) -> list[tuple[int, int]]:
     return list(dict.fromkeys((r["article_id"], r["outlet_id"]) for r in conn.execute(
         "SELECT p.*, a.outlet_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id ORDER BY p.id").fetchall()
         if key in map(name_key, reading(r).names)))
+
+
+def take(conn, article_id: int, name: str) -> list[Reading]:
+    """Take this person out of the article's waiting readings: what each reading said about them alone,
+    oldest first. The colleagues keep waiting."""
+    key, hashes, taken = name_key(name), suppressed(conn), []
+    for row in conn.execute("SELECT * FROM pending_bylines WHERE article_id = ? ORDER BY id", (article_id,)).fetchall():
+        found = reading(row).without(hashes)
+        own = [p for p in found.people if name_key(p["name"]) == key]
+        if own:
+            taken.append(replace(found, people=own))
+            conn.execute("UPDATE pending_bylines SET people = ?, byline_raw = ? WHERE id = ?",
+                         (jdump([p for p in found.people if p not in own]), found.byline_raw, row["id"]))
+    _settle(conn, article_id)
+    return taken
 
 
 def remove(conn, name: str, article_ids: list[int] | None = None) -> None:

@@ -9,9 +9,10 @@ UPDATE articles SET in_archive = 1 WHERE status = 'enriched' AND is_relevant = 1
 -- that links it. The match replays the rows in id order. Until the article has no row left, its
 -- byline_raw is not final and it is in no syndication group. Removal of a person: evidence.py.
 -- observed_at: the publication time of the page, else the time it was read.
+-- id: never given twice (AUTOINCREMENT), because a running match lists the ids it will replay.
 -- people: JSON list of {name, url} as the page gave them, empty when a later page named nobody.
 CREATE TABLE pending_bylines (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
     observed_at TEXT NOT NULL,
     people TEXT NOT NULL,
