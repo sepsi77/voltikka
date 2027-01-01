@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 
+from . import evidence
 from .db import now
-from .text import name_key
+from .text import name_hash, name_key
 
 ERASED_TITLE = "Outreach: poistettu"
 
 
-def name_hash(name: str) -> str:
-    return hashlib.sha256(name_key(name).encode()).hexdigest()
+def resolve(conn, name: str, outlet_id: int) -> int | None:
+    """The journalist a byline at this outlet means (link_authors' identity rule), if there is one."""
+    key = name_key(name)
+    group = conn.execute("SELECT grp FROM outlets WHERE id = ?", (outlet_id,)).fetchone()[0]
+    row = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
+                       (key, outlet_id)).fetchone()
+    if row is None and group:
+        row = conn.execute(
+            "SELECT j.id FROM journalists j JOIN outlets o ON o.id = j.primary_outlet_id "
+            "WHERE j.name_key = ? AND o.grp = ? ORDER BY j.id LIMIT 1", (key, group)).fetchone()
+    return row[0] if row else None
 
 
 def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None, people: list[str],
@@ -25,19 +34,13 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
     with status possible_move and a review row; it is never merged automatically.
     """
     seen = published_at or now()
-    group = conn.execute("SELECT grp FROM outlets WHERE id = ?", (outlet_id,)).fetchone()[0]
     ids = []
     for person in people:
         key = name_key(person)
         if conn.execute("SELECT 1 FROM suppressed_names WHERE name_hash = ?", (name_hash(person),)).fetchone():
             continue
-        row = conn.execute("SELECT id FROM journalists WHERE name_key = ? AND primary_outlet_id = ?",
-                           (key, outlet_id)).fetchone()
-        if row is None and group:
-            row = conn.execute(
-                "SELECT j.id FROM journalists j JOIN outlets o ON o.id = j.primary_outlet_id "
-                "WHERE j.name_key = ? AND o.grp = ? ORDER BY j.id LIMIT 1", (key, group)).fetchone()
-        if row is None:
+        journalist_id = resolve(conn, person, outlet_id)
+        if journalist_id is None:
             others = [r[0] for r in conn.execute("SELECT id FROM journalists WHERE name_key = ?", (key,))]
             journalist_id = conn.execute(
                 "INSERT INTO journalists (full_name, name_key, primary_outlet_id, status, first_seen, last_seen) "
@@ -49,7 +52,6 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
                     "INSERT OR IGNORE INTO journalist_reviews (journalist_id, other_journalist_id, reason, created_at) "
                     "VALUES (?, ?, 'same name at another outlet', ?)", (journalist_id, other, now()))
         else:
-            journalist_id = row[0]
             conn.execute(
                 "UPDATE journalists SET first_seen = MIN(COALESCE(first_seen, ?), ?), "
                 "last_seen = MAX(COALESCE(last_seen, ?), ?) WHERE id = ?",
@@ -61,8 +63,19 @@ def link_authors(conn, article_id: int, outlet_id: int, published_at: str | None
     return ids
 
 
+def _link_waiting(conn, journalist_id: int) -> None:
+    """Link the articles whose waiting byline means this journalist, before a merge takes the row away:
+    the weekly match would not find it any more and would make the person a new journalist."""
+    name = conn.execute("SELECT full_name FROM journalists WHERE id = ?", (journalist_id,)).fetchone()[0]
+    for article_id, outlet_id in evidence.naming(conn, name):
+        if resolve(conn, name, outlet_id) == journalist_id:
+            for found in evidence.take(conn, article_id, name):
+                link_authors(conn, article_id, outlet_id, found.observed_at, found.names, found.urls, found.byline_raw)
+
+
 def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> None:
-    """Manual merge after review: move articles and contacts of drop_id to keep_id.
+    """Manual merge after review: move articles (also those that wait for the match) and contacts of
+    drop_id to keep_id.
 
     With own_transaction=False the caller holds the transaction (outlet folding)."""
     if keep_id == drop_id:
@@ -71,7 +84,8 @@ def merge(conn, keep_id: int, drop_id: int, own_transaction: bool = True) -> Non
         if not conn.execute("SELECT 1 FROM journalists WHERE id = ?", (jid,)).fetchone():
             raise KeyError(f"journalist {jid} not found")
     if own_transaction:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")   # _link_waiting reads first
+    _link_waiting(conn, drop_id)
     conn.execute("UPDATE OR IGNORE article_authors SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE contacts SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
     conn.execute("UPDATE OR IGNORE email_check_owners SET journalist_id = ? WHERE journalist_id = ?", (keep_id, drop_id))
@@ -129,6 +143,19 @@ class OutreachRunning(RuntimeError):
 # Every outreach job's run row (cli: outreach_plan_reviews, outreach_plan_pitches, outreach_send,
 # outreach_sync, outreach_tally) starts with this; the tally's per-month rows are written `ok`.
 OUTREACH_JOB_PREFIX = "outreach_"
+
+
+def suppress_name(conn, name: str, reason: str) -> None:
+    """Block a name (stored as a hash) and remove it from the bylines that wait for matching."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
+                     (name_hash(name), reason, now()))
+        evidence.remove(conn, name)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
 
 
 def delete(conn, journalist_id: int, reason: str, suppress: bool = True, force: bool = False) -> dict:
@@ -222,8 +249,14 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
     conn.executemany("INSERT INTO erasure_leftovers (kind, value, created_at) VALUES (?, ?, ?) "
                      "ON CONFLICT (kind, value) DO UPDATE SET created_at = excluded.created_at",
                      [(kind, value, stamp) for kind, value in leftovers])
-    article_ids = [r[0] for r in conn.execute(
+    # An article whose byline still waits for `press-db match` is this person's when the match would
+    # link it to them. It is anonymised like a linked one. With suppress the name also leaves every
+    # other waiting byline, because the match would not link it anywhere.
+    article_ids = list(dict.fromkeys([r[0] for r in conn.execute(
         "SELECT article_id FROM article_authors WHERE journalist_id = ?", (journalist_id,))]
+        + [article_id for article_id, outlet_id in evidence.naming(conn, name)
+           if resolve(conn, name, outlet_id) == journalist_id]))
+    evidence.remove(conn, name, None if suppress else article_ids)
     for article_id in article_ids:
         byline = conn.execute("SELECT byline_raw FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
         conn.execute("UPDATE articles SET byline_raw = ?, anonymised = 1 WHERE id = ?",

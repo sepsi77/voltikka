@@ -22,14 +22,16 @@ class Ledger:
         self.job = job
         self.cap = monthly_cap
         self._lock = threading.Lock()
+        self._thread = threading.local()
         self._pending: list[tuple] = []
-        self.counts: dict[str, int] = {}
+        self.counts: dict[str, float] = {}   # cost_* and *_cost keys hold USD
         self.errors: list[str] = []
         # kind -> [succeeded, failed] for job items: Google searches (DataForSEO), feeds, Google
         # links, articles (fetch + LLM). A kind with work and no success fails the job. Raw API call
         # flags are not used: DataForSEO "no results" (40102) and a Firecrawl fallback that fails on
         # one hard site record ok=0 without being a job failure.
         self.outcomes: dict[str, list[int]] = {}
+        self.incomplete = False   # set by fail()
         month_start = datetime.now(UTC).strftime("%Y-%m-01T00:00:00Z")
         self.spent_before = conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) FROM api_calls WHERE job = ? AND created_at >= ?",
@@ -53,9 +55,19 @@ class Ledger:
 
     # Called from any thread after a call.
     def record(self, service: str, endpoint: str, ok: bool, cost: float) -> None:
+        self._thread.spent = self.thread_spent() + cost
         with self._lock:
             self.spent_run += cost
             self._pending.append((self.run_id, self.job, service, endpoint, int(ok), cost, now()))
+
+    def thread_spent(self) -> float:
+        """USD recorded by the calling thread. The difference over one item's work is that item's cost;
+        spent_run also holds what the other threads spent meanwhile."""
+        return getattr(self._thread, "spent", 0.0)
+
+    def add_cost(self, key: str, usd: float) -> None:
+        with self._lock:
+            self.counts[key] = round(self.counts.get(key, 0) + usd, 8)
 
     def outcome(self, kind: str, ok: bool) -> None:
         with self._lock:
@@ -65,6 +77,11 @@ class Ledger:
         """Kinds of work this run did without a single success."""
         with self._lock:
             return sorted(k for k, (ok, failed) in self.outcomes.items() if failed and not ok)
+
+    def fail(self, message: str) -> None:
+        """The run did only part of its work and must end `failed`, also after successes."""
+        self.incomplete = True
+        self.error(message)
 
     def count(self, key: str, n: int = 1) -> None:
         with self._lock:

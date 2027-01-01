@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from press_db import people
+from press_db import cli, discover, people
 from press_db.bylines import is_person_name, parse
 from press_db.config import load_settings
 from press_db.contacts import pattern_email
@@ -12,8 +12,8 @@ from press_db.discover import month_windows, parse_feed, record
 from press_db.enrich import clean
 from press_db.export import journalists_csv
 from press_db.extract import extract
+from press_db.match import link_syndication
 from press_db.outlets import Outlets, sync
-from press_db.pipeline import link_syndication
 from press_db.text import fold, screen
 from press_db.urls import normalize_url
 
@@ -132,9 +132,21 @@ def test_parse_rss_and_news_sitemap():
     assert items[0]["title"] == "Pörssisähkö on kallista" and items[0]["published"] == "2026-03-01T00:00:00Z"
 
 
+@pytest.mark.parametrize("value, stored", [
+    ("2026-03-01", "2026-03-01T00:00:00Z"), ("2028-02-29", "2028-02-29T00:00:00Z"),
+    ("2026-03-06 00:00:00 +00:00", "2026-03-06T00:00:00Z"), ("2026-03-06T02:00:00+02:00", "2026-03-06T00:00:00Z"),
+    ("Fri, 06 Mar 2026 08:00:00 +0200", "2026-03-06T06:00:00Z"), ("2026-03-06 klo 8", "2026-03-06"),
+    ("2027-02-30", None), ("2027-02-29", None), ("2027-13-01", None), ("2027-02-30T10:00:00+02:00", None),
+    ("2027-02-30 klo 8", None), ("eilen", None), ("", None), (None, None),
+])
+def test_a_publication_date_that_does_not_exist_is_unknown(value, stored):
+    assert discover._date(value) == stored
+
+
 # -- enrichment validation ---------------------------------------------------------------------
 def test_clean_drops_names_not_in_text(settings):
-    result = {"is_relevant": True, "angles": ["spot_market", "made_up"], "summary_fi": "Tiivistelmä.",
+    result = {"is_relevant": True, "in_archive": True, "angles": ["spot_market", "made_up"],
+              "summary_fi": "Tiivistelmä.",
               "quoted_sources": [{"organisation": "Fingrid", "person_name": "Keksitty Henkilö", "person_title": "x"},
                                  {"organisation": None, "person_name": "Jukka Ruusunen", "person_title": "toimitusjohtaja"}],
               "competitors_mentioned": ["Fortum", "Unknown Co"], "mentions_voltikka": False,
@@ -228,7 +240,7 @@ def test_syndicated_copies_link_to_one_story(conn):
     a2, ess = _article(conn, "https://ess.fi/u/1", "ess", title="Pörssisähkö kallistuu huomenna rajusti!")
     for aid in (a1, a2):
         conn.execute("UPDATE articles SET agency_bylines = '[\"STT\"]' WHERE id = ?", (aid,))
-    assert link_syndication(conn, "electricity_prices") == 1
+    assert link_syndication(conn, "electricity_prices", now()) == 1
     assert conn.execute("SELECT syndication_of FROM articles WHERE id = ?", (a2,)).fetchone()[0] == a1
 
 
@@ -269,7 +281,7 @@ def test_google_goto_follows_redirect_and_interstitial(settings):
     assert net._follow_google("https://www.google.com/goto?url=first", client) == "https://www.kaleva.fi/x/1"
 
 
-def test_apply_stores_enrichment_and_links_authors(conn):
+def test_apply_stores_enrichment_and_match_links_authors(conn, settings):
     from press_db.extract import Extracted
     from press_db.outlets import Outlets
     from press_db.pipeline import Outcome, apply
@@ -289,6 +301,7 @@ def test_apply_stores_enrichment_and_links_authors(conn):
     apply(conn, Outlets(conn), row, o, L(), {})
     a = conn.execute("SELECT status, content_type, author_source FROM articles WHERE id = ?", (aid,)).fetchone()
     assert tuple(a) == ("enriched", "article", "jsonld")
+    assert cli.job_match(conn, settings) == "ok"
     assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE article_id = ?", (aid,)).fetchone()[0] == 1
 
 
@@ -589,14 +602,15 @@ def test_run_all_runs_every_job_then_fails(settings, monkeypatch):
     monkeypatch.setattr(cli, "job_enrich", lambda conn, s, limit=None: ran.append("enrich") or "budget_stopped")
     monkeypatch.setattr(cli, "job_contacts", lambda conn, s: ran.append("contacts") or "ok")
     monkeypatch.setattr(cli, "job_freshness", lambda conn, s: ran.append("freshness") or "ok")
+    monkeypatch.setattr(cli, "job_match", lambda conn, s: ran.append("match") or "ok")
     with pytest.raises(RuntimeError):
         cli.main(["--settings", str(settings.path), "run-all"])
-    assert ran == ["discover", "enrich", "freshness", "contacts"]
+    assert ran == ["discover", "enrich", "match", "freshness", "contacts"]
     monkeypatch.setattr(cli, "job_discover", lambda conn, s: "ok")
     assert cli.main(["--settings", str(settings.path), "run-all"]) == 1   # enrich was budget_stopped
 
 
-def test_fold_into_unenriched_article_keeps_the_enrichment(conn):
+def test_fold_into_unenriched_article_keeps_the_enrichment(conn, settings):
     from press_db.extract import Extracted
     from press_db.pipeline import Outcome, apply
 
@@ -619,6 +633,7 @@ def test_fold_into_unenriched_article_keeps_the_enrichment(conn):
     assert conn.execute("SELECT COUNT(*) FROM articles WHERE id = ?", (dup,)).fetchone()[0] == 0
     a = conn.execute("SELECT status, canonical_url, summary_fi FROM articles WHERE id = ?", (survivor,)).fetchone()
     assert tuple(a) == ("enriched", "https://yle.fi/a/74-1", "x")
+    assert cli.job_match(conn, settings) == "ok"
     assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE article_id = ?", (survivor,)).fetchone()[0] == 1
     assert conn.execute("SELECT article_id FROM article_urls WHERE url = 'https://yle.fi/a/74-1-copy'").fetchone()[0] == survivor
 
@@ -1248,7 +1263,8 @@ def test_links_voltikka_reads_hrefs_in_the_content_root():
 
 
 def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
-    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+    base = {"is_relevant": True, "in_archive": True, "angles": ["spot_market"], "summary_fi": "x",
+            "quoted_sources": [],
             "competitors_mentioned": []}
     said = clean(settings, {**base, "mentions_voltikka": True}, shown_text="Sähkön hinta nousee.",
                  byline_text="", agency_names=AGENCIES)
@@ -1261,7 +1277,8 @@ def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
 @pytest.mark.parametrize("text", ["Voltikan mukaan hinnat nousevat.", "Tiedot ovat Voltikasta.",
                                   "Kerroimme Voltikalle."])
 def test_an_inflected_voltikka_sets_the_alias_match(settings, text):
-    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+    base = {"is_relevant": True, "in_archive": True, "angles": ["spot_market"], "summary_fi": "x",
+            "quoted_sources": [],
             "competitors_mentioned": [], "mentions_voltikka": False}
     assert clean(settings, base, shown_text=text, byline_text="", agency_names=AGENCIES)["voltikka_alias_match"]
 

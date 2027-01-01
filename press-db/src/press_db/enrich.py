@@ -1,5 +1,5 @@
-"""One LLM call per article: relevance, angles, summary, quoted sources, competitor mentions, and
-(only when structured markup has no byline) the byline names. Every name the model returns must
+"""One LLM call per article: price relevance and archive inclusion, angles, summary, quoted sources,
+competitor mentions, and (only when structured markup has no byline) the byline names. Every name the model returns must
 appear in the article text it was shown, or it is dropped."""
 
 from __future__ import annotations
@@ -12,15 +12,21 @@ from .text import fold
 SYSTEM = """You analyse one Finnish or Swedish-language news article for a media-monitoring database.
 
 Topic: {topic}
-
+{archive_topic}
 Return JSON with exactly these keys:
 - "is_relevant": true only when the topic is a main subject of the article, not a passing mention.
-- "angles": list from {angles}. Use "other" only when none fits. Empty list when not relevant.
+{archive_rule}- "angles": list from {angles}. Use "other" only when none fits. Empty list when {no_angles}.
 - "summary_fi": 2-3 sentences in Finnish, written in your own words (never copy sentences), saying what the article reports.
 - "quoted_sources": list of {{"organisation": str|null, "person_name": str|null, "person_title": str|null}} for every person or organisation the article quotes or cites as a source, exactly as the article names them. Use only names and titles that appear in the text. Empty list when none.
 - "competitors_mentioned": names from {competitors} that the article mentions.
 - "mentions_voltikka": true when the article mentions Voltikka.
 {byline_rule}"""
+
+# Only for a topic with an archive_description.
+ARCHIVE_TOPIC = "\nArchive topic (wider): {description}\n"
+ARCHIVE_RULE = ('- "in_archive": true when the archive topic is a main subject of the article, not a passing mention. '
+                'Decide it separately: a story can belong to the archive topic without substantial coverage of the '
+                'topic, and then "is_relevant" is false. Always true when "is_relevant" is true.\n')
 
 BYLINE_RULE = ('- "byline_names": the names of the article\'s authors as printed in its byline (usually at the start '
                'or end of the text), exactly as written. Empty list when the text shows no byline. Never guess.')
@@ -31,7 +37,11 @@ def build_prompt(settings, *, outlet: str, title: str | None, description: str |
                  want_byline: bool) -> tuple[str, str]:
     topic = settings.topic
     system = SYSTEM.format(
-        topic=topic.description, angles=", ".join(topic.angles),
+        topic=topic.description,
+        archive_topic=ARCHIVE_TOPIC.format(description=topic.archive_description) if topic.archive_description else "",
+        archive_rule=ARCHIVE_RULE if topic.archive_description else "",
+        no_angles='both "is_relevant" and "in_archive" are false' if topic.archive_description else "not relevant",
+        angles=", ".join(topic.angles),
         competitors=", ".join(topic.competitors), byline_rule=BYLINE_RULE if want_byline else "",
     )
     parts = [f"Outlet: {outlet}", f"URL: {url}", f"Published: {published or 'unknown'}",
@@ -46,6 +56,20 @@ def build_prompt(settings, *, outlet: str, title: str | None, description: str |
     return system, "\n".join(parts)
 
 
+_JSON_TYPES = {str: "string", int: "number", float: "number", list: "array", dict: "object", type(None): "null"}
+
+
+def _flag(result: dict, key: str) -> bool:
+    """A classification must be a JSON boolean. Anything else ("false", 1, null, missing) is no answer:
+    the article fails and the next run tries it again. The error is stored, so it names only the type:
+    the value is model output and can hold a person's name or article text."""
+    value = result.get(key)
+    if not isinstance(value, bool):
+        found = _JSON_TYPES[type(value)] if key in result else "missing"
+        raise ValueError(f"LLM answer: {key} must be a boolean, got: {found}")
+    return value
+
+
 def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_names: list[str]) -> dict:
     """Validate the model output against the configured lists and the text it saw."""
     topic = settings.topic
@@ -54,9 +78,12 @@ def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_n
     def present(value: str | None) -> bool:
         return bool(value) and fold(value) in folded
 
-    relevant = bool(result.get("is_relevant"))
+    relevant = _flag(result, "is_relevant")
+    in_archive = relevant
+    if topic.archive_description:
+        in_archive = _flag(result, "in_archive") or relevant   # a price story is always in the archive
     angles = [a for a in result.get("angles") or [] if a in topic.angles]
-    if relevant and not angles:
+    if in_archive and not angles:
         angles = ["other"]
     quotes = []
     for q in result.get("quoted_sources") or []:
@@ -83,7 +110,8 @@ def clean(settings, result: dict, *, shown_text: str, byline_text: str, agency_n
             agencies += [a for a in parsed.agencies if a not in agencies]
     summary = (result.get("summary_fi") or "").strip() or None
     return {
-        "is_relevant": relevant, "angles": angles if relevant else [], "summary_fi": summary,
+        "is_relevant": relevant, "in_archive": in_archive, "angles": angles if in_archive else [],
+        "summary_fi": summary,
         "quoted_sources": quotes, "competitors_mentioned": sorted(competitors),
         "mentions_voltikka": voltikka, "voltikka_alias_match": alias, "byline_people": people, "byline_agencies": agencies,
     }

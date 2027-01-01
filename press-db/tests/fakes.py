@@ -326,9 +326,12 @@ class FakeGmail(_Server):
             return 400, self.error_body(400, "Invalid value for raw")
         raw = base64.urlsafe_b64decode(data["raw"] + "=" * (-len(data["raw"]) % 4))
         thread = data.get("threadId")
-        if thread and not any(m["threadId"] == thread for m in self.messages.values()):
+        # The message that started the thread, by storage order: a send has the real clock's time, a
+        # delivered message can have a test's fixed one, so their times do not order them.
+        first = next((m for m in self.messages.values() if m["threadId"] == thread), None) if thread else None
+        if thread and not first:
             return 404, self.error_body(404, "Requested entity was not found.")
-        if thread and _topic(self._subject(raw)) != _topic(self._subject(self.thread(thread)[0]["raw"])):
+        if first and _topic(self._subject(raw)) != _topic(self._subject(first["raw"])):
             # Like Gmail: a message joins the requested thread only when its subject matches the
             # thread's (Re:/VS: prefixes aside); otherwise it starts a new thread.
             self.subject_mismatches += 1

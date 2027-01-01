@@ -113,20 +113,30 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
         Step(["spot:fetch-neighbours"], staged=True, fetch_retry_minutes=25),
     )),
     "spot-fetch-forecast": ("spot", [at([0, 6, 12, 18], 0)], job(Step(["spot:fetch-forecast"], staged=True))),
-    # E. Journalist database (VOL-51, ../press-db): weekly on Monday after the morning chain. Google
-    # News is searched for the past week, so a weekly run misses nothing there. Every step is
-    # idempotent and independent (enrich also picks up articles that an earlier run left), so each
-    # runs even when an earlier one failed. No console.php counterpart: this job never ran there.
-    "press-db-weekly": ("press-db", [at([13], 0, weekday=1)], job(
+    # E. News archive and journalist database (VOL-51, VOL-125, ../press-db). No console.php
+    # counterpart: these jobs never ran there.
+    # Daily news, weekends included, after the morning worker window (04:00-09:00). Google News is
+    # searched for the past week, so a missed day loses nothing there. enrich runs even when discover
+    # failed: it also picks up the articles that an earlier run left.
+    "press-db-news": ("press-db", [at([9], 30)], job(
         Step(["discover"], 120, kind="press-db"),
         Step(["enrich"], 180, always=True, kind="press-db"),
+    )),
+    # Journalists, from the articles the daily runs stored: nothing is fetched or classified again.
+    # Monday's daily run can still be at work; `match` leaves what it stores later for the next week.
+    "press-db-weekly": ("press-db", [at([13], 0, weekday=1)], job(
+        # Local, short and one transaction per article, so a deploy may interrupt and repeat it.
+        Step(["match"], 10, kind="press-db"),
+        # Both also work on the authors linked earlier, so they run after a failed match.
         Step(["freshness"], 10, always=True, kind="press-db"),
         # After freshness: pattern emails follow the primary outlet that freshness may have changed.
         Step(["contacts"], 60, always=True, kind="press-db"),
         # Journalist outreach (VOL-58): this ISO week's pitch tasks, after contacts verified the
-        # addresses. Every `outreach` command is a quiet no-op (exit 0) until the outreach
-        # secrets are set (press-db AGENTS.md, agent decision D3).
-        Step(["outreach", "plan", "--pitches"], 20, always=True, kind="press-db"),
+        # addresses. It runs after a failed freshness or contacts, as before VOL-125, but not when this
+        # run's `match` failed: incomplete matching must open no new pitches. Every `outreach` command
+        # is a quiet no-op (exit 0) until the outreach secrets are set (press-db AGENTS.md, agent
+        # decision D3).
+        Step(["outreach", "plan", "--pitches"], 20, always=True, requires="match", kind="press-db"),
     )),
     # Outreach mailbox: one command, `outreach mail`, reads replies (sync) and then sends what Seppo
     # approved, in one process on one worker (VOL-58 review M10): a failed sync sends nothing,
@@ -141,9 +151,9 @@ JOBS: dict[str, tuple[str, list[ScheduleCalendarSpec], list[Step]]] = {
         Step(["outreach", "plan", "--reviews"], 20, kind="press-db"),
     )),
     # Last month's tally comment (and any month a failed run missed), days 1-10 at 10:00: a month
-    # waits (exit 0) until an ok `outreach mail` sync, an ok `discover` and a later ok article fetch
-    # without failed items all started after it ended (VOL-58 M9, V5); on day 10 it posts anyway
-    # with an `Incomplete:` line.
+    # waits (exit 0) until an ok `outreach mail` sync, an ok `discover`, a later ok article fetch
+    # without failed items and a later ok `match` all started after it ended (VOL-58 M9, V5;
+    # VOL-125); on day 10 it posts anyway with an `Incomplete:` line.
     "outreach-tally": ("press-db", [at([10], 0, day=list(range(1, 11)))], job(
         Step(["outreach", "tally"], 10, kind="press-db"),
     )),

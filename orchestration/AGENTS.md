@@ -57,19 +57,23 @@ scheduler would run its `contracts:complete-import`).
   outside workflow code (it fails the workflow, visible only in the Temporal UI).
 - Command kind `press-db` (`Step.kind`, `activities._argv`): `python -m press_db.cli <args>`, the
   journalist database of VOL-51 (`../press-db/AGENTS.md`, "Production"). Its jobs, all in group
-  `press-db`: `press-db-weekly` (Monday 13:00; its last step `outreach plan --pitches`) and the
+  `press-db`: `press-db-news` (daily 09:30: `discover`, then `enrich` as an `always` step),
+  `press-db-weekly` (Monday 13:00: `match`, `freshness`, `contacts`, then `outreach plan --pitches`,
+  which has `requires="match"`: it runs after a failed `freshness` or `contacts`, but not when this run's
+  `match` failed; VOL-125) and the
   journalist outreach jobs of VOL-58: `outreach-mail` (09:00, 13:00, 17:00: one step `outreach
   mail`, which runs sync and then send in one process on one worker and sends nothing after a
   failed sync (VOL-58 review M10); not interruptible, because send is claim-based),
   `outreach-reviews` (08:30 on days 1–10; `at(day=[...])` takes a list of days)
-  and `outreach-tally` (10:00 on days 1–10; the command waits, exit 0, until a sync and an article
-  fetch ran after the month ended: VOL-58 review M9). The outreach commands exit 0 as a no-op until the
+  and `outreach-tally` (10:00 on days 1–10; the command waits, exit 0, until a sync, an article
+  fetch and then a `match` ran after the month ended: VOL-58 review M9, VOL-125). The outreach commands exit 0 as a no-op until the
   worker's outreach secrets are set. The group has no `console.php` counterpart (never ran in the
   web scheduler), so `test_console_groups.py` compares artisan steps only and the group is not in
   `TEMPORAL_SCHEDULE_GROUPS`. **The cut-over procedure below does not apply to it:** deploy the
   worker role, then `--apply --group press-db` (both need the user's approval); no web change.
   Rollback: pause or delete its schedules with the `temporal` CLI. See `../press-db/AGENTS.md`,
-  "Release procedure for the press-db group".
+  "Release procedure for the press-db group" (VOL-125 needs both steps in one window: "Release of the
+  news archive").
 - `schedules.py`: creates or updates the Temporal Schedules; prints the plan without `--apply`.
   `JOBS` is the table of every phase 2 job (Helsinki times, steps, group); `--group
   collectors|maintenance|spot|morning|s-forecast|press-db` or `--only <id>` selects schedules for the

@@ -1,5 +1,6 @@
 """fetch_and_enrich: fetch each new article, extract metadata and byline, enrich with one LLM call,
-store the result, link journalists, then link syndicated copies.
+and store the result. The authors wait as private evidence (evidence.py) until the weekly match.py
+links journalists and syndicated copies.
 
 Workers do network work only (fetch, extract, LLM); the main thread does every database write.
 Full article text stays in memory for the duration of one article and is never stored.
@@ -10,19 +11,18 @@ from __future__ import annotations
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
 
+from . import evidence
 from .apis import LLM
 from .bylines import is_person_name
-from .db import jdump, jload, now
+from .db import jdump, now
 from .discover import _date as iso_utc
 from .enrich import build_prompt, clean
 from .extract import Extracted, extract
 from .ledger import BudgetExceeded
 from .net import FetchError, Net, RobotsDisallowed, RobotsUnavailable
 from .outlets import Outlets
-from .people import link_authors
-from .text import fold, similarity
+from .text import fold
 from .urls import normalize_url
 
 
@@ -55,6 +55,8 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     if limit:
         sql += " LIMIT ?"
         params.append(int(limit))
+        # Also when the limit left nothing out: such a run never proves a month complete (outreach_tally).
+        ledger.count("limited")
     if retry_no_author:
         # Re-read relevant pages that were fetched but gave no byline (after a selector fix).
         conn.execute("UPDATE articles SET status = 'new', attempts = 0 WHERE topic = ? AND status = 'enriched' "
@@ -63,6 +65,16 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     rows = [dict(r) for r in conn.execute(sql, params)]
 
     def work(row: dict) -> Outcome:
+        before, kind = ledger.thread_spent(), "failed"
+        try:
+            out = fetch_and_classify(row)
+            if not out.retry:
+                kind = _class(out.enriched)
+            return out
+        finally:   # a failed article (retried later) has a cost too
+            ledger.add_cost(f"cost_{kind}", ledger.thread_spent() - before)
+
+    def fetch_and_classify(row: dict) -> Outcome:
         outlet = outlets.get(row["outlet_id"])
         cfg = outlet["config"]
         out = Outcome(row["id"])
@@ -146,10 +158,16 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
                 pending = {f: r for f, r in pending.items() if not f.cancelled() and not f.done()}
                 wait(pending)
                 pending = {}
-    link_syndication(conn, settings.topic.key)
     if stopped:
         ledger.error(stopped)
         raise BudgetExceeded(stopped)
+
+
+def _class(enriched: dict) -> str:
+    """The ledger's article classes: relevant (a price story), archive_only or unrelated."""
+    if enriched["is_relevant"]:
+        return "relevant"
+    return "archive_only" if enriched.get("in_archive") else "unrelated"
 
 
 def _enriched_this_run(conn, row: dict) -> str | None:
@@ -179,7 +197,9 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
                          (normalize_url(url), row["id"]))
         ledger.count("head_only_after_alias_enriched")
         return True
-    conn.execute("BEGIN")
+    # The write lock comes before the suppression check below: a name suppressed or erased during
+    # the run is either seen here or redacted from the stored evidence afterwards.
+    conn.execute("BEGIN IMMEDIATE")
     article_id = row["id"]
     canonical = row["canonical_url"]
     if o.ext:
@@ -225,29 +245,37 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     guest = content_type != "article"
     if guest:
         ledger.count(f"content_{content_type}")
+    waits = relevant and not guest   # its byline goes to the article through evidence.add
+    read_at = now()
     conn.execute(
         """UPDATE articles SET canonical_url = ?, outlet_id = ?, title = ?, description = ?, published_at = ?,
            status = 'enriched', attempts = attempts + 1, fetch_method = ?, fetch_error = ?, author_source = ?,
            byline_raw = ?, agency_bylines = ?, is_relevant = ?, angles = ?, summary_fi = ?,
            mentions_voltikka = ?, competitors_mentioned = ?, llm_scope = ?, enriched_at = ?, content_type = ?,
-           voltikka_alias_match = ?, links_voltikka = ?
+           voltikka_alias_match = ?, links_voltikka = ?, in_archive = ?
            WHERE id = ?""",
         (canonical, outlet_id, o.title, (o.description or "")[:600] or None, o.published_at, o.fetch_method,
-         o.error, author_source, byline_raw if relevant else None, jdump(agencies), int(relevant),
+         o.error, author_source, byline_raw if relevant and guest else None, jdump(agencies), int(relevant),
          jdump(e["angles"]), e["summary_fi"], int(e["mentions_voltikka"]), jdump(e["competitors_mentioned"]),
-         o.llm_scope, now(), content_type, _flag(e.get("voltikka_alias_match")), _links(o), article_id),
+         o.llm_scope, read_at, content_type, _flag(e.get("voltikka_alias_match")), _links(o),
+         int(relevant or bool(e.get("in_archive"))), article_id),
     )
     conn.execute("DELETE FROM quoted_sources WHERE article_id = ?", (article_id,))
     if relevant:
         conn.executemany(
             "INSERT INTO quoted_sources (article_id, organisation, person_name, person_title) VALUES (?, ?, ?, ?)",
             [(article_id, q["organisation"], q["person_name"], q["person_title"]) for q in e["quoted_sources"]])
-        if not guest:
-            link_authors(conn, article_id, outlet_id, o.published_at, people,
-                         ext.author_urls if ext else {}, byline_raw)
+    if waits:
+        urls = ext.author_urls if ext else {}
+        evidence.add(conn, article_id, evidence.Reading(
+            o.published_at or read_at, [{"name": name, "url": urls.get(name)} for name in people], byline_raw))
+    else:
+        evidence.drop(conn, article_id)
     conn.execute("COMMIT")
     ledger.count("enriched")
-    ledger.count("relevant" if relevant else "not_relevant")
+    ledger.count(_class(e))
+    if not relevant:
+        ledger.count("not_relevant")
     return True
 
 
@@ -276,7 +304,7 @@ def classify(content_types: dict, title: str | None, url: str) -> str:
 
 def reclassify(conn, settings) -> dict:
     """Re-map outlets and apply settings.content_types to stored articles (after config edits).
-    Non-article pages lose their author links;
+    Non-article pages lose their author links and waiting byline evidence;
     a journalist left with no article at all is removed (their rows came only from such pages).
 
     A journalist with an outreach conversation is never hard-deleted here (VOL-58 review M1):
@@ -300,6 +328,7 @@ def reclassify(conn, settings) -> dict:
             changed += 1
         if kind != "article":
             conn.execute("DELETE FROM article_authors WHERE article_id = ?", (r["id"],))
+            evidence.drop(conn, r["id"])
     outreach = "SELECT journalist_id FROM outreach_threads WHERE journalist_id IS NOT NULL"
     kept = {r[0] for r in conn.execute(outreach)}
     for j in conn.execute("SELECT id, full_name, status FROM journalists").fetchall():
@@ -346,54 +375,3 @@ def _clean_names(conn) -> int:
                          (clean, name_key(clean), j["id"]))
         fixed += 1
     return fixed
-
-
-def link_syndication(conn, topic: str) -> int:
-    """Link syndicated copies to one canonical article (the earliest found).
-
-    A pair is a copy when titles are at least 90 % similar, publication dates are at most one day
-    apart, and the bylines agree: the same people, or the same agency when neither names a person,
-    or no byline on either side with titles at least 97 % similar. Every copy keeps its own URL and
-    outlet; syndication_of points to the canonical one.
-    """
-    rows = [dict(r) for r in conn.execute(
-        "SELECT a.id, a.title, a.published_at, a.agency_bylines, a.syndication_of, "
-        "(SELECT group_concat(journalist_id) FROM (SELECT journalist_id FROM article_authors "
-        " WHERE article_id = a.id ORDER BY journalist_id)) AS people "
-        "FROM articles a WHERE a.topic = ? AND a.status = 'enriched' AND a.title IS NOT NULL "
-        "AND a.published_at IS NOT NULL ORDER BY a.id", (topic,))]
-    by_day: dict[str, list[dict]] = {}
-    for r in rows:
-        by_day.setdefault(r["published_at"][:10], []).append(r)
-    linked = 0
-    for r in rows:
-        if r["syndication_of"]:
-            continue
-        day = datetime.fromisoformat(r["published_at"][:10])
-        for delta in (-1, 0, 1):
-            for other in by_day.get((day + timedelta(days=delta)).date().isoformat(), []):
-                if other["id"] >= r["id"] or other["syndication_of"] == r["id"]:
-                    continue
-                if not _same_story(r, other):
-                    continue
-                root = other["syndication_of"] or other["id"]
-                conn.execute("UPDATE articles SET syndication_of = ? WHERE id = ?", (root, r["id"]))
-                r["syndication_of"] = root
-                linked += 1
-                break
-            if r["syndication_of"]:
-                break
-    return linked
-
-
-def _same_story(a: dict, b: dict) -> bool:
-    sim = similarity(a["title"], b["title"])
-    if sim < 0.9:
-        return False
-    if a["people"] or b["people"]:
-        return a["people"] == b["people"]
-    agencies_a = {fold(x) for x in jload(a["agency_bylines"], [])}
-    agencies_b = {fold(x) for x in jload(b["agency_bylines"], [])}
-    if agencies_a or agencies_b:
-        return agencies_a == agencies_b
-    return sim >= 0.97

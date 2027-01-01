@@ -27,6 +27,8 @@ class Topic:
     competitors: dict[str, list[str]]
     own_brand: list[str]
     agencies: list[str]
+    archive_description: str = ""   # empty: the archive holds only what description covers
+    broad_queries: dict[str, list[str]] = field(default_factory=dict)   # daily window only
 
 
 @dataclass
@@ -106,15 +108,16 @@ def load_settings(path: str | Path | None = None) -> Settings:
 
 
 def _topic(t: dict, settings_raw: dict) -> Topic:
-    queries = t["queries"]
-    limit = settings_raw.get("max_queries")
-    if limit:
-        queries = {lang: qs[:limit] for lang, qs in queries.items()}
+    limit = settings_raw.get("max_queries") or None
+
+    def limited(queries: dict | None) -> dict[str, list[str]]:
+        return {lang: qs[:limit] for lang, qs in (queries or {}).items()}
+
     return Topic(
         key=t["key"],
         name=t["name"],
         description=t["description"].strip(),
-        queries=queries,
+        queries=limited(t["queries"]),
         site_query=t.get("site_query", {}),
         strong=[re.compile(p) for p in t["keywords"]["strong"]],
         weak=[re.compile(p) for p in t["keywords"].get("weak", [])],
@@ -122,4 +125,6 @@ def _topic(t: dict, settings_raw: dict) -> Topic:
         competitors=t.get("competitors", {}),
         own_brand=t.get("own_brand", []),
         agencies=t.get("agencies", []),
+        archive_description=(t.get("archive_description") or "").strip(),
+        broad_queries=limited(t.get("broad_queries")),
     )

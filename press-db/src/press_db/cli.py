@@ -6,8 +6,8 @@ import argparse
 import sqlite3
 import sys
 
-from . import (contacts, discover, export, outreach, outreach_mail, outreach_sync, outreach_tally, people, pipeline,
-               report, scoring)
+from . import (contacts, discover, export, match, news, outreach, outreach_mail, outreach_sync, outreach_tally,
+               people, pipeline, report, scoring)
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
@@ -28,6 +28,10 @@ def _job(conn, settings, name: str, fn) -> str:
             # One bad item never stops a job, but a job whose every call or item failed is a failure.
             status = "failed"
             ledger.error("nothing succeeded: " + ", ".join(failed))
+            if failed == ["google_broad_search"] and not ledger.incomplete:
+                ledger.count(discover.PRICE_NEWS_COMPLETE)
+        if ledger.incomplete:
+            status = "failed"   # the job has named the reason itself
     except BudgetExceeded as exc:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
@@ -75,6 +79,10 @@ def job_backfill(conn, settings, months: int, google: bool = True, archives: boo
 def job_enrich(conn, settings, limit=None, retry_no_author=False) -> str:
     return _job(conn, settings, "fetch_and_enrich",
                 lambda ledger: pipeline.fetch_and_enrich(conn, settings, ledger, limit, retry_no_author))
+
+
+def job_match(conn, settings) -> str:
+    return _job(conn, settings, "match", lambda ledger: match.run(conn, settings, ledger))
 
 
 def job_contacts(conn, settings) -> str:
@@ -148,16 +156,21 @@ def main(argv=None) -> int:
     b.add_argument("--months", type=int)
     b.add_argument("--no-google", action="store_true")
     b.add_argument("--no-archives", action="store_true")
-    e = sub.add_parser("enrich", help="fetch_and_enrich: fetch, extract, LLM-enrich and link journalists")
-    e.add_argument("--limit", type=int)
+    e = sub.add_parser("enrich", help="daily, after discover: fetch_and_enrich (fetch, extract and LLM-enrich)")
+    e.add_argument("--limit", type=int, help="at most this many articles (the monthly tally does not count such a run)")
     e.add_argument("--retry-no-author", action="store_true",
                    help="re-read relevant fetched articles that have no byline (after a selector fix)")
+    sub.add_parser("match", help="weekly, before freshness; local: link waiting bylines to journalists, group "
+                                "syndicated copies")
     sub.add_parser("reclassify", help="apply content_types to stored articles (after editing them)")
-    sub.add_parser("contacts", help="weekly contact enrichment")
-    sub.add_parser("freshness", help="monthly: primary outlet, inactive status, topic scores")
-    r = sub.add_parser("run-all", help="discover → enrich → freshness → contacts (add --backfill on a first run)")
+    sub.add_parser("contacts", help="weekly, after freshness: contact enrichment")
+    sub.add_parser("freshness", help="weekly, after match: primary outlet, inactive status, topic scores")
+    r = sub.add_parser("run-all", help="discover → enrich → match → freshness → contacts (add --backfill on a first run)")
     r.add_argument("--backfill", action="store_true")
     r.add_argument("--limit", type=int)
+    n = sub.add_parser("news", help="read-only: archive articles enriched in [since, until) as JSON Lines on stdout")
+    n.add_argument("--since", required=True, type=news.bound, metavar="UTC", help="YYYY-MM-DDTHH:MM:SSZ, included")
+    n.add_argument("--until", required=True, type=news.bound, metavar="UTC", help="YYYY-MM-DDTHH:MM:SSZ, not included")
     x = sub.add_parser("export", help="CSV of journalists (suppression list applied)")
     x.add_argument("--out", required=True)
     x.add_argument("--min-articles", type=int, default=3)
@@ -212,8 +225,12 @@ def main(argv=None) -> int:
     osub.add_parser("sync", help="read replies, opt-outs and bounces from the outreach mailbox; follow-ups, closing")
     osub.add_parser("tally", help="monthly tally comment on the Task Buddy task \"Outreach tally\"")
     args = p.parse_args(argv)
+    if args.cmd == "news" and args.since > args.until:
+        p.error("news: --since is later than --until")
 
     settings = load_settings(args.settings)
+    if args.cmd == "news":
+        return news.run(settings.database, args.since, args.until)   # read only: no migration, sync or ledger
     if args.cmd == "outreach" and (missing := outreach.missing_config(settings)):
         # Before the mailbox and Task Buddy setup: a scheduled step is a quiet no-op, not a failure.
         print(f"outreach {args.outreach_cmd}: skipped (not configured: {', '.join(missing)})")
@@ -240,6 +257,8 @@ def main(argv=None) -> int:
                                      google=not args.no_google, archives=not args.no_archives))
     elif args.cmd == "enrich":
         statuses.append(job_enrich(conn, settings, args.limit, args.retry_no_author))
+    elif args.cmd == "match":
+        statuses.append(job_match(conn, settings))
     elif args.cmd == "reclassify":
         print(pipeline.reclassify(conn, settings))
     elif args.cmd == "contacts":
@@ -248,7 +267,8 @@ def main(argv=None) -> int:
         statuses.append(job_freshness(conn, settings))
     elif args.cmd == "run-all":
         jobs = [lambda: job_discover(conn, settings), lambda: job_enrich(conn, settings, args.limit),
-                lambda: job_freshness(conn, settings), lambda: job_contacts(conn, settings)]
+                lambda: job_match(conn, settings), lambda: job_freshness(conn, settings),
+                lambda: job_contacts(conn, settings)]
         if args.backfill:
             jobs.insert(0, lambda: job_backfill(conn, settings, int(settings.get("backfill.months", 12))))
         first_exc = None
@@ -300,8 +320,7 @@ def main(argv=None) -> int:
                          (args.email.strip().lower(), args.reason, now()))
             print(f"suppressed {args.email}")
         if args.name:
-            conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
-                         (people.name_hash(args.name), args.reason, now()))
+            people.suppress_name(conn, args.name, args.reason)
             print("suppressed the name (stored as a hash)")
     elif args.cmd == "mark-email":
         result, raw = ("invalid", "bounced") if args.bounced else ("valid", "delivered")
@@ -337,8 +356,11 @@ def main(argv=None) -> int:
         # still exits non-zero when either failed.
         print(f"{sched['discover_and_enrich']} {cmd} discover >> data/cron.log 2>&1; d=$?; "
               f"{cmd} enrich >> data/cron.log 2>&1; e=$?; exit $((d || e))")
-        print(f"{sched['contacts']} {cmd} contacts >> data/cron.log 2>&1")
-        print(f"{sched['freshness']} {cmd} freshness >> data/cron.log 2>&1")
+        # One line, because the order matters: each step reads what the step before it wrote. Like the
+        # line above, every step runs and the line exits non-zero when any failed.
+        print(f"{sched['match_freshness_contacts']} {cmd} match >> data/cron.log 2>&1; m=$?; "
+              f"{cmd} freshness >> data/cron.log 2>&1; f=$?; "
+              f"{cmd} contacts >> data/cron.log 2>&1; c=$?; exit $((m || f || c))")
     # A job that ended failed or budget_stopped exits non-zero (one Sentry Issue in production).
     return 1 if any(s != "ok" for s in statuses) else 0
 

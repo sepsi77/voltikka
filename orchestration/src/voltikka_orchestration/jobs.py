@@ -84,6 +84,9 @@ class Step:
     timeout_minutes: int = 30
     # Run even when an earlier step failed (for example backup:monitor after backup:run).
     always: bool = False
+    # The command (args[0]) of an earlier step of the same run that must have succeeded, also for an
+    # `always` step; else this step is skipped. A job started before this field has no requirement.
+    requires: str | None = None
     # The command sends its own Sentry Issue when it exits non-zero (spot:fetch, futures:fetch-eex,
     # contracts:fetch, contracts:complete-import). Other commands relied on the scheduler failure
     # listener, which does not run here, so the workflow reports them. A lost or timed-out attempt
@@ -185,12 +188,14 @@ def store_step(step: Step, reference: dict[str, str]) -> Step:
 
 async def run_steps(name: str, steps: list[Step], day: str | None = None) -> list[StepOutcome]:
     """Run the steps in order. A failure skips later steps except `always` steps, and sends one
-    Issue unless the command has already reported it. With `day`, a step that would start after that
+    Issue unless the command has already reported it. A step is also skipped when the step it
+    `requires` did not succeed in this run. With `day`, a step that would start after that
     Helsinki date has passed fails (`DatePassed`) before PHP starts."""
     outcomes: list[StepOutcome] = []
     failed = False
     for step in steps:
-        if failed and not step.always:
+        unmet = step.requires and not any(o.command == step.requires and o.status == "succeeded" for o in outcomes)
+        if unmet or (failed and not step.always):
             outcomes.append(StepOutcome(step.args[0], "skipped"))
             continue
         outcome = await run_step(name, step, day)

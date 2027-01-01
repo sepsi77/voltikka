@@ -20,7 +20,9 @@ from .outlets import Outlets
 from .text import screen
 from .urls import normalize_url, slug_text
 
-RESOLVE_RETRY_DAYS = 9   # production runs weekly; 9 days gives a failed link one more run
+# A failed link is tried again in every run for 9 days. The tries go straight to Google and cost
+# nothing; the span outlasts a week without a working run.
+RESOLVE_RETRY_DAYS = 9
 
 SCREEN_SYSTEM = (
     "You screen news headlines for a media-monitoring database. Topic:\n{topic}\n\n"
@@ -29,6 +31,12 @@ SCREEN_SYSTEM = (
     "topic; reject items where the topic would only be a passing mention. "
     'Answer with JSON: {{"relevant": [list of item numbers]}}.'
 )
+
+
+# Count of a run that is `failed` only because every wider archive search failed. The failure stays visible
+# (status, exit code, Sentry Issue), but the outreach tally accepts the run like an `ok` one. As in an `ok`
+# run, some of the price searches, feeds or links can have failed, but no kind of them failed completely.
+PRICE_NEWS_COMPLETE = "price_news_complete"
 
 
 # -- recording ------------------------------------------------------------------------------
@@ -46,10 +54,13 @@ def record(conn, topic: str, source: str, detail: str, url: str, title: str | No
 # -- Google News ----------------------------------------------------------------------------
 def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], depth: int,
                 site_queries: bool = False, outlets: Outlets | None = None) -> None:
-    """windows: list of (label, tbs) pairs; tbs None means no date filter."""
+    """windows: list of (label, tbs) pairs; tbs None means no date filter. The topic's broad queries
+    run only in the daily window: a backfill covers the price queries alone."""
     gn = GoogleNews(settings, ledger)
     topic = settings.topic
-    jobs: list[tuple[str, str, bool]] = [(q, lang, False) for lang, qs in topic.queries.items() for q in qs]
+    # (query, language, kind): narrow (the topic's queries), broad or site.
+    jobs: list[tuple[str, str, str]] = [(q, lang, "narrow") for lang, qs in topic.queries.items() for q in qs]
+    jobs += [(q, lang, "broad") for lang, qs in topic.broad_queries.items() for q in qs]
     if site_queries and outlets:
         seen = set()
         for o in outlets.core():
@@ -58,24 +69,31 @@ def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], d
                 continue
             seen.add(domain)
             lang = o.get("language") or "fi"
-            jobs.append((f"site:{domain} {topic.site_query.get(lang, topic.site_query.get('fi'))}", lang, True))
+            jobs.append((f"site:{domain} {topic.site_query.get(lang, topic.site_query.get('fi'))}", lang, "site"))
+
     def call(args):
-        (label, tbs), (query, lang, site) = args
-        search = gn.search_site if site else gn.search
+        (label, tbs), (query, lang, kind) = args
+        search = gn.search_site if kind == "site" else gn.search
+        before = ledger.thread_spent()
         try:
-            return label, query, site, search(query, lang, depth, tbs), None
+            return label, query, kind, search(query, lang, depth, tbs), None
         except ApiError as exc:   # one failed search must not stop the others
-            return label, query, site, [], exc
+            return label, query, kind, [], exc
+        finally:
+            ledger.add_cost(f"google_{kind}_cost", ledger.thread_spent() - before)
 
     done = {r[0] for r in conn.execute("SELECT detail FROM search_log")}
     work = [(w, j) for w in windows for j in jobs
-            if w[0] == "daily" or f"{j[0]} [{w[0]}]" not in done]
+            if w[0] == "daily" or (j[2] != "broad" and f"{j[0]} [{w[0]}]" not in done)]
     with ThreadPoolExecutor(max_workers=int(settings.get("google_news.parallel_calls", 8))) as pool:
         futures = [pool.submit(call, w) for w in work]
         for n, fut in enumerate(futures, 1):
-            label, query, site, items, exc = fut.result()   # BudgetExceeded propagates and stops the job
-            ledger.count("google_site_calls" if site else "google_calls")
-            ledger.outcome("google_search", exc is None)
+            label, query, kind, items, exc = fut.result()   # BudgetExceeded propagates and stops the job
+            ledger.count(f"google_{kind}_calls")
+            if kind != "site":
+                ledger.count("google_calls")
+            # Apart: a broad search that works must not hide that every price search failed.
+            ledger.outcome("google_broad_search" if kind == "broad" else "google_search", exc is None)
             if exc is not None:
                 ledger.count("google_errors")
                 ledger.error(f"{query} [{label}]: {exc}")
@@ -86,6 +104,7 @@ def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], d
                 if record(conn, topic.key, "query", f"{query} [{label}]", item["url"], item.get("title"),
                           item.get("snippet"), ts, item.get("source") or item.get("domain")):
                     ledger.count("google_items_new")
+                    ledger.count(f"google_{kind}_items_new")
             if label != "daily":
                 conn.execute("INSERT OR REPLACE INTO search_log (detail, items, done_at) VALUES (?, ?, ?)",
                              (f"{query} [{label}]", len(items), now()))
@@ -270,7 +289,7 @@ def screen_pending(conn, settings, ledger, llm) -> None:
         else:
             conn.execute("UPDATE discoveries SET screen = 'no_match' WHERE id = ?", (row["id"],))
     size = int(settings.get("llm.screen_batch_size", 60))
-    system = SCREEN_SYSTEM.format(topic=topic.description)
+    system = SCREEN_SYSTEM.format(topic=topic.archive_description or topic.description)
     for start in range(0, len(weak), size):
         batch = weak[start:start + size]
         lines = []
@@ -295,8 +314,8 @@ def promote(conn, settings, ledger, net: Net, outlets: Outlets) -> None:
     and date, so only one of those links is resolved and the rest reuse its article.
     """
     topic = settings.topic
-    # A failed resolution is retried for RESOLVE_RETRY_DAYS after its first failure, which spans the
-    # next weekly run. (Rows that failed before resolve_failed_at existed count from found_at.)
+    # A failed resolution is retried in every run for RESOLVE_RETRY_DAYS after its first failure.
+    # (Rows that failed before resolve_failed_at existed count from found_at.)
     rows = conn.execute(
         "SELECT * FROM discoveries WHERE topic = ? AND article_id IS NULL AND screen IN ('strong', 'llm_yes') "
         "AND (resolve_error IS NULL "
@@ -385,7 +404,7 @@ def _date(value: str | None) -> str | None:
         return None
     value = value.strip()
     if len(value) == 10 and value[4] == "-":
-        return value + "T00:00:00Z"
+        return value + "T00:00:00Z" if _exists(value) else None
     if len(value) >= 25 and value[10] == " ":   # DataForSEO: "2026-03-06 00:00:00 +00:00"
         value = value[:10] + "T" + value[11:19] + value[20:]
     try:
@@ -395,4 +414,13 @@ def _date(value: str | None) -> str | None:
     try:
         return parsedate_to_datetime(value).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (TypeError, ValueError):
-        return value[:10] if len(value) >= 10 and value[4] == "-" else None
+        return value[:10] if len(value) >= 10 and value[4] == "-" and _exists(value[:10]) else None
+
+
+def _exists(day: str) -> bool:
+    """False for a date that no calendar has, such as 2027-02-30."""
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return False
+    return True

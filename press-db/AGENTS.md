@@ -8,10 +8,21 @@ personal data that must not enter the site database, its local production snapsh
 
 ## Production (since 2026-12-05)
 
-- Runs in the Temporal worker role (`orchestration/`): Schedule `press-db-weekly` (group
-  `press-db`, Monday 13:00 Helsinki) runs `discover`, `enrich`, `freshness`, `contacts` as
+- Runs in the Temporal worker role (`orchestration/`, Schedule group `press-db`, Helsinki time) as
   `python -m press_db.cli` steps (command kind `press-db`). The image installs the package as a
-  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`.
+  path dependency of `orchestration/` and copies `config/` to `/opt/press-db/config`. Two Schedules
+  collect and process (VOL-125; the code has them, production gets them with the release below):
+  - `press-db-news`, daily 09:30, weekends included: `discover`, then `enrich` (`always`, so it also
+    reads earlier articles after a failed discovery). News is in the archive after this run.
+  - `press-db-weekly`, Monday 13:00: `match`, `freshness`, `contacts`, then `outreach plan
+    --pitches`. It fetches and classifies no article. `freshness` and `contacts` run after a failed
+    `match`, and the pitches after a failed `freshness` or `contacts`, as before VOL-125. Only a failed `match`
+    **of the same run** skips the pitches (`Step.requires`; plan VOL-125: incomplete matching opens no new
+    pitches). It looks at no stored run.
+  - Monday's daily run can still be at work at 13:00. That is safe: `match` has a cutoff, and every
+    writer waits for SQLite's lock (60 s). A transaction that reads before it writes must start with
+    `BEGIN IMMEDIATE`; a plain `BEGIN` fails at once when the other run commits in between
+    (`scoring.run` did until VOL-125).
 - The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
   (`PRESS_DB_DATABASE`, set in the Dockerfile). Only the worker writes it. The web role reads it
   through the Laravel connection `press` for the read-only Filament page "Toimittajat"
@@ -31,27 +42,86 @@ personal data that must not enter the site database, its local production snapsh
   `voltikka-bouncer-api-key`); `OPENROUTER_API_KEY` is the site's. No Decodo in production: the
   fetcher skips it without credentials.
 - **Outreach schedules (VOL-58, group `press-db`):** `press-db-weekly` ends with `outreach plan
-  --pitches` (`always`); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
+  --pitches` (skipped when that run's `match` failed, see above); `outreach-mail` 09:00/13:00/17:00 runs one step, `outreach mail`: sync,
   then send in **one process on one worker** (VOL-58 review M10; `cli.job_outreach_mail`). Sync
   takes `approved` off when a reply arrived, so a sync that does not end ok sends nothing and the
   command exits non-zero; the step is not interruptible, so a deploy drain lets it finish its claims;
   `outreach-reviews` 08:30 on days 1–10 (`outreach plan --reviews`); `outreach-tally` 10:00 on
-  days 1–10 (a month waits until a sync, an article discovery and a clean article fetch ran after
-  it: review M9, V5; on day 10 it posts anyway with an `Incomplete:` line). Mail goes
+  days 1–10 (a month waits until a sync, an article discovery, a clean article fetch and then a
+  `match` ran after it: review M9, V5, VOL-125; on day 10 it posts anyway with an `Incomplete:` line). Mail goes
   out only for a task Seppo labelled `approved`.
-- **Release procedure for the press-db group (review M12).** `press-db` is a Temporal-only group: it
-  never ran in `laravel/routes/console.php`, so it is **not** a `TEMPORAL_SCHEDULE_GROUPS` group and
-  the web role needs no change or deploy for it (the generic group cut-over in
-  `orchestration/AGENTS.md` does not apply). (1) Deploy the worker role with the new image
-  (`scripts/deploy-image.sh --role worker <TAG>`; a production deploy: the user's approval; not
-  04:00–09:00 Helsinki). (2) Print the plan, `python -m voltikka_orchestration.schedules --group
-  press-db`, then apply it, `… --apply --group press-db` (a production schedule change: the user's
-  approval). Apply again whenever a release changes a press-db schedule (the tally's moved from
-  the 1st at 08:00 to days 1–10 at 10:00 in VOL-58 F1c); an apply replaces whole schedules.
-  Rollback: pause the group's schedules (`temporal schedule toggle --pause --schedule-id <id>` for
-  `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
-  (`temporal schedule delete --schedule-id <id>`), then deploy the earlier worker image if needed.
-  `schedules.py` has no delete; an apply of the earlier code recreates the earlier schedules.
+- **Release procedure for the press-db group (review M12).** This is the one procedure; the README points
+  here. `press-db` is a Temporal-only group: it never ran in `laravel/routes/console.php`, so it is
+  **not** a `TEMPORAL_SCHEDULE_GROUPS` group and the web role needs no change or deploy for it (the
+  generic group cut-over in `orchestration/AGENTS.md` does not apply).
+  1. Deploy the worker role with the new image (`scripts/deploy-image.sh --role worker <TAG>`; a
+     production deploy: the user's approval; not 04:00–09:00 Helsinki).
+  2. When the release changes a press-db schedule, print the plan **inside the worker container of that
+     image** (the virtual environment is not on PATH, and a plain `python` has neither the package nor the
+     production settings):
+     `kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m voltikka_orchestration.schedules --group press-db'`.
+     Every line must show namespace `voltikka-prod-vps.lw6f1` and the task queue that the running
+     schedules use.
+  3. Run the same command with `--apply` (a production schedule change: the user's approval). An apply
+     replaces whole schedules, so it also resumes a paused one.
+  4. Neither command prints the steps. Read them in the Temporal UI or with
+     `temporal schedule describe --schedule-id <id>`.
+  - Rollback: pause the group's schedules (`temporal schedule toggle --pause --schedule-id <id>` for
+    `press-db-news`, `press-db-weekly`, `outreach-mail`, `outreach-reviews`, `outreach-tally`) or delete them
+    (`temporal schedule delete --schedule-id <id>`), then deploy the earlier worker image if needed.
+    `schedules.py` has no delete; an apply from the earlier image recreates the earlier schedules.
+- **Release of the news archive (VOL-125, migration 008): worker, migration and schedules in one window.**
+  The steps above, with these additions. Ask for the approval of the worker deploy **together with
+  migration 008 and the outlet sync** (step 3 says what they write), because any press-db command on the
+  new image, also an outreach job, runs them. The schedule apply has its own approval.
+  `check-release-migrations.sh` does not read press-db migrations (`scripts/AGENTS.md`).
+  1. **Choose Tuesday to Sunday, after that day's 09:30 run has ended (before the first release: after
+     09:30) and not around an outreach job** (09:00, 13:00, 17:00; on days 1–10 also 08:30 and 10:00). The
+     same holds for a rollback. Not on Monday: the earlier image reads the news at 13:00 and this one at
+     09:30, so a change between the two skips that day's ingestion, or on a rollback pays for it twice.
+  2. **Check that no `press-db-weekly` workflow is open** (running or retrying; Temporal UI, or
+     `temporal workflow list`). An open workflow keeps the steps it started with: on the new image it
+     would run `enrich` without `match` and still plan that week's pitches. Wait until it has ended.
+     Then deploy the worker role.
+  3. Right after the deploy, before anything else uses the database:
+     `kamal app exec --roles worker --reuse '/opt/orchestration/.venv/bin/python -m press_db.cli init'`.
+     `init` reads no news, calls no service and writes no `runs` row. It applies the pending migrations (008
+     adds `articles.in_archive`, sets it for the stored price stories and creates `pending_bylines`) and then
+     syncs the outlets, as every command except `news` does: it upserts every outlet of
+     `config/outlets.yaml` and folds a host row that became a seed outlet into it, which can merge two
+     rows of one journalist. Check schema version 8 in the same container (read only):
+     `sqlite3 -readonly /app/storage/app/press-db/press.db 'SELECT MAX(version) FROM schema_version;'`
+  4. Print, check and apply `--group press-db`, then read the steps of **both** schedules:
+     `press-db-news` has `discover`, `enrich`; `press-db-weekly` has `match`, `freshness`, `contacts`,
+     `outreach plan --pitches`. Until the apply, the old weekly schedule would call `enrich` without
+     `match`: the authors then wait for the next Monday and that run's scores and pitches miss them. The
+     other order is worse, because the old image has no `match`.
+  5. **When the handoff stops half-way, or a trigger passes while the schedules are paused:** run the apply
+     again before the next trigger, or pause both schedules. Neither an apply nor a resume is a backfill
+     of a missed trigger. Read the workflow history of both schedules and the `runs` rows for that day, then run only the
+     missing steps, in the order `discover`, `enrich`, `match`, `freshness`, `contacts`,
+     `outreach plan --pitches`, each as `… -m press_db.cli <step>` in the worker container and with the user's
+     approval. Never repeat a paid run (`discover`, `enrich`, `contacts`) that has finished.
+  6. Count the syndication chains that were stored before (read only; the grouping keeps new groups flat
+     but does not repair them). Report the number; a repair needs its own approval:
+     `SELECT COUNT(*) FROM articles c JOIN articles p ON p.id = c.syndication_of WHERE p.syndication_of IS NOT NULL;`
+  7. Check after the first 09:30 run: `news` for that day prints stories, and the `runs` rows `discover` and
+     `fetch_and_enrich` are `ok` with counts and cost (`by_class`) far below the caps in `budgets` (README
+     "Measured cost" has the estimate and the half-of-cap volumes). `report` shows the same, but it syncs the
+     outlets first, so it is not read-only. After the first Monday: `match` is `ok` and `pending_bylines`
+     holds only later articles.
+  - **Rollback, in a window as in step 1 and in the other order:** (1) pause `press-db-news` and
+    `press-db-weekly` and let a running job end; (2) run `match` on the new image until it ends ok (local,
+    no cost), so that `pending_bylines` is empty; (3) deploy the earlier worker image; (4) in **its** worker
+    container, print, check and apply `--group press-db` with the command above, which restores the old
+    weekly job, and delete `press-db-news`, which that apply does not know. If it stops half-way: step 5.
+  - **Rows left in `pending_bylines` during a rollback:** the earlier image runs on schema 8 but does
+    not know the table. Their articles have no author link or stored byline, so they miss the
+    scores, pitches and stories, and **`delete-journalist` and `suppress --name` of the earlier image
+    do not clean them**. That is why step 2 comes first. What is left is linked by the first
+    `match` after a new release, which checks the suppressions. Price stories that the earlier image
+    stores meanwhile get `in_archive = 0`, and migration 008 does not run again; `news` shows them after
+    the new release all the same, because it also accepts `is_relevant = 1`.
 - **Outreach secrets and env (worker role only, never web):** see "Outreach mailbox" below. Any
   empty variable makes every `outreach` command skip (D3). Setup steps: README "Outreach setup".
 - **Email verification (VOL-55, `contacts.verify_emails`):** Bouncer result valid → `verified`,
@@ -113,14 +183,21 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - `src/press_db/cli.py`: commands and job wrappers (`_job` creates the `runs` row and ledger).
 - `ledger.py`: run records, `api_calls` log, monthly budget caps. Workers record into a buffer;
   only the main thread writes SQLite.
-- `discover.py`: Google News (DataForSEO), organic `site:` backfill, RSS/news sitemaps, archive
+- `discover.py`: Google News (DataForSEO; the topic's `queries`, and `broad_queries` in the daily
+  window only), organic `site:` backfill, RSS/news sitemaps, archive
   sitemaps, keyword + LLM headline screening, Google-link resolution (`promote`).
 - `net.py`: robots.txt-aware fetching (direct → Firecrawl → Decodo), per-host politeness, Google
   `goto` redirect resolution including the JavaScript interstitial's `redirectUrl`.
 - `extract.py` + `bylines.py`: JSON-LD → meta → byline element; byline splitting, agency
   detection, name validation.
-- `enrich.py`: the one LLM call per article and its validation (`clean`).
-- `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, syndication linking.
+- `enrich.py`: the one LLM call per article (both classifications) and its validation (`clean`).
+- `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, `reclassify`. It links no journalist and
+  no syndicated copy since VOL-125.
+- `evidence.py`: the private queue of byline readings (`pending_bylines`, migration 008) between `enrich`
+  and `match`, and the removal of a person from it.
+- `match.py`: `press-db match` (job `match`, `cli.job_match`): `match_reading` links the authors of one
+  waiting reading, `link_syndication` groups copies.
+- `news.py`: `press-db news`, the read-only archive output ("News archive output" below).
 - `people.py`: journalist resolution, manual merge, GDPR delete (`delete`) and its external clean-up
   (`erasure_cleanup`, CLI `erasure-cleanup`; table `erasure_leftovers`, migration 007).
 - `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
@@ -147,6 +224,26 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `enrich.clean`).
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
+## News archive output (VOL-125)
+
+`press-db news --since <UTC> --until <UTC>` (`news.py`) is the only interface to the news archive for
+other internal workflows. README "News archive output" has the contract for consumers.
+
+- **Trusted worker only.** Consumers get its stdout, never the database file or a credential: anyone
+  with the SQLite file can read the private tables.
+- **Read only.** `cli.main` runs it before `connect()`, so no migration, outlet sync, ledger run, paid
+  key or network call is involved. It opens the file with `mode=ro`. Keep it above `connect()`.
+- **Fixed fields.** `FIELDS` and the explicit column list are the privacy boundary: no author, contact,
+  byline evidence or outreach field. A new field is a product decision.
+- **Rows:** `status = 'enriched'`, `in_archive = 1 OR is_relevant = 1`, `anonymised = 0`. The second flag
+  covers the price stories that an image from before migration 008 stored during a rollback. There is no
+  content-type filter.
+- **WAL:** it reads committed rows while another process writes. SQLite needs the `-shm` file, also for
+  a reader: with no other connection open it creates empty `press.db-wal` and `press.db-shm` files and
+  can leave them there. In a directory it cannot write to, it works only while they already exist;
+  otherwise it fails ("attempt to write a readonly database"). Do not use `immutable=1` to avoid this:
+  it ignores the WAL and is unsafe while the worker writes.
+
 ## Decisions and constraints (do not change casually)
 
 - **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`, except for outlets with
@@ -167,10 +264,16 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   which refuses loopback, private, link-local, reserved and multicast destinations. The worker
   shares a Docker network with MySQL and Redis; do not remove the hook.
 - **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
-  `feed`, `google_link`, `article`); a kind with work and no success makes the job `failed`. The
+  `google_broad_search`, `feed`, `google_link`, `article`); a kind with work and no success makes the job
+  `failed`. Broad searches are a kind of their own, so that they cannot hide that every price search
+  failed. When only the broad searches failed, the run is `failed` all the same (Sentry Issue), but its counts
+  get `price_news_complete` (`discover.PRICE_NEWS_COMPLETE`), and the outreach tally accepts it as a
+  discovery. Like an `ok` run, it can hold single failed price searches or feeds. `match` is stricter: it
+  calls `Ledger.fail` after any failed step. The
   CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
-- **Google-link retries:** a failed resolution is retried for 9 days, so a weekly run gets one
-  more try. The promote dedupe key includes the publisher Google names (`outlet_hint`, migration
+- **Google-link retries:** a failed resolution is retried in every run for 9 days
+  (`RESOLVE_RETRY_DAYS`). The tries go straight to Google and cost nothing. The
+  promote dedupe key includes the publisher Google names (`outlet_hint`, migration
   004), so identical wire copies of two outlets stay separate.
 - **Exports agree:** press-db's CSV and the Filament page use the same 365-day window capped at
   now, the newest copy of a syndicated story (lower article id on a date tie), suppressed
@@ -185,6 +288,93 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **Google result URLs are `google.com/goto` redirects.** Some answer with a JavaScript page whose
   `var redirectUrl='...'` must be followed. One article found by several queries has the same title,
   snippet and date; only one of those links is resolved.
+- **Two classifications, one call (VOL-125, `enrich.clean`).** `is_relevant` stays the price, contract
+  and bill decision, from the topic's `description`; do not widen that text, because journalists,
+  scoring, pitches and the tally read the flag. `in_archive` comes from `archive_description`, which
+  also is the topic of the headline check (`discover.SCREEN_SYSTEM`), so it must keep covering
+  everything in `description`. A price story is always in the archive. Rules:
+  - Both must be JSON booleans. Anything else raises and the article takes the normal failed/`attempts`
+    path; a string such as "false" must never count as an answer. The error names the key and the JSON
+    type, never the value: `articles.fetch_error` and `runs.errors` keep it, and no redaction reaches
+    model output there. There is no second request within
+    the run: the model runs at temperature 0, and the next run asks again.
+  - An archive-only article keeps its angles but stores no quoted sources or byline.
+  - `broad_queries` run only in the daily window: the coverage grows forward, and a backfill stays a
+    price backfill (its archive sitemaps do use the wider keywords).
+  - A strong keyword skips the headline check and costs an article call. Keep strong patterns specific
+    (Olkiluoto and Loviisa only with a plant word) and put ambiguous stems in weak;
+    `tests/test_classify.py` has the counter-examples.
+  - Ledger counts: `relevant`, `archive_only`, `unrelated` (`not_relevant` = the last two) with
+    `cost_<class>`, and `cost_failed` for articles without a classification; `google_narrow_*` and
+    `google_broad_*` for calls, new items and cost (an item two queries find counts for both). Costs
+    use `Ledger.thread_spent()` differences, because `spent_run` mixes the worker threads.
+- **Pending byline evidence (VOL-125, `evidence.py`, `match.py`; agent decision D10).** An article is
+  usable news as soon as `enrich` commits it; its authors are linked later by the weekly `press-db match`.
+  `pending_bylines` is a **queue with one row per reading** (one enrichment of a price story): the page's
+  `people` (`{name, url}`), its `byline_raw`, and `observed_at` (its publication time, else the time it was
+  read). `apply` writes it in the article's transaction. **Readings are never merged, and nothing is cut
+  out of a raw byline.** One merged row per article lost what each page had said (whose URL, which date,
+  who was read first), and cutting names out of free text left parts of them behind. Rules:
+  - Only a price story (`is_relevant = 1`, `content_type = 'article'`) has readings. While one waits,
+    `articles.byline_raw` is not final. An article whose readings name nobody waits for nobody: it gets
+    the newest raw byline at once (`evidence._settle`, at capture and after a removal). A reading that
+    names nobody is queued only behind others. An archive-only article (`in_archive = 1`,
+    `is_relevant = 0`) stores no byline. `agency_bylines` and `author_source` are not personal and are
+    always written at ingestion.
+  - All readings of an article go when it is no longer a price story: in `apply`, in `reclassify` (pages
+    that are not articles) and in `match`, which checks again. A folded duplicate row takes its readings
+    with it (cascade).
+  - **Removing a person** (`Reading.without`): a reading that names a suppressed or erased person, as a
+    parsed author or anywhere in its raw byline (a photographer), loses the person, its **whole** raw
+    byline and **all** its author URLs (lead decision 2027-01-01: one link can hold two names, and a URL can
+    spell a name in many ways). Co-authors keep their link to the article, without both. Other readings and
+    links that exist already are not touched. This runs in `evidence.add`, also for a reading without a
+    parsed author, in `match`, in `suppress --name` (`people.suppress_name`) and in `people.delete`.
+  - Of a suppressed name only the hash is stored. Parsed people compare by hash. In a raw byline every run of
+    words is hashed, as it is written and joined with single spaces, in the text as it is and in
+    `bylines.parts` (the parser's own split and e-mail removal, because an address can stand inside a name).
+    In the local part of an e-mail address dots count as spaces and hyphens stay (`anna-liisa.virtanen@`).
+    An entry that is exactly `Virtanen, Anna` between two separators other than a comma is compared the
+    other way round (`bylines.surname_first`); the parser itself finds nobody in it, as before.
+    `suppress --name` and `people.delete` know the name, so they also compare it folded. A misspelled name
+    is not found by either. A parsed person is compared as a whole: `Liisa Virtanen Yle` (an outlet label
+    that the parser left on the name) is another person than `Liisa Virtanen`, as in the identity rule. Do
+    not add substring matching or more guessed spellings here (lead decision 2027-01-01).
+  - `apply` takes `BEGIN IMMEDIATE` before it reads the suppressions, so a name suppressed during an enrich
+    run is either seen there or removed from the stored row.
+  - `people.delete` also anonymises waiting articles that `match` would link to the person
+    (`people.resolve`, the one identity rule), as it does linked ones. With `--no-suppress` (a
+    misparsed name) only the person's own articles lose the name; otherwise every waiting reading does.
+  - `people.merge` first links the articles that wait for the journalist it removes (`evidence.take`), and
+    only that person; colleagues keep waiting. Without it the match would make the person a new journalist.
+  - `report` counts a waiting person as an author. `spot-check` writes `(waits for match)` instead of
+    the name.
+- **`match` run contract (VOL-125):** the queue and one cutoff (`enriched_at`, for the grouping) are
+  taken together at the start, under the write lock. Readings stored later wait for the next run. A listed
+  reading keeps its place also when its article is read again meanwhile; else a namesake could overtake it
+  (CodeRabbit, PR #85). `pending_bylines.id` is AUTOINCREMENT, so that no new reading gets a listed id. The
+  readings are replayed in `id` order
+  over all articles, each as the immediate linking before VOL-125 did (`people.link_authors` with that
+  page's names, URLs, raw byline and time): the first link of an author to an article keeps its byline and
+  URL, the last reading gives `articles.byline_raw`, and the first reading of a new name decides which namesake
+  is `active` and which is `possible_move`. `test_the_weekly_match_links_exactly_what_immediate_linking_did`
+  compares the two rules. Each reading is one `BEGIN IMMEDIATE` transaction, then the grouping has its
+  own, always, so links missing after a crash are made up without any waiting row. A failure rolls back
+  only its own reading and holds back the later readings of the same article; the others go on (so another
+  outlet's namesake can become the active one, as when storing an article failed before VOL-125), and the
+  run ends `failed`: `runs` status `ok` means that every reading up to the start is matched and
+  every article that was not read again meanwhile is grouped. The
+  outlet is the article's at matching time. The ledger counts readings (`matched`) and their linked authors
+  (`authors_linked`).
+- **Syndication groups stay flat (VOL-125, `match.link_syndication`).** A copy points to a lower
+  article id, and an article can be matched weeks after newer copies were grouped. When a group's
+  canonical article itself gets a canonical article, its copies move there too; a chain 8 → 7 → 5
+  would count one story twice, because every reader uses `COALESCE(syndication_of, id)`. Waiting
+  articles are left out (their authors are unknown, so they would look like articles without a
+  byline), as are archive-only and post-cutoff ones, and articles whose stored publication date does not
+  exist (2027-02-30; `discover._date` refuses such a date since VOL-125). Existing links are never
+  cleared. Groups that are flat stay flat; chains stored before VOL-125 are **not** repaired (the release
+  steps above have a query that counts them).
 - **Same name at an unrelated outlet is never merged automatically** (`possible_move` + review).
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
 - **`pipeline.reclassify` never hard-deletes a journalist with an outreach conversation** (VOL-58
@@ -626,15 +816,24 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **`outreach tally` (VOL-58 U8, `outreach_tally.tally`):** one comment `Outreach tally <YYYY-MM>`
   per complete Helsinki month, from the month of the first `outreach_threads` row through last
   month, **once its mail and articles are read (review M9, V5, `incomplete`, `month_end`):** an ok
-  `outreach_sync` run started after the month ended, an ok `discover` run started after it, and an
-  ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) that
-  started after that discovery finished. Otherwise the month waits (ledger count `waiting`, exit
+  `outreach_sync` run started after the month ended, a `discover` run started after it that is ok or
+  failed only in the wider archive searches (count `price_news_complete`), and an
+  ok `fetch_and_enrich` run with no failed article (ledger counts `errors`, `fetch_retry`) and no
+  article limit (`limited`) that started after that discovery finished, and an ok `match` run that
+  started in a later second than that fetch finished (VOL-125: stories need linked authors and grouped
+  copies; run times have whole seconds, so at a tie the match may have listed its articles before the
+  fetch stored its last one, and the month waits for the next match). The
+  earliest such discovery and fetch set the requirement, so later daily runs never move it; an
+  unclean fetch is passed over for the next clean one. `limited` is counted whenever `--limit` or
+  `max_articles_per_run` applied, also when it left nothing out: the plan excludes limited runs, and
+  that needs no second query for what was left. Production sets no limit. Otherwise the month waits (ledger count `waiting`, exit
   0) and a later tick of days 1–10 posts it. From day `LAST_DAY` (10, Helsinki) of the next month
   it posts anyway, with the line `Incomplete: <reasons>.` (ledger `posted incomplete`; the `runs`
   row's counts keep the reason). Every comment's third line (`outreach_tally.SCOPE`, Greptile #6)
   says the counts are what press-db found when it was posted; later finds are never added to a
-  posted month. Discovery and enrich run weekly (Monday 13:00), so a month normally posts on the first
-  10:00 tick after the first Monday of the next month. Posted on the
+  posted month. `match` runs weekly (Monday 13:00), so a month normally posts on the first
+  10:00 tick after the first Monday of the next month. A stored publication date that is impossible or at
+  the end of the calendar counts as no date: the story is left out and the month posts. Posted on the
   standing task found by marker `Marker: outreach:tally` or created once (title
   "Outreach tally", label `outreach-tally`, `OUTREACH_OWNER`, todo; an uncertain create is searched,
   never repeated). A posted month gets a `runs` row (job `outreach_tally:<YYYY-MM>`, status ok) so
