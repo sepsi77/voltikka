@@ -55,9 +55,9 @@ other threads (at most 8 searches or 6 articles) can pass it by their own cost, 
 Firecrawl and Decodo costs are estimated from `prices`.
 
 Run the small configuration end to end: 8 Google News searches (2 price and 2 archive queries in Finnish
-and in Swedish) for Yle, MT and Kaleva. It calls the live, paid providers. `enrich` reads at most 15
-articles; the other steps use everything in the database. So run it on a separate database:
-`PRESS_DB_DATABASE` wins over the `database` of any settings file, also when it comes from `.env`, and the
+and in Swedish, which can find any outlet) and the three seeded outlets Yle, MT and Kaleva. It calls the
+live, paid providers. `enrich` reads at most 15 articles; the other steps use everything in the database.
+So run it on a separate database: `PRESS_DB_DATABASE` wins over the `database` of any settings file, also when it comes from `.env`, and the
 example therefore sets it (run it in `press-db/`):
 
 ```bash

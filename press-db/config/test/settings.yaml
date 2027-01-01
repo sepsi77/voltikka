@@ -1,6 +1,6 @@
-# Small test configuration: two price and two wider queries per language, three outlets, a separate
-# database, low budgets.
-# Run: uv run press-db --settings config/test/settings.yaml run-all
+# Small test configuration: two price and two wider queries per language, three seeded outlets, low
+# budgets. PRESS_DB_DATABASE wins over `database` below, so set it as the README example does
+# ("Run the small configuration end to end"); otherwise the run can use the normal database.
 extends: ../settings.yaml
 database: ../../data/test.db
 topic: ../topics/electricity_prices.yaml

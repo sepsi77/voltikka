@@ -2,7 +2,8 @@
 journalists, then link syndicated copies. SQLite only: no fetch, no model call, no secrets.
 
 The waiting readings (evidence.py) are replayed in the order they were stored, over all articles, so the
-first reading of a new name decides which outlet's journalist is active (people.link_authors).
+first reading of a new name decides which outlet's journalist is active (people.link_authors). A reading
+that fails loses its place to the other articles, as an article whose storing failed did before VOL-125.
 
 Work is bounded by one cutoff taken at the start, so articles that a daily run stores meanwhile wait
 for the next pass. Each reading is its own transaction. One failure stops neither the other articles nor

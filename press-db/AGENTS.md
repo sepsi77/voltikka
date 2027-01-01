@@ -346,7 +346,8 @@ other internal workflows. README "News archive output" has the contract for cons
   is `active` and which is `possible_move`. `test_the_weekly_match_links_exactly_what_immediate_linking_did`
   compares the two rules. Each reading is one `BEGIN IMMEDIATE` transaction, then the grouping has its
   own, always, so links missing after a crash are made up without any waiting row. A failure rolls back
-  only its own reading and holds back the later readings of the same article; the others go on, and the
+  only its own reading and holds back the later readings of the same article; the others go on (so another
+  outlet's namesake can become the active one, as when storing an article failed before VOL-125), and the
   run ends `failed`: `runs` status `ok` means that everything up to the start is matched and grouped. The
   outlet is the article's at matching time. The ledger counts readings (`matched`) and their linked authors
   (`authors_linked`).
