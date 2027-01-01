@@ -33,8 +33,12 @@ def migrate(conn: sqlite3.Connection) -> None:
         version = int(file.name.split("_", 1)[0])
         if version in done:
             continue
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
         try:
+            # Again under the lock: another first command after a deploy can have applied it meanwhile.
+            if conn.execute("SELECT 1 FROM schema_version WHERE version = ?", (version,)).fetchone():
+                conn.execute("ROLLBACK")
+                continue
             for statement in file.read_text().split(";\n"):
                 if statement.strip():
                     conn.execute(statement)

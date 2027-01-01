@@ -245,15 +245,8 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     guest = content_type != "article"
     if guest:
         ledger.count(f"content_{content_type}")
-    waiting = None
-    if relevant and not guest:
-        waiting = evidence.Evidence.of(people, ext.author_urls if ext else {}, byline_raw).added_to(
-            evidence.load(conn, article_id))
-        if waiting.people:
-            waiting = waiting.redacted(evidence.suppressed(conn))
-            byline_raw = waiting.byline_raw
-        if not waiting.people:
-            waiting = None   # agency or no byline, or only suppressed people: nobody to match
+    waits = relevant and not guest   # its byline goes to the article through evidence.add
+    read_at = now()
     conn.execute(
         """UPDATE articles SET canonical_url = ?, outlet_id = ?, title = ?, description = ?, published_at = ?,
            status = 'enriched', attempts = attempts + 1, fetch_method = ?, fetch_error = ?, author_source = ?,
@@ -262,9 +255,9 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
            voltikka_alias_match = ?, links_voltikka = ?, in_archive = ?
            WHERE id = ?""",
         (canonical, outlet_id, o.title, (o.description or "")[:600] or None, o.published_at, o.fetch_method,
-         o.error, author_source, byline_raw if relevant and not waiting else None, jdump(agencies), int(relevant),
+         o.error, author_source, byline_raw if relevant and guest else None, jdump(agencies), int(relevant),
          jdump(e["angles"]), e["summary_fi"], int(e["mentions_voltikka"]), jdump(e["competitors_mentioned"]),
-         o.llm_scope, now(), content_type, _flag(e.get("voltikka_alias_match")), _links(o),
+         o.llm_scope, read_at, content_type, _flag(e.get("voltikka_alias_match")), _links(o),
          int(relevant or bool(e.get("in_archive"))), article_id),
     )
     conn.execute("DELETE FROM quoted_sources WHERE article_id = ?", (article_id,))
@@ -272,7 +265,12 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
         conn.executemany(
             "INSERT INTO quoted_sources (article_id, organisation, person_name, person_title) VALUES (?, ?, ?, ?)",
             [(article_id, q["organisation"], q["person_name"], q["person_title"]) for q in e["quoted_sources"]])
-    evidence.store(conn, article_id, waiting)
+    if waits:
+        urls = ext.author_urls if ext else {}
+        evidence.add(conn, article_id, evidence.Reading(
+            o.published_at or read_at, [{"name": name, "url": urls.get(name)} for name in people], byline_raw))
+    else:
+        evidence.drop(conn, article_id)
     conn.execute("COMMIT")
     ledger.count("enriched")
     ledger.count(_class(e))
@@ -330,7 +328,7 @@ def reclassify(conn, settings) -> dict:
             changed += 1
         if kind != "article":
             conn.execute("DELETE FROM article_authors WHERE article_id = ?", (r["id"],))
-            evidence.store(conn, r["id"], None)
+            evidence.drop(conn, r["id"])
     outreach = "SELECT journalist_id FROM outreach_threads WHERE journalist_id IS NOT NULL"
     kept = {r[0] for r in conn.execute(outreach)}
     for j in conn.execute("SELECT id, full_name, status FROM journalists").fetchall():

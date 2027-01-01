@@ -1,147 +1,137 @@
 """Private byline evidence between daily ingestion and the weekly `press-db match` (VOL-125).
 
-Table `pending_bylines`, one row per price-relevant article with a named person who is not linked to
-a journalist yet. Each person keeps the author URL and the raw byline of the page that named them; the
-row also has the newest raw byline of the article. A suppressed or erased name is removed from all of
-them, also from the raw strings, which can name more people than were parsed. Every caller holds the
-write transaction, so a name suppressed while a run is in flight never stays here.
+Table `pending_bylines` is a queue: one row per reading, which is what one enrichment of a price-relevant
+article found out about its authors. Readings are never merged. `match` replays them in `id` order, so the
+links, the observation times and the active namesake come out as if each reading had been linked at once.
+
+A reading that names a suppressed or erased person loses the person and its whole raw byline. Nothing is
+cut out of the text: a person's name has more spellings and neighbours than a rule can list. Every caller
+holds the write transaction, so a suppression is either seen here or finds the row that was just written.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field, replace
+import unicodedata
+from dataclasses import dataclass, replace
 
-from .bylines import NAME_EDGE, NAME_SEPARATORS
+from .bylines import parts
 from .db import jdump, jload
 from .text import fold, name_hash, name_key
 
-REDACTED = "[poistettu]"
-# The characters of one word of a raw byline: everything but space, brackets, quotes and what ends a name
-# for bylines.parse. A hyphen can be inside a name, so it is stripped from the ends of a candidate instead.
-_IN_WORD = rf"[^\s()\[\]<>\"”“{re.escape(NAME_SEPARATORS + NAME_EDGE.replace('-', ''))}]"
-_WORD = re.compile(rf"{_IN_WORD}*\w{_IN_WORD}*")
-_EMAIL_WORD = re.compile(rf"{_IN_WORD}*@{_IN_WORD}*")
-_EMAIL = re.compile(r"\S+@\S+")
-_MAX_NAME_WORDS = 6   # bylines.is_person_name accepts at most 5
+_WORD = re.compile(r"[^\W_]+")          # letters and digits: every other character is a boundary
+_NAME_END = re.compile(r"[._'’\-]*")    # what bylines.parse can leave at the end of a name
+_MAX_WORDS = 15                         # five names of up to three parts ("Anna-Liisa", "O'Brien")
 
 
 @dataclass(frozen=True)
-class Person:
-    """One author as one page named them."""
-    name: str
-    url: str | None = None
-    byline_raw: str | None = None
-
-
-@dataclass
-class Evidence:
-    people: list[Person] = field(default_factory=list)
-    byline_raw: str | None = None
-
-    @classmethod
-    def of(cls, names: list[str], author_urls: dict[str, str], byline_raw: str | None) -> "Evidence":
-        """One page's result."""
-        return cls([Person(name, author_urls.get(name), byline_raw) for name in names], byline_raw)
+class Reading:
+    """What one page said about the authors."""
+    observed_at: str          # the page's publication time, else the time it was read
+    people: list[dict]        # [{"name", "url"}] as the page gave them
+    byline_raw: str | None
 
     @property
     def names(self) -> list[str]:
-        return [p.name for p in self.people]
+        return [p["name"] for p in self.people]
 
-    def added_to(self, earlier: "Evidence | None") -> "Evidence":
-        """This result together with the evidence the article already has (an alias URL's result):
-        both bylines' people get linked, each with the page that named them first. The newer raw
-        byline is the article's."""
-        if earlier is None:
+    @property
+    def urls(self) -> dict[str, str | None]:
+        return {p["name"]: p["url"] for p in self.people}
+
+    def without(self, hashes: set[str], name: str | None = None) -> "Reading":
+        """Without the people whose text.name_hash is in hashes; the same object when it names none of
+        them. Of a suppressed person only the hash is stored. A caller that knows the name gives it too:
+        the raw byline is then also compared folded, which finds spellings the hash does not."""
+        gone = [p for p in self.people if name_hash(p["name"]) in hashes]
+        found = {p["name"] for p in gone} | _named(self.byline_raw, hashes, name)
+        if not found:
             return self
-        known = {name_key(name) for name in earlier.names}
-        return Evidence(earlier.people + [p for p in self.people if name_key(p.name) not in known],
-                        self.byline_raw or earlier.byline_raw)
-
-    def redacted(self, hashes: set[str]) -> "Evidence":
-        """Without the people whose name hash (text.name_hash) is in hashes."""
-        raws = {raw: _redact_raw(raw, hashes) for raw in [self.byline_raw, *(p.byline_raw for p in self.people)]}
-        removed = [p for p in self.people if name_hash(p.name) in hashes]
-        names = {fold(n) for n in [p.name for p in removed] + [n for _, found in raws.values() for n in found]}
-        if not names:
-            return self
-
-        def raw(value: str | None) -> str | None:
-            clean = raws[value][0]
-            # Safety net: a spelling the word search does not know. No raw byline is better than the name.
-            return None if clean and any(n in fold(clean) for n in names) else clean
-
         # One link around two names gives both the same URL, which can be the removed person's page.
-        urls = {p.url for p in removed}
-
-        def url(value: str | None) -> str | None:
-            return None if value in urls or any(f" {n} " in f" {fold(value)} " for n in names) else value
-
-        return Evidence([replace(p, url=url(p.url), byline_raw=raw(p.byline_raw))
-                         for p in self.people if p not in removed], raw(self.byline_raw))
+        urls = {p["url"] for p in gone}
+        return replace(self, byline_raw=None, people=[
+            {**p, "url": None if p["url"] in urls or any(_has(p["url"], n) for n in found) else p["url"]}
+            for p in self.people if p not in gone])
 
 
-def _redact_raw(raw: str | None, hashes: set[str]) -> tuple[str | None, list[str]]:
-    """The raw byline with every hashed name replaced, and the names found. Only hashes of suppressed
-    names are stored, so every run of up to six words is hashed and compared."""
-    if not raw or not hashes:
-        return raw, []
-    # The parser drops an e-mail address before it reads the name, also one between its words.
-    text = _EMAIL_WORD.sub(lambda m: " " * len(m[0]), raw)
-    words = list(_WORD.finditer(text))
-    out, names, pos, i = [], [], 0, 0
-    while i < len(words):
-        for j in range(min(len(words), i + _MAX_NAME_WORDS), i, -1):
-            start, end = words[i].start(), words[j - 1].end()
-            name = text[start:end].strip(NAME_EDGE)
-            bare = name.strip(NAME_EDGE + ".'’")
-            if {name_hash(name), name_hash(bare)} & hashes:
-                out += [raw[pos:start], REDACTED]
-                names.append(bare)
-                pos, i = end, j
-                break
-        else:
-            i += 1
-    if not names:
-        return raw, []
-    # An e-mail address beside a removed name can be that person's.
-    return _EMAIL.sub("", "".join(out) + raw[pos:]).strip(), names
+def _has(text: str | None, name: str) -> bool:
+    """The folded name is in the folded text, as whole words."""
+    return bool(fold(name)) and f" {fold(name)} " in f" {fold(text)} "
+
+
+def _named(raw: str | None, hashes: set[str], name: str | None) -> set[str]:
+    """The hashed names (and name, when it is known) that the raw byline holds, as it spells them. The
+    text is searched as it is and as the parser reads it, without e-mail addresses, because an address
+    can stand between two words of a name."""
+    found = set()
+    for text in {raw, *parts(raw)} if raw else ():
+        text = unicodedata.normalize("NFC", text)
+        if name and _has(text, name):
+            found.add(name)
+        words = list(_WORD.finditer(text))
+        for i, first in enumerate(words):
+            for j, last in enumerate(words[i:i + _MAX_WORDS], i + 1):
+                ends = range(last.end(), _NAME_END.match(text, last.end()).end() + 1)
+                spellings = {text[first.start():end] for end in ends} | {" ".join(w[0] for w in words[i:j])}
+                found |= {s for s in spellings if name_hash(s) in hashes}
+    return found
 
 
 def suppressed(conn) -> set[str]:
     return {r[0] for r in conn.execute("SELECT name_hash FROM suppressed_names")}
 
 
-def load(conn, article_id: int) -> Evidence | None:
-    row = conn.execute("SELECT people, byline_raw FROM pending_bylines WHERE article_id = ?", (article_id,)).fetchone()
-    return Evidence([Person(**p) for p in jload(row[0])], row[1]) if row else None
+def reading(row) -> Reading:
+    return Reading(row["observed_at"], jload(row["people"]), row["byline_raw"])
 
 
-def store(conn, article_id: int, found: Evidence | None) -> None:
-    """Replace the article's evidence; None removes it. Evidence without people never waits."""
-    if found is None:
-        conn.execute("DELETE FROM pending_bylines WHERE article_id = ?", (article_id,))
-        return
-    conn.execute("INSERT OR REPLACE INTO pending_bylines (article_id, people, byline_raw) VALUES (?, ?, ?)",
-                 (article_id, jdump([asdict(p) for p in found.people]), found.byline_raw))
+def waiting(conn, article_id: int) -> list[Reading]:
+    """The article's readings, oldest first."""
+    return [reading(r) for r in conn.execute(
+        "SELECT * FROM pending_bylines WHERE article_id = ? ORDER BY id", (article_id,)).fetchall()]
+
+
+def add(conn, article_id: int, found: Reading) -> None:
+    """Queue one reading. One that names nobody only waits behind readings that do, as the newest raw
+    byline; without them there is nobody to match, and the article gets its byline as it is."""
+    if found.people or waiting(conn, article_id):
+        found = found.without(suppressed(conn))
+    conn.execute("INSERT INTO pending_bylines (article_id, observed_at, people, byline_raw) VALUES (?, ?, ?, ?)",
+                 (article_id, found.observed_at, jdump(found.people), found.byline_raw))
+    _settle(conn, article_id)
+
+
+def drop(conn, article_id: int) -> None:
+    conn.execute("DELETE FROM pending_bylines WHERE article_id = ?", (article_id,))
+
+
+def _settle(conn, article_id: int) -> None:
+    """When no reading of the article names anyone, it waits for nobody: it gets the newest raw byline."""
+    readings = waiting(conn, article_id)
+    if readings and not any(r.people for r in readings):
+        conn.execute("UPDATE articles SET byline_raw = ? WHERE id = ?", (readings[-1].byline_raw, article_id))
+        drop(conn, article_id)
 
 
 def naming(conn, name: str) -> list[tuple[int, int]]:
     """(article_id, outlet_id) of the waiting articles that name this person as an author."""
     key = name_key(name)
-    return [(r[0], r[1]) for r in conn.execute(
-        "SELECT p.article_id, a.outlet_id, p.people FROM pending_bylines p JOIN articles a ON a.id = p.article_id "
-        "ORDER BY p.article_id").fetchall() if key in (name_key(p["name"]) for p in jload(r[2]))]
+    return list(dict.fromkeys((r["article_id"], r["outlet_id"]) for r in conn.execute(
+        "SELECT p.*, a.outlet_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id ORDER BY p.id").fetchall()
+        if key in map(name_key, reading(r).names)))
 
 
-def redact(conn, hashes: set[str], article_ids: list[int] | None = None) -> None:
-    """Remove the hashed names from the waiting evidence (of these articles only, when given). When
-    nobody is left to match, the article gets its redacted byline at once, as pipeline.apply does."""
-    ids = [r[0] for r in conn.execute("SELECT article_id FROM pending_bylines")] if article_ids is None else article_ids
-    for article_id in ids:
-        found = load(conn, article_id)
-        if found is None or (clean := found.redacted(hashes)) is found:
+def remove(conn, name: str, article_ids: list[int] | None = None) -> None:
+    """Remove this person from the waiting readings (of these articles only, when given)."""
+    changed = []
+    for row in conn.execute("SELECT * FROM pending_bylines ORDER BY id").fetchall():
+        if article_ids is not None and row["article_id"] not in article_ids:
             continue
-        store(conn, article_id, clean if clean.people else None)
-        if not clean.people:
-            conn.execute("UPDATE articles SET byline_raw = ? WHERE id = ?", (clean.byline_raw, article_id))
+        before = reading(row)
+        after = before.without({name_hash(name)}, name)
+        if after is not before:
+            conn.execute("UPDATE pending_bylines SET people = ?, byline_raw = ? WHERE id = ?",
+                         (jdump(after.people), after.byline_raw, row["id"]))
+            changed.append(row["article_id"])
+    for article_id in changed:   # only now: the newest byline itself can have named the person
+        _settle(conn, article_id)

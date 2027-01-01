@@ -139,7 +139,7 @@ def suppress_name(conn, name: str, reason: str) -> None:
     try:
         conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
                      (name_hash(name), reason, now()))
-        evidence.redact(conn, {name_hash(name)})
+        evidence.remove(conn, name)
     except BaseException:
         conn.execute("ROLLBACK")
         raise
@@ -240,11 +240,11 @@ def _erase(conn, journalist_id: int, reason: str, suppress: bool) -> dict:
     # An article whose byline still waits for `press-db match` is this person's when the match would
     # link it to them. It is anonymised like a linked one. With suppress the name also leaves every
     # other waiting byline, because the match would not link it anywhere.
-    waiting = [article_id for article_id, outlet_id in evidence.naming(conn, name)
-               if resolve(conn, name, outlet_id) == journalist_id]
-    evidence.redact(conn, {name_hash(name)}, None if suppress else waiting)
     article_ids = list(dict.fromkeys([r[0] for r in conn.execute(
-        "SELECT article_id FROM article_authors WHERE journalist_id = ?", (journalist_id,))] + waiting))
+        "SELECT article_id FROM article_authors WHERE journalist_id = ?", (journalist_id,))]
+        + [article_id for article_id, outlet_id in evidence.naming(conn, name)
+           if resolve(conn, name, outlet_id) == journalist_id]))
+    evidence.remove(conn, name, None if suppress else article_ids)
     for article_id in article_ids:
         byline = conn.execute("SELECT byline_raw FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
         conn.execute("UPDATE articles SET byline_raw = ?, anonymised = 1 WHERE id = ?",

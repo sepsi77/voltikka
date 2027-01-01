@@ -4,14 +4,17 @@
 ALTER TABLE articles ADD COLUMN in_archive INTEGER NOT NULL DEFAULT 0;
 UPDATE articles SET in_archive = 1 WHERE status = 'enriched' AND is_relevant = 1;
 
--- Private byline evidence of an article whose authors `press-db match` has not linked yet. Written
--- in the same transaction as the article, for price-relevant journalism with a named person only, and
--- deleted in the transaction that links the authors. Until then articles.byline_raw is NULL.
--- Suppressed and erased names are never kept here, in no column (evidence.py).
--- people: JSON list of {name, url, byline_raw}, never empty: the validated name, its author page and the
--- raw byline of the page that named the person. byline_raw: the newest raw byline of the article.
+-- Private byline evidence that `press-db match` has not linked yet: one row per reading, written in the
+-- same transaction as the article, for price-relevant journalism only, and deleted in the transaction
+-- that links it. The match replays the rows in id order. Until the article has no row left, its
+-- byline_raw is not final and it is in no syndication group. Removal of a person: evidence.py.
+-- observed_at: the publication time of the page, else the time it was read.
+-- people: JSON list of {name, url} as the page gave them, empty when a later page named nobody.
 CREATE TABLE pending_bylines (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    observed_at TEXT NOT NULL,
     people TEXT NOT NULL,
     byline_raw TEXT
 );
+CREATE INDEX pending_bylines_article ON pending_bylines (article_id);

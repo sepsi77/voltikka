@@ -1,15 +1,18 @@
 """`press-db match`, the weekly local step after ingestion (VOL-125): link the waiting bylines to
 journalists, then link syndicated copies. SQLite only: no fetch, no model call, no secrets.
 
+The waiting readings (evidence.py) are replayed in the order they were stored, over all articles, so the
+first reading of a new name decides which outlet's journalist is active (people.link_authors).
+
 Work is bounded by one cutoff taken at the start, so articles that a daily run stores meanwhile wait
-for the next pass. Each article is its own transaction and one failure stops neither the others nor
+for the next pass. Each reading is its own transaction. One failure stops neither the other articles nor
 the grouping, but the job then ends `failed`: an `ok` run means that everything up to its start is
-matched and grouped. What failed keeps its evidence and is retried by the next run.
+matched and grouped. What failed stays in the queue and is retried by the next run.
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 from . import evidence
 from .db import jload, now
@@ -19,27 +22,30 @@ from .text import fold, similar
 
 def run(conn, settings, ledger) -> None:
     topic, cutoff = settings.topic.key, now()
-    # In the order they were read: the first article with a new name decides which outlet's journalist is
-    # active and which namesake is a possible_move (people.link_authors).
-    waiting = [r[0] for r in conn.execute(
-        "SELECT p.article_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id "
-        "WHERE a.topic = ? AND a.enriched_at <= ? ORDER BY a.enriched_at, p.article_id", (topic, cutoff))]
-    for article_id in waiting:
+    queue = conn.execute(
+        "SELECT p.id, p.article_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id "
+        "WHERE a.topic = ? AND a.enriched_at <= ? ORDER BY p.id", (topic, cutoff)).fetchall()
+    failed: set[int] = set()
+    for reading_id, article_id in queue:
+        if article_id in failed:
+            continue   # its later readings stay behind the failed one: the first link and the last byline win
         linked = _transaction(conn, ledger, f"article {article_id} match",
-                              lambda: match_article(conn, article_id, cutoff))
-        if linked is not None:
+                              lambda: match_reading(conn, reading_id, cutoff))
+        if linked is False:
+            failed.add(article_id)
+        elif linked is not None:
             ledger.count("matched")
             ledger.count("authors_linked", linked)
     grouped = _transaction(conn, ledger, "syndication", lambda: link_syndication(conn, topic, cutoff))
-    if grouped is not None:
+    if grouped is not False:
         ledger.count("syndicated_copies", grouped)
-    if failed := ledger.counts.get("errors"):
-        ledger.fail(f"match is not complete: {failed} of {len(waiting) + 1} steps failed ({len(waiting)} waiting "
-                    "articles and the grouping); the next run tries them again")
+    if errors := ledger.counts.get("errors"):
+        ledger.fail(f"match is not complete: {errors} of {len(queue) + 1} steps failed ({len(queue)} waiting "
+                    "readings and the grouping); the next run tries them again")
 
 
 def _transaction(conn, ledger, what: str, work):
-    """work() in one write transaction; None after a failure, which is recorded and rolled back."""
+    """work() in one write transaction; False after a failure, which is recorded and rolled back."""
     try:
         conn.execute("BEGIN IMMEDIATE")
         result = work()
@@ -50,26 +56,25 @@ def _transaction(conn, ledger, what: str, work):
             conn.execute("ROLLBACK")
         ledger.count("errors")
         ledger.error(f"{what}: {type(exc).__name__}: {exc}")
-        return None
+        return False
 
 
-def match_article(conn, article_id: int, cutoff: str) -> int | None:
-    """Move one article's evidence to its author links and byline (inside the caller's transaction).
-    The number of authors linked; None when nothing was left to match."""
-    row = conn.execute("SELECT outlet_id, published_at, enriched_at, is_relevant, content_type FROM articles "
-                       "WHERE id = ? AND enriched_at <= ?", (article_id, cutoff)).fetchone()
-    found = evidence.load(conn, article_id)
-    if row is None or found is None:
+def match_reading(conn, reading_id: int, cutoff: str) -> int | None:
+    """Move one reading to the article's author links and byline (inside the caller's transaction). The
+    number of its authors that are linked; None when there was nothing to match."""
+    row = conn.execute("SELECT p.*, a.outlet_id, a.is_relevant, a.content_type FROM pending_bylines p "
+                       "JOIN articles a ON a.id = p.article_id WHERE p.id = ? AND a.enriched_at <= ?",
+                       (reading_id, cutoff)).fetchone()
+    if row is None:
         return None   # erased, folded into another row or enriched again since the run selected it
-    evidence.store(conn, article_id, None)
     if not row["is_relevant"] or row["content_type"] != "article":
-        return None   # not price journalism any more: the evidence only goes
-    found = found.redacted(evidence.suppressed(conn))
-    conn.execute("UPDATE articles SET byline_raw = ? WHERE id = ?", (found.byline_raw, article_id))
-    # An article without a publication date was observed when it was read, not when it is matched.
-    seen = row["published_at"] or row["enriched_at"]
-    return sum(len(link_authors(conn, article_id, row["outlet_id"], seen, [p.name], {p.name: p.url}, p.byline_raw))
-               for p in found.people)
+        evidence.drop(conn, row["article_id"])   # not price journalism any more: the evidence only goes
+        return None
+    found = evidence.reading(row).without(evidence.suppressed(conn))
+    conn.execute("DELETE FROM pending_bylines WHERE id = ?", (reading_id,))
+    conn.execute("UPDATE articles SET byline_raw = ? WHERE id = ?", (found.byline_raw, row["article_id"]))
+    return len(link_authors(conn, row["article_id"], row["outlet_id"], found.observed_at, found.names, found.urls,
+                            found.byline_raw))
 
 
 def link_syndication(conn, topic: str, cutoff: str) -> int:
@@ -97,7 +102,7 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
         "AND a.published_at IS NOT NULL AND (a.enriched_at IS NULL OR a.enriched_at <= ?) "
         "AND NOT (a.in_archive = 1 AND a.is_relevant = 0) "
         "AND NOT EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id) ORDER BY a.id", (topic, cutoff))]
-    by_day: dict[date, list[dict]] = {}
+    by_day: dict[int, list[dict]] = {}
     for r in rows:
         r["day"] = _day(r["published_at"])
     rows = [r for r in rows if r["day"]]
@@ -108,7 +113,7 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
         if r["syndication_of"]:
             continue
         for delta in (-1, 0, 1):
-            for other in by_day.get(r["day"] + timedelta(days=delta), []):
+            for other in by_day.get(r["day"] + delta, []):
                 if other["id"] >= r["id"] or other["syndication_of"] == r["id"]:
                     continue
                 if not _same_story(r, other):
@@ -127,9 +132,10 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
     return linked
 
 
-def _day(published_at: str) -> date | None:
+def _day(published_at: str) -> int | None:
+    """A day number, because the first and the last day of the calendar have no neighbour as a date."""
     try:
-        return date.fromisoformat(published_at[:10])
+        return date.fromisoformat(published_at[:10]).toordinal()
     except ValueError:
         return None
 
