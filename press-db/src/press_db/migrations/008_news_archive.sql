@@ -7,11 +7,11 @@ UPDATE articles SET in_archive = 1 WHERE status = 'enriched' AND is_relevant = 1
 -- Private byline evidence of an article whose authors `press-db match` has not linked yet. Written
 -- in the same transaction as the article, for price-relevant journalism with a named person only, and
 -- deleted in the transaction that links the authors. Until then articles.byline_raw is NULL.
--- Suppressed and erased names, their author URLs and their part of byline_raw are never kept here
--- (evidence.py). people: JSON list of validated names. author_urls: JSON object, name to author page.
+-- Suppressed and erased names are never kept here, in no column (evidence.py).
+-- people: JSON list of {name, url, byline_raw}, never empty: the validated name, its author page and the
+-- raw byline of the page that named the person. byline_raw: the newest raw byline of the article.
 CREATE TABLE pending_bylines (
     article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
     people TEXT NOT NULL,
-    author_urls TEXT NOT NULL DEFAULT '{}',
     byline_raw TEXT
 );

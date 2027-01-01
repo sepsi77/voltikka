@@ -1,5 +1,6 @@
 """VOL-125 U1: byline evidence waits with the article, and `press-db match` links it weekly."""
 
+import csv
 import json
 import sqlite3
 import threading
@@ -7,9 +8,11 @@ import threading
 import pytest
 
 from press_db import cli, evidence, match, people, pipeline, report
+from press_db.bylines import NAME_EDGE, NAME_SEPARATORS
 from press_db.db import MIGRATIONS, connect, migrate, now
 from press_db.extract import Extracted
 from press_db.ledger import Ledger
+from press_db.net import Page
 from press_db.outlets import Outlets, sync
 from press_db.pipeline import Outcome, apply
 
@@ -27,13 +30,14 @@ def _new(conn, url, outlet="yle"):
     return aid
 
 
-def _result(aid, names=(), agencies=(), raw=None, urls=None, title=TITLE, relevant=True, final_url=None, **enriched):
+def _result(aid, names=(), agencies=(), raw=None, urls=None, title=TITLE, relevant=True, final_url=None,
+            published="2026-11-01T08:00:00Z", **enriched):
     """A body-scope fetch and enrichment result, as the worker thread returns it."""
     raw = raw or ", ".join([*names, *agencies]) or None
     ext = Extracted(title=title, people=list(names), agencies=list(agencies), byline_raw=raw,
                     author_source="jsonld" if raw else "none", author_urls=urls or {})
     return Outcome(aid, fetch_method="direct", final_url=final_url, ext=ext, title=title, llm_scope="body",
-                   published_at="2026-11-01T08:00:00Z",
+                   published_at=published,
                    enriched={"is_relevant": relevant, "angles": [], "summary_fi": "x", "quoted_sources": [],
                              "competitors_mentioned": [], "mentions_voltikka": False, "byline_people": [],
                              "byline_agencies": [], **enriched})
@@ -149,9 +153,9 @@ def test_re_enrichment_replaces_or_drops_the_waiting_evidence(conn, settings):
           ledger, {})
     assert _waiting(conn) == {survivor}
     apply(conn, outlets, before, _result(survivor), ledger, {})
-    assert evidence.load(conn, survivor).people == ["Maija Toimittaja"]   # the second page gave no byline
+    assert evidence.load(conn, survivor).names == ["Maija Toimittaja"]   # the second page gave no byline
     apply(conn, outlets, before, _result(survivor, ["Liisa Virtanen"]), ledger, {})
-    assert evidence.load(conn, survivor).people == ["Maija Toimittaja", "Liisa Virtanen"]
+    assert evidence.load(conn, survivor).names == ["Maija Toimittaja", "Liisa Virtanen"]
     # No longer a price story, or a guest column: the evidence goes at once.
     guest, broad = (_ingest(conn, f"https://yle.fi/a/74-{n}", ["Maija Toimittaja"]) for n in (2, 3))
     apply(conn, outlets, _row(conn, broad), _result(broad, ["Maija Toimittaja"], relevant=False, in_archive=True), ledger, {})
@@ -160,10 +164,28 @@ def test_re_enrichment_replaces_or_drops_the_waiting_evidence(conn, settings):
     assert _waiting(conn) == {survivor}
 
 
+def test_each_author_keeps_the_byline_and_url_of_the_page_that_named_them(conn, settings):
+    ledger, outlets = Ledger(conn, "t", None), Outlets(conn)
+    survivor, alias = _new(conn, "https://yle.fi/a/74-1"), _new(conn, "https://yle.fi/a/74-1-alias")
+    before = _row(conn, survivor)
+    apply(conn, outlets, _row(conn, alias),
+          _result(alias, ["Maija Toimittaja"], raw="Teksti: Maija Toimittaja", final_url="https://yle.fi/a/74-1",
+                  urls={"Maija Toimittaja": "https://yle.fi/p/maija"}), ledger, {})
+    apply(conn, outlets, before,
+          _result(survivor, ["Liisa Virtanen", "Maija Toimittaja"], raw="Liisa Virtanen ja Maija Toimittaja",
+                  urls={"Liisa Virtanen": "https://yle.fi/p/liisa", "Maija Toimittaja": "https://yle.fi/p/2"}),
+          ledger, {})
+    assert cli.job_match(conn, settings) == "ok"
+    assert {r[0]: (r[1], r[2]) for r in conn.execute(
+        "SELECT j.full_name, aa.byline_raw, aa.author_url FROM article_authors aa JOIN journalists j "
+        "ON j.id = aa.journalist_id WHERE aa.article_id = ?", (survivor,))} == {
+        "Maija Toimittaja": ("Teksti: Maija Toimittaja", "https://yle.fi/p/maija"),
+        "Liisa Virtanen": ("Liisa Virtanen ja Maija Toimittaja", "https://yle.fi/p/liisa")}
+    assert _row(conn, survivor)["byline_raw"] == "Liisa Virtanen ja Maija Toimittaja"
+
+
 def test_daily_run_then_match_with_only_the_remote_services_stubbed(conn, settings, monkeypatch):
     """Ingestion end to end, a byline found on a second reading, and a match that needs neither."""
-    from press_db.net import Page
-
     pages = {}
     calls = []
 
@@ -219,6 +241,7 @@ def test_one_failed_article_is_retried_and_the_others_and_the_grouping_still_run
     assert _authors(conn, first) == ["Maija Toimittaja"] and _roots(conn)[copy] == first
     run = conn.execute("SELECT status, counts, errors FROM runs WHERE job = 'match'").fetchone()
     assert run[0] == "failed" and json.loads(run[1])["errors"] == 1 and f"article {bad} match" in run[2]
+    assert "nothing succeeded" not in run[2] and "1 of 4 steps failed" in run[2]
     monkeypatch.setattr(match, "link_authors", real)
     assert cli.job_match(conn, settings) == "ok"
     assert _authors(conn, bad) == ["Huono Rivi"]
@@ -296,6 +319,48 @@ def test_grouping_keeps_groups_flat_when_an_older_article_is_matched_late(conn, 
                         "ON a.id = aa.article_id WHERE aa.journalist_id = ?", (jid,)).fetchone()[0] == 1
 
 
+@pytest.mark.parametrize("bad", ["2027-02-30", "2027-02-30T00:00:00Z", "2027-13-01", "2027-ab-cd"])
+def test_an_impossible_stored_date_does_not_stop_the_grouping(settings, tmp_path, monkeypatch, bad):
+    """A row of schema 7, when discover._date did not check the calendar."""
+    old = tmp_path / "old-migrations"
+    old.mkdir()
+    for file in MIGRATIONS.glob("*.sql"):
+        if int(file.name[:3]) < 8:
+            (old / file.name).write_text(file.read_text())
+    with monkeypatch.context() as m:
+        m.setattr("press_db.db.MIGRATIONS", old)
+        conn = connect(settings.database)
+        sync(conn, settings)
+    for n, published in enumerate([bad, "2027-02-28T08:00:00Z", "2027-03-01T08:00:00Z", bad], 1):
+        conn.execute("INSERT INTO articles (topic, canonical_url, outlet_id, title, published_at, discovered_at, "
+                     "discovered_via, status, is_relevant, agency_bylines, enriched_at) VALUES ('electricity_prices', "
+                     "?, ?, ?, ?, 'x', 'rss', 'enriched', 1, '[\"STT\"]', '2027-03-01T10:00:00Z')",
+                     (f"https://yle.fi/a/{n}", _outlet(conn, "yle"), TITLE, published))
+    migrate(conn)
+    monkeypatch.setattr(match, "now", lambda: "2027-03-02T10:00:00Z")
+    assert cli.main(["--settings", str(settings.path), "match"]) == 0
+    assert _roots(conn) == {1: None, 2: None, 3: 2, 4: None}
+
+
+def test_an_undated_article_was_seen_when_it_was_read(conn, settings):
+    aid = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"], published=None)
+    conn.execute("UPDATE articles SET enriched_at = '2026-11-02T10:00:00Z'")
+    assert cli.job_match(conn, settings) == "ok"
+    assert conn.execute("SELECT first_seen, last_seen FROM journalists").fetchone()[:] == ("2026-11-02T10:00:00Z",) * 2
+    assert _row(conn, aid)["published_at"] is None
+
+
+def test_the_first_article_read_decides_which_namesake_is_active(conn, settings):
+    """Discovery (the article id) and reading were in opposite order, for example after a failed fetch."""
+    found_first = _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"])
+    read_first = _ingest(conn, "https://hs.fi/a/2", ["Maija Toimittaja"], outlet="hs")
+    for aid, at in ((found_first, "2026-11-03T10:00:00Z"), (read_first, "2026-11-02T10:00:00Z")):
+        conn.execute("UPDATE articles SET enriched_at = ? WHERE id = ?", (at, aid))
+    assert cli.job_match(conn, settings) == "ok"
+    assert dict(conn.execute("SELECT o.key, j.status FROM journalists j JOIN outlets o ON o.id = j.primary_outlet_id"
+                             ).fetchall()) == {"hs": "active", "yle": "possible_move"}
+
+
 def test_grouping_leaves_out_archive_only_articles_and_keeps_existing_links(conn, settings):
     first = _ingest(conn, "https://yle.fi/a/74-1", agencies=["STT"])
     broad = _ingest(conn, "https://yle.fi/a/74-2", agencies=["STT"], relevant=False, in_archive=True)
@@ -338,10 +403,111 @@ def test_a_suppressed_name_that_only_the_raw_byline_has_is_redacted(conn):
     assert evidence.load(conn, aid).byline_raw == "Teksti: Matti Meikäläinen Kuvat: [poistettu]"
 
 
-def test_a_byline_of_suppressed_people_only_does_not_wait(conn, settings):
+@pytest.mark.parametrize("when", ["before", "waiting"])
+def test_a_byline_of_suppressed_people_only_does_not_wait(conn, settings, when):
+    if when == "before":
+        people.suppress_name(conn, "Liisa Virtanen", "x")
+    aid = _ingest(conn, "https://yle.fi/a/74-1", ["Liisa Virtanen"], raw="Liisa Virtanen, STT", agencies=["STT"])
+    if when == "waiting":
+        people.suppress_name(conn, "Liisa Virtanen", "x")
+    assert _waiting(conn) == set() and _row(conn, aid)["byline_raw"] == "[poistettu], STT"
+    rates, = report.authors(conn)
+    assert (rates["with_person"], rates["agency_only"]) == (0, 1)
+
+
+def test_a_raw_byline_that_still_has_a_removed_name_is_dropped(conn, settings):
+    """A spelling that the word search does not know: no raw byline is better than the name."""
+    aid = _ingest(conn, "https://yle.fi/a/74-1", ["Liisa Virtanen", "Matti Meikäläinen"],
+                  raw="Liisa Virtanen (Liisa.Virtanen), Matti Meikäläinen")
     people.suppress_name(conn, "Liisa Virtanen", "x")
-    aid = _ingest(conn, "https://yle.fi/a/74-1", ["Liisa Virtanen"])
-    assert _waiting(conn) == set() and _row(conn, aid)["byline_raw"] == "[poistettu]"
+    assert evidence.load(conn, aid) == evidence.Evidence([evidence.Person("Matti Meikäläinen")], None)
+    assert cli.job_match(conn, settings) == "ok" and _authors(conn, aid) == ["Matti Meikäläinen"]
+
+
+def test_an_alias_page_is_redacted_in_every_part(conn, settings):
+    ledger, outlets = Ledger(conn, "t", None), Outlets(conn)
+    survivor, alias = _new(conn, "https://yle.fi/a/74-1"), _new(conn, "https://yle.fi/a/74-1-alias")
+    before = _row(conn, survivor)
+    apply(conn, outlets, _row(conn, alias), _result(alias, ["Liisa Virtanen", "Matti Meikäläinen"],
+                                                    final_url="https://yle.fi/a/74-1", **MIXED), ledger, {})
+    apply(conn, outlets, before, _result(survivor, ["Maija Toimittaja"],
+                                         raw="Maija Toimittaja Kuvat: Liisa Virtanen"), ledger, {})
+    people.suppress_name(conn, "Liisa Virtanen", "x")
+    assert "liisa" not in _private(conn).lower()
+    assert cli.job_match(conn, settings) == "ok"
+    assert _authors(conn, survivor) == ["Maija Toimittaja", "Matti Meikäläinen"]
+    assert "liisa" not in _private(conn).lower()
+
+
+# Each character that bylines.parse takes off the end of a name, or between two names, beside the name.
+JOINED = [f"Liisa Virtanen{edge}, Matti Meikäläinen" for edge in NAME_EDGE] \
+    + [f"{edge}Liisa Virtanen, Matti Meikäläinen" for edge in NAME_EDGE] \
+    + [f"Matti Meikäläinen {sep}{edge} Liisa Virtanen {edge}" for sep in NAME_SEPARATORS for edge in NAME_EDGE] \
+    + [f"Liisa Virtanen{sep}Matti Meikäläinen" for sep in NAME_SEPARATORS] \
+    + ["Liisa Virtanen - Matti Meikäläinen", "·Liisa Virtanen· ja ·Matti Meikäläinen·", "Liisa Virtanen HS·, Matti Meikäläinen",
+       "Teksti: Liisa\xa0 Virtanen·: | Matti Meikäläinen", "Liisa liisa@yle.fi Virtanen, Matti Meikäläinen",
+       "Liisa Virtanen,liisa+uutiset@yle.fi, Matti Meikäläinen"]
+
+
+@pytest.fixture
+def newsroom(conn, settings, monkeypatch):
+    """read(url, byline) runs the real `enrich` on a page with this byline."""
+    pages = {}
+
+    class FakeNet:
+        def __init__(self, *a): pass
+        def fetch_page(self, url): return Page(url=url, html=pages[url], method="direct", status=200)
+
+    class FakeLLM:
+        def __init__(self, *a): pass
+        def json(self, system, user):
+            return {"is_relevant": True, "in_archive": True, "angles": [], "summary_fi": "x", "quoted_sources": []}
+
+    monkeypatch.setattr(pipeline, "Net", FakeNet)
+    monkeypatch.setattr(pipeline, "LLM", FakeLLM)
+
+    def read(url, byline, element=False):
+        links = f'<a rel="author" href="/p/liisa-virtanen">{byline}</a>' if element else ""
+        meta = "" if element else f'<meta name="author" content="{byline}">'
+        pages[url] = (f"<html><head><title>{TITLE}</title>{meta}</head><body>{links}<article><p>"
+                      + "Sähkön hinta nousee taas. " * 12 + "</p></article></body></html>")
+        aid = _new(conn, url)
+        assert cli.main(["--settings", str(settings.path), "enrich"]) == 0
+        assert _row(conn, aid)["status"] == "enriched"
+        return aid
+    return read
+
+
+@pytest.mark.parametrize("when", ["before", "waiting", "deleted"])
+def test_no_edge_of_a_parsed_name_hides_it_from_suppression_or_deletion(conn, settings, newsroom, when):
+    command = ["--settings", str(settings.path)]
+    suppress = [*command, "suppress", "--name", "Liisa Virtanen", "--reason", "x"]
+    if when == "before":
+        assert cli.main(suppress) == 0
+    if when == "deleted":
+        newsroom("https://yle.fi/a/74-1", "Liisa Virtanen")
+        assert cli.main([*command, "match"]) == 0
+    articles = {newsroom(f"https://yle.fi/a/75-{n}", byline): byline for n, byline in enumerate(JOINED)}
+    linked = newsroom("https://yle.fi/a/76-1", "Liisa Virtanen·, Matti Meikäläinen", element=True)
+    if when != "before":   # the parser found both, so the cases below prove something
+        for aid in [*articles, linked]:
+            assert sorted(evidence.load(conn, aid).names) == ["Liisa Virtanen", "Matti Meikäläinen"], articles.get(aid)
+    if when == "waiting":
+        assert cli.main(suppress) == 0
+    elif when == "deleted":
+        jid = conn.execute("SELECT id FROM journalists").fetchone()[0]
+        people.delete(conn, jid, "pyyntö")
+    for _ in range(2):
+        for query in ("SELECT article_id, people || COALESCE(byline_raw, '') FROM pending_bylines",
+                      "SELECT id, COALESCE(byline_raw, '') FROM articles",
+                      "SELECT article_id, COALESCE(byline_raw, '') || COALESCE(author_url, '') FROM article_authors"):
+            for aid, stored in conn.execute(query):
+                assert "liisa" not in stored.lower() and "virtanen" not in stored.lower(), articles.get(aid)
+        assert cli.main([*command, "match"]) == 0
+    for aid in [*articles, linked]:
+        assert _authors(conn, aid) == ["Matti Meikäläinen"], articles.get(aid)
+        assert _row(conn, aid)["anonymised"] == (when == "deleted")
+    assert all("Matti Meikäläinen" in (_row(conn, aid)["byline_raw"] or "") for aid in articles)   # not just dropped
 
 
 def test_deletion_between_the_runs_redacts_the_waiting_articles(conn, settings):
@@ -365,7 +531,8 @@ def test_deletion_without_suppression_removes_only_that_journalists_evidence(con
     group = _ingest(conn, "https://ilkkapohjalainen.fi/a/2", ["Sähkön Hinta"], outlet="ilkkapohjalainen")
     other = _ingest(conn, "https://hs.fi/a/3", ["Sähkön Hinta"], outlet="hs")
     people.delete(conn, jid, "virheellinen nimi", suppress=False)
-    assert evidence.load(conn, group).people == [] and evidence.load(conn, other).people == ["Sähkön Hinta"]
+    assert _waiting(conn) == {other} and evidence.load(conn, other).names == ["Sähkön Hinta"]
+    assert _row(conn, group)["byline_raw"] == "[poistettu]" and _row(conn, group)["anonymised"] == 1
     assert cli.job_match(conn, settings) == "ok"
     assert [r[0] for r in conn.execute("SELECT primary_outlet_id FROM journalists")] == [_outlet(conn, "hs")]
 
@@ -383,7 +550,7 @@ def test_a_name_suppressed_while_an_enrich_run_is_in_flight_never_waits(conn, se
     other.execute("COMMIT")
     enrich.join(10)
     assert not enrich.is_alive()
-    assert evidence.load(conn, 1).people == ["Matti Meikäläinen"] and "Liisa" not in _private(conn)
+    assert evidence.load(conn, 1).names == ["Matti Meikäläinen"] and "Liisa" not in _private(conn)
 
 
 # -- outlets, reclassify, reports -----------------------------------------------------------------------
@@ -411,9 +578,15 @@ def test_reports_count_a_waiting_author_as_an_author(conn, settings, tmp_path):
     _ingest(conn, "https://yle.fi/a/74-1", ["Maija Toimittaja"], agencies=["STT"])
     _ingest(conn, "https://yle.fi/a/74-2", agencies=["STT"])
     rates = lambda: {k: report.authors(conn)[0][k] for k in ("with_person", "with_byline", "agency_only", "person_rate")}
-    sample = lambda: (report.spot_check_sample(conn, str(tmp_path / "s.csv"), seed=1), (tmp_path / "s.csv").read_text())[1]
-    before = rates(), sample()
-    assert before[0] == {"with_person": 1, "with_byline": 2, "agency_only": 1, "person_rate": 0.5}
-    assert "Maija Toimittaja" in before[1]
+
+    def sample():
+        report.spot_check_sample(conn, str(tmp_path / "s.csv"), seed=1)
+        text = (tmp_path / "s.csv").read_text()
+        return text, sorted(row["authors"] for row in csv.DictReader(text.splitlines()))
+
+    before = rates()
+    assert before == {"with_person": 1, "with_byline": 2, "agency_only": 1, "person_rate": 0.5}
+    text, names = sample()
+    assert names == ["", "(waits for match)"] and "Maija" not in text   # the name is private until the match
     assert cli.job_match(conn, settings) == "ok"
-    assert (rates(), sample()) == before
+    assert rates() == before and sample()[1] == ["", "Maija Toimittaja"]

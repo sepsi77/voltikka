@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import random
 
-from . import evidence
 from .db import jload
+
+WAITS_FOR_MATCH = "(waits for match)"
 
 
 def coverage(conn) -> list[dict]:
@@ -28,7 +29,7 @@ def authors(conn) -> list[dict]:
     """Author extraction on relevant journalism per outlet: person named, any byline, by method.
     Reader letters, sponsored content, e-paper pages and broadcast clips are excluded. An article
     whose people still wait for `press-db match` has a person."""
-    waiting = "EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id AND p.people != '[]')"
+    waiting = "EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id)"
     out = []
     for r in conn.execute(
         f"""SELECT o.key AS outlet, o.core, COUNT(*) AS relevant,
@@ -75,7 +76,8 @@ def _by_class(counts: dict) -> str | None:
 
 
 def spot_check_sample(conn, out_path: str, n: int = 30, seed: int | None = None) -> int:
-    """Random enriched articles (relevant and not) for a manual relevance and author check."""
+    """Random enriched articles (relevant and not) for a manual relevance and author check. Names that
+    still wait for `press-db match` are private: the file only says that somebody waits."""
     ids = [r[0] for r in conn.execute("SELECT id FROM articles WHERE status = 'enriched'")]
     sample = random.Random(seed).sample(ids, min(n, len(ids)))
     with open(out_path, "w", newline="", encoding="utf-8") as fh:
@@ -87,10 +89,10 @@ def spot_check_sample(conn, out_path: str, n: int = 30, seed: int | None = None)
             a = conn.execute(
                 """SELECT a.*, o.key AS outlet,
                    (SELECT group_concat(j.full_name, '; ') FROM article_authors aa JOIN journalists j
-                    ON j.id = aa.journalist_id WHERE aa.article_id = a.id) AS authors
+                    ON j.id = aa.journalist_id WHERE aa.article_id = a.id) AS authors,
+                   EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id) AS waits
                    FROM articles a JOIN outlets o ON o.id = a.outlet_id WHERE a.id = ?""", (article_id,)).fetchone()
-            waiting = evidence.load(conn, article_id)   # not linked yet: the names the match will use
-            authors = a["authors"] or ("; ".join(waiting.people) if waiting else "")
+            authors = "; ".join(filter(None, [a["authors"], WAITS_FOR_MATCH if a["waits"] else None]))
             w.writerow([a["id"], a["outlet"], a["canonical_url"], a["title"], (a["published_at"] or "")[:10],
                         a["is_relevant"], a["angles"], a["author_source"], authors,
                         a["agency_bylines"], a["llm_scope"], a["fetch_method"], "", "", ""])

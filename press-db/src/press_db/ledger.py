@@ -31,6 +31,7 @@ class Ledger:
         # flags are not used: DataForSEO "no results" (40102) and a Firecrawl fallback that fails on
         # one hard site record ok=0 without being a job failure.
         self.outcomes: dict[str, list[int]] = {}
+        self.incomplete = False   # set by fail()
         month_start = datetime.now(UTC).strftime("%Y-%m-01T00:00:00Z")
         self.spent_before = conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) FROM api_calls WHERE job = ? AND created_at >= ?",
@@ -76,6 +77,11 @@ class Ledger:
         """Kinds of work this run did without a single success."""
         with self._lock:
             return sorted(k for k, (ok, failed) in self.outcomes.items() if failed and not ok)
+
+    def fail(self, message: str) -> None:
+        """The run did only part of its work and must end `failed`, also after successes."""
+        self.incomplete = True
+        self.error(message)
 
     def count(self, key: str, n: int = 1) -> None:
         with self._lock:

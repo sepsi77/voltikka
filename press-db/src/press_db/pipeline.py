@@ -247,7 +247,7 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
         ledger.count(f"content_{content_type}")
     waiting = None
     if relevant and not guest:
-        waiting = evidence.Evidence(people, ext.author_urls if ext else {}, byline_raw).added_to(
+        waiting = evidence.Evidence.of(people, ext.author_urls if ext else {}, byline_raw).added_to(
             evidence.load(conn, article_id))
         if waiting.people:
             waiting = waiting.redacted(evidence.suppressed(conn))

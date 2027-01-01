@@ -6,7 +6,11 @@ import re
 
 from .text import fold
 
-_SPLIT = re.compile(r"\s*(?:,|;|&|\+|/|\||\s[–—-]\s|\bja\b|\boch\b|\band\b|\bsekä\b)\s*", re.I)
+# What ends a name in a byline. evidence.py searches the raw bylines of suppressed people with the same
+# two sets: a character that only one of the two modules knows leaves a name in the stored text.
+NAME_SEPARATORS = ",;&+/|"   # between two names
+NAME_EDGE = "-–—:·|"         # stripped from the ends of a name; "-" can also be inside one
+_SPLIT = re.compile(rf"\s*(?:[{re.escape(NAME_SEPARATORS)}]|\s[–—-]\s|\bja\b|\boch\b|\band\b|\bsekä\b)\s*", re.I)
 _PHOTO = re.compile(r"\b(kuvat?|valokuvat?|foto|bild|video|grafiikka|grafik)\s*:.*$", re.I)
 _PREFIX = re.compile(r"^(teksti|text|toimittaja|kirjoittaja|kirjoittanut|by|av|written by)\s*:?\s+", re.I)
 _EMAIL = re.compile(r"\S+@\S+")
@@ -39,7 +43,7 @@ def parse(raw: str, agency_names: list[str]) -> Byline:
     raw = _PHOTO.sub("", raw or "")
     for part in _SPLIT.split(raw):
         part = _EMAIL.sub("", part)
-        part = _PREFIX.sub("", part.strip(" \t\n-–—:·|"))
+        part = _PREFIX.sub("", part.strip(" \t\n" + NAME_EDGE))
         part = re.sub(r"\s+", " ", part).strip(" -–—:")
         if not part:
             continue

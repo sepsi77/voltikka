@@ -9,7 +9,7 @@ matched and grouped. What failed keeps its evidence and is retried by the next r
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 
 from . import evidence
 from .db import jload, now
@@ -19,9 +19,11 @@ from .text import fold, similar
 
 def run(conn, settings, ledger) -> None:
     topic, cutoff = settings.topic.key, now()
+    # In the order they were read: the first article with a new name decides which outlet's journalist is
+    # active and which namesake is a possible_move (people.link_authors).
     waiting = [r[0] for r in conn.execute(
         "SELECT p.article_id FROM pending_bylines p JOIN articles a ON a.id = p.article_id "
-        "WHERE a.topic = ? AND a.enriched_at <= ? ORDER BY p.article_id", (topic, cutoff))]
+        "WHERE a.topic = ? AND a.enriched_at <= ? ORDER BY a.enriched_at, p.article_id", (topic, cutoff))]
     for article_id in waiting:
         linked = _transaction(conn, ledger, f"article {article_id} match",
                               lambda: match_article(conn, article_id, cutoff))
@@ -31,6 +33,9 @@ def run(conn, settings, ledger) -> None:
     grouped = _transaction(conn, ledger, "syndication", lambda: link_syndication(conn, topic, cutoff))
     if grouped is not None:
         ledger.count("syndicated_copies", grouped)
+    if failed := ledger.counts.get("errors"):
+        ledger.fail(f"match is not complete: {failed} of {len(waiting) + 1} steps failed ({len(waiting)} waiting "
+                    "articles and the grouping); the next run tries them again")
 
 
 def _transaction(conn, ledger, what: str, work):
@@ -44,8 +49,6 @@ def _transaction(conn, ledger, what: str, work):
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         ledger.count("errors")
-        # Only failures are recorded for kind "match", so the job fails even after successes.
-        ledger.outcome("match", False)
         ledger.error(f"{what}: {type(exc).__name__}: {exc}")
         return None
 
@@ -53,7 +56,7 @@ def _transaction(conn, ledger, what: str, work):
 def match_article(conn, article_id: int, cutoff: str) -> int | None:
     """Move one article's evidence to its author links and byline (inside the caller's transaction).
     The number of authors linked; None when nothing was left to match."""
-    row = conn.execute("SELECT outlet_id, published_at, is_relevant, content_type FROM articles "
+    row = conn.execute("SELECT outlet_id, published_at, enriched_at, is_relevant, content_type FROM articles "
                        "WHERE id = ? AND enriched_at <= ?", (article_id, cutoff)).fetchone()
     found = evidence.load(conn, article_id)
     if row is None or found is None:
@@ -63,8 +66,10 @@ def match_article(conn, article_id: int, cutoff: str) -> int | None:
         return None   # not price journalism any more: the evidence only goes
     found = found.redacted(evidence.suppressed(conn))
     conn.execute("UPDATE articles SET byline_raw = ? WHERE id = ?", (found.byline_raw, article_id))
-    return len(link_authors(conn, article_id, row["outlet_id"], row["published_at"], found.people,
-                            found.author_urls, found.byline_raw))
+    # An article without a publication date was observed when it was read, not when it is matched.
+    seen = row["published_at"] or row["enriched_at"]
+    return sum(len(link_authors(conn, article_id, row["outlet_id"], seen, [p.name], {p.name: p.url}, p.byline_raw))
+               for p in found.people)
 
 
 def link_syndication(conn, topic: str, cutoff: str) -> int:
@@ -79,7 +84,10 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
     articles without one), archive-only articles, and articles enriched after the cutoff. Groups stay
     flat: an article matched late can be older than an existing group's canonical article, which then
     becomes a copy itself and takes its copies along. Readers use COALESCE(syndication_of, id), so a
-    chain would count one story twice.
+    chain would count one story twice. A chain that was stored before this rule is not repaired.
+
+    An article with an impossible publication date (2027-02-30, stored by earlier versions) is left out
+    like one without a date.
     """
     rows = [dict(r) for r in conn.execute(
         "SELECT a.id, a.title, a.published_at, a.agency_bylines, a.syndication_of, "
@@ -89,16 +97,18 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
         "AND a.published_at IS NOT NULL AND (a.enriched_at IS NULL OR a.enriched_at <= ?) "
         "AND NOT (a.in_archive = 1 AND a.is_relevant = 0) "
         "AND NOT EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id) ORDER BY a.id", (topic, cutoff))]
-    by_day: dict[str, list[dict]] = {}
+    by_day: dict[date, list[dict]] = {}
     for r in rows:
-        by_day.setdefault(r["published_at"][:10], []).append(r)
+        r["day"] = _day(r["published_at"])
+    rows = [r for r in rows if r["day"]]
+    for r in rows:
+        by_day.setdefault(r["day"], []).append(r)
     linked = 0
     for r in rows:
         if r["syndication_of"]:
             continue
-        day = datetime.fromisoformat(r["published_at"][:10])
         for delta in (-1, 0, 1):
-            for other in by_day.get((day + timedelta(days=delta)).date().isoformat(), []):
+            for other in by_day.get(r["day"] + timedelta(days=delta), []):
                 if other["id"] >= r["id"] or other["syndication_of"] == r["id"]:
                     continue
                 if not _same_story(r, other):
@@ -115,6 +125,13 @@ def link_syndication(conn, topic: str, cutoff: str) -> int:
             if r["syndication_of"]:
                 break
     return linked
+
+
+def _day(published_at: str) -> date | None:
+    try:
+        return date.fromisoformat(published_at[:10])
+    except ValueError:
+        return None
 
 
 def _same_story(a: dict, b: dict) -> bool:
