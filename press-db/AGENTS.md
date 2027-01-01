@@ -268,7 +268,8 @@ other internal workflows. README "News archive output" has the contract for cons
   `failed`. Broad searches are a kind of their own, so that they cannot hide that every price search
   failed. When only the broad searches failed, the run is `failed` all the same (Sentry Issue), but its counts
   get `price_news_complete` (`discover.PRICE_NEWS_COMPLETE`), and the outreach tally accepts it as a
-  discovery. `match` is stricter: it calls `Ledger.fail` after any failed step. The
+  discovery. Like an `ok` run, it can hold single failed price searches or feeds. `match` is stricter: it
+  calls `Ledger.fail` after any failed step. The
   CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
 - **Google-link retries:** a failed resolution is retried in every run for 9 days
   (`RESOLVE_RETRY_DAYS`). The tries go straight to Google and cost nothing. The
@@ -332,8 +333,11 @@ other internal workflows. README "News archive output" has the contract for cons
   - Of a suppressed name only the hash is stored. Parsed people compare by hash. In a raw byline every run of
     words is hashed, as it is written and joined with single spaces, in the text as it is and in
     `bylines.parts` (the parser's own split and e-mail removal, because an address can stand inside a name).
+    In the local part of an e-mail address dots count as spaces and hyphens stay (`anna-liisa.virtanen@`).
     `suppress --name` and `people.delete` know the name, so they also compare it folded. A misspelled name
-    is not found by either.
+    is not found by either. A parsed person is compared as a whole: `Liisa Virtanen Yle` (an outlet label
+    that the parser left on the name) is another person than `Liisa Virtanen`, as in the identity rule. Do
+    not add substring matching or more guessed spellings here (lead decision 2027-01-01).
   - `apply` takes `BEGIN IMMEDIATE` before it reads the suppressions, so a name suppressed during an enrich
     run is either seen there or removed from the stored row.
   - `people.delete` also anonymises waiting articles that `match` would link to the person

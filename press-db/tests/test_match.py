@@ -568,6 +568,8 @@ def test_a_suppressed_name_leaves_no_trace_in_a_mixed_byline(conn, settings, whe
     ("Matti Meikäläinen, kuva:Liisa Virtanen/Lehtikuva", "Liisa Virtanen"),
     ("Matti Meikäläinen (kuvat _LIISA\xa0 VIRTANEN_)", "Liisa Virtanen"),
     ("Matti Meikäläinen, liisa.virtanen@yle.fi", "Liisa Virtanen"),
+    ("Matti Meikäläinen, anna-liisa.virtanen@yle.fi", "Anna-Liisa Virtanen"),
+    ("Matti Meikäläinen (liisa.mäki-aho@yle.fi)", "Liisa Mäki-Aho"),
     ("Matti Meikäläinen Kuvat: Liisa (lv@yle.fi) Virtanen,x@yle.fi", "Liisa Virtanen"),
     ("Matti Meikäläinen Kuvat: J.-P. Mäki-Aho.", "J.-P. Mäki-Aho"),
     ("Matti Meikäläinen Kuvat: Liisa V.", "Liisa V."),
@@ -581,6 +583,26 @@ def test_a_name_that_only_the_raw_byline_has_takes_it_away(raw, name, known):
     assert found.without({people.name_hash(name)}, name if known else None) == \
         evidence.Reading("x", [{"name": "Matti Meikäläinen", "url": None}], None)
     assert found.without({people.name_hash("Liisa Virta")}, "Liisa Virta" if known else None) is found
+
+
+@pytest.mark.parametrize("authors, raw", [
+    ([], "STT Kuvat: anna-liisa.virtanen@yle.fi"),
+    (["Matti Meikäläinen"], "Matti Meikäläinen, anna-liisa.virtanen@yle.fi")])
+def test_a_hyphenated_name_in_an_address_is_known_by_its_hash(conn, settings, authors, raw):
+    """CODE-019: at ingestion and at the match only the hash of a suppressed name is there."""
+    people.suppress_name(conn, "Anna-Liisa Virtanen", "x")
+    aid = _ingest(conn, "https://yle.fi/a/74-1", authors, raw=raw, urls=dict.fromkeys(authors, "https://yle.fi/p/1"))
+    assert "virtanen" not in _private(conn).lower()
+    assert cli.job_match(conn, settings) == "ok"
+    assert _row(conn, aid)["byline_raw"] is None and _authors(conn, aid) == authors
+    assert [r[:] for r in conn.execute("SELECT byline_raw, author_url FROM article_authors")] == [(None, None)] * len(authors)
+
+
+def test_an_address_of_someone_else_keeps_the_reading():
+    """The address spells Anna-Liisa Virtanen. Other names with the same parts are not in it."""
+    found = evidence.Reading("x", [{"name": "Matti Meikäläinen", "url": "u"}], "Matti Meikäläinen, anna-liisa.virtanen@yle.fi")
+    for name in ("Anna Virtanen", "Anna-Liisa Virta", "Liisa-Virtanen"):
+        assert found.without({people.name_hash(name)}) is found
 
 
 @pytest.mark.parametrize("when", ["before", "waiting"])

@@ -34,7 +34,8 @@ SCREEN_SYSTEM = (
 
 
 # Count of a run that is `failed` only because every wider archive search failed. The failure stays visible
-# (status, exit code, Sentry Issue), but the price news is there, which is all the outreach tally needs.
+# (status, exit code, Sentry Issue), but the outreach tally accepts the run like an `ok` one. As in an `ok`
+# run, some of the price searches, feeds or links can have failed, but no kind of them failed completely.
 PRICE_NEWS_COMPLETE = "price_news_complete"
 
 

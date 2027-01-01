@@ -22,6 +22,7 @@ from .text import fold, name_hash, name_key
 
 _WORD = re.compile(r"[^\W_]+")          # letters and digits: every other character is a boundary
 _NAME_END = re.compile(r"[._'’\-]*")    # what bylines.parse can leave at the end of a name
+_MAIL_NAME = re.compile(r"(\S+)@")       # the part of an e-mail address that can spell a name
 _MAX_WORDS = 15                         # five names of up to three parts ("Anna-Liisa", "O'Brien")
 
 
@@ -58,8 +59,9 @@ def _has(text: str | None, name: str) -> bool:
 def _names(raw: str | None, hashes: set[str], name: str | None) -> bool:
     """The raw byline holds one of the hashed names (or name, when it is known). The text is searched as
     it is and as the parser reads it, without e-mail addresses, because an address can stand between two
-    words of a name."""
-    for text in {raw, *parts(raw)} if raw else ():
+    words of a name. In an address the dots separate the names and a hyphen belongs to one
+    (anna-liisa.virtanen@)."""
+    for text in {raw, *parts(raw), *(m.replace(".", " ") for m in _MAIL_NAME.findall(raw))} if raw else ():
         text = unicodedata.normalize("NFC", text)
         if name and _has(text, name):
             return True
