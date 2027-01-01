@@ -55,11 +55,13 @@ other threads (at most 8 searches or 6 articles) can pass it by their own cost, 
 Firecrawl and Decodo costs are estimated from `prices`.
 
 Run the small configuration end to end: 8 Google News searches (2 price and 2 archive queries in Finnish
-and in Swedish), Yle + MT + Kaleva, at most 15 articles, a separate database. It calls the live, paid
-providers:
+and in Swedish) for Yle, MT and Kaleva. It calls the live, paid providers. `enrich` reads at most 15
+articles; the other steps use everything in the database. So run it on a separate database:
+`PRESS_DB_DATABASE` wins over the `database` of any settings file, also when it comes from `.env`, and the
+example therefore sets it (run it in `press-db/`):
 
 ```bash
-uv run press-db --settings config/test/settings.yaml run-all
+PRESS_DB_DATABASE="$PWD/data/test.db" uv run press-db --settings config/test/settings.yaml run-all
 ```
 
 `uv run press-db crontab` prints cron lines for a local schedule (`schedule` in
@@ -256,8 +258,8 @@ Legal basis: legitimate interest (relevant press material about the journalist's
   `pattern_generated` and never shown as confirmed until it is verified.
 - The byline of a price story (names, author page links, the byline text) waits in a private table
   (`pending_bylines`) from the daily `enrich` until the weekly `match` links it, normally at most a
-  week. Erasure and name suppression remove the person from it too. Other electricity news stores no
-  byline, and `press-db news` never prints one.
+  week. Erasure and name suppression remove the person from it too, and with them the whole byline text
+  that named them. Other electricity news stores no byline, and `press-db news` never prints one.
 
 ### Email verification (VOL-55)
 
@@ -302,7 +304,8 @@ uv run press-db delete-journalist 123 --reason "erasure request 2026-12-05"
 ```
 
 This removes the journalist, their contacts, author links and review flags. Their articles stay,
-anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored bylines). Their email
+anonymised (`anonymised = 1`, the name replaced with `[poistettu]` in stored bylines; a byline that still
+waits for `match` is dropped whole). Their email
 addresses go to the suppression list and a SHA-256 hash of their name blocks re-creation from
 future bylines. Use `--no-suppress` only to clean up a misparsed name, never for a person's request:
 it neither suppresses the addresses nor sweeps them from Gmail (the conversations' own tasks and
@@ -497,11 +500,8 @@ and skip quietly while any variable is empty. Steps 1–4 were done on 2026-12-0
    | `TASKBUDDY_URL` | plain env in `config/deploy.yml` (`https://tasks.breezily.net`) |
 
    `.kamal/secrets` fetches the four secrets with all the others, so a missing one stops the deploy.
-5. **Deploy the worker role** (a production deploy: the user's approval), then apply the schedules
-   (a production schedule change: the user's approval), also again after a release that changes
-   one: `python -m voltikka_orchestration.schedules --apply --group press-db`. The web role needs
-   nothing: `press-db` is not a `TEMPORAL_SCHEDULE_GROUPS` group. Rollback: pause or delete the
-   group's schedules with the `temporal` CLI (AGENTS.md, "Release procedure").
+5. **Deploy the worker role and apply the schedules** as in [AGENTS.md](AGENTS.md), "Release procedure for the
+   press-db group" (each step needs the user's approval; the rollback is there too).
 
 **Check it is configured:** `kamal app exec --roles worker --reuse
 '/opt/orchestration/.venv/bin/python -m press_db.cli outreach sync'` prints `outreach sync:

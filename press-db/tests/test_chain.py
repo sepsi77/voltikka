@@ -320,11 +320,12 @@ def test_crontab_prints_the_production_times_and_the_weekly_order(settings, caps
     zone, daily, weekly = capsys.readouterr().out.splitlines()
     assert zone == "CRON_TZ=Europe/Helsinki"
     assert daily.startswith("30 9 * * * ") and weekly.startswith("0 13 * * 1 ")
-    # Every step runs, in this order, and any failed one gives the line a non-zero exit code.
+    # Every step runs, in this order, with its output and errors in the log, and any failed one gives the
+    # line a non-zero exit code.
     for line, commands in ((daily, ["discover", "enrich"]), (weekly, ["match", "freshness", "contacts"])):
         script = line.split(" ", 5)[5]
         for failing in [None, *commands]:
-            stub, steps = re.subn(r"cd [^;&]* && uv run press-db [^;]*? (\w+) >> [^;]*;",
+            stub, steps = re.subn(r"cd [^;&]* && uv run press-db [^;]*? (\w+) >> data/cron\.log 2>&1;",
                                   lambda m: f"echo {m[1]}; (exit {int(m[1] == failing)});", script)
             assert steps == len(commands)
             done = subprocess.run(["sh", "-c", stub], capture_output=True, text=True, timeout=30)
