@@ -25,7 +25,7 @@ personal data that must not enter the site database, its local production snapsh
     (`scoring.run` did until VOL-125).
 - The database is `/app/storage/app/press-db/press.db` on the shared `voltikka-storage` volume
   (`PRESS_DB_DATABASE`, set in the Dockerfile). Only the worker writes it. The web role reads it
-  through the Laravel connection `press` for the read-only Filament page "Toimittajat"
+  through the Laravel connection `press` for the read-only Filament pages "Toimittajat" and "Uutiset"
   (`laravel/app/Filament/AGENTS.md`). Laravel never migrates it; `connect()` here does.
 - Backup: spatie/laravel-backup dumps it with the nightly database backup when the file exists
   (`laravel/config/backup.php`); the server's restic backup covers only MySQL, not the volume.
@@ -227,7 +227,10 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 ## News archive output (VOL-125)
 
 `press-db news --since <UTC> --until <UTC>` (`news.py`) is the only interface to the news archive for
-other internal workflows. README "News archive output" has the contract for consumers.
+other internal workflows. README "News archive output" has the contract for consumers. The one
+exception is the private Filament page "Uutiset": it reads the same rows directly through Laravel's
+read-only `press` connection (`laravel/app/Filament/AGENTS.md`), so a change to the row selection or
+the topic codes must update it too. Other workflows keep using `news`.
 
 - **Trusted worker only.** Consumers get its stdout, never the database file or a credential: anyone
   with the SQLite file can read the private tables.

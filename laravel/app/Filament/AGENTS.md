@@ -93,3 +93,7 @@ Contents (`Resources/CmsContents/`: articles, categories, market reviews) and th
 ## Assets and dependencies
 
 The application uses Filament 5 with Livewire 4. Composer runs `php artisan filament:upgrade` after autoload generation. The production Docker build runs Composer inside the image, so it publishes the required Filament files to `public/css/filament`, `public/js/filament`, and `public/fonts/filament` during the build. These generated package assets are not source files and are not tracked in this repository. Do not hand-edit them or copy files from `vendor` into source control.
+
+## News archive (VOL-127)
+
+The read-only Uutiset index at `/admin/uutiset` (`Resources/PressArticles/PressArticleResource.php`) uses the same archive membership rules as `press-db news` (`status = 'enriched'`, `in_archive = 1 OR is_relevant = 1`, `anonymised = 0`), independent of journalist links. Unlike the CLI's UTC `enriched_at` window, the index shows the whole archive and its date filter selects Helsinki publication days (`published_at`); the filter shows one removable indicator per bound. Undated stories stay last in both sort directions. Keep topic labels in sync with `press-db/config/topics/electricity_prices.yaml`. Without press migration 008 the resource stays hidden. If the schema or archive count cannot be read, `canAccess()` reports the database error and hides this resource. The read check runs once per request. Do not expose byline evidence or contact fields here.

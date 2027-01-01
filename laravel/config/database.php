@@ -46,7 +46,7 @@ return [
         ],
 
         // press-db journalist database (VOL-51). The Python press-db worker owns and writes this
-        // SQLite file; Laravel only reads it (Filament "Toimittajat"). A file database is opened
+        // SQLite file; Laravel only reads it (Filament "Toimittajat" and "Uutiset"). A file database is opened
         // read-only, and the default connection's migrations never touch it.
         'press' => [
             'driver' => 'sqlite',
