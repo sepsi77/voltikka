@@ -131,8 +131,8 @@ def test_the_real_chain_from_plan_to_deletion_and_tally(conn, chain_settings, fa
     # fetch and an author matching ran after it ended (review M9, V5).
     assert _run(outreach_settings, "outreach", "tally") == 0
     assert not [task for task in fake_taskbuddy.tasks.values() if "outreach-tally" in task["labels"]]
-    after = f"{next_month:%Y-%m}-01T08:00:00Z"
-    for job in ("outreach_sync", "discover", "fetch_and_enrich", "match"):
+    for hour, job in enumerate(("outreach_sync", "discover", "fetch_and_enrich", "match"), 8):
+        after = f"{next_month:%Y-%m}-01T{hour:02d}:00:00Z"
         conn.execute("INSERT INTO runs (job, started_at, finished_at, status) VALUES (?, ?, ?, 'ok')",
                      (job, after, after))
     assert _run(outreach_settings, "outreach", "tally") == 0

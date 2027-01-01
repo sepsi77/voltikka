@@ -6,8 +6,8 @@ once its data is complete (VOL-58 review M9, verification V5): an ok `outreach_s
 after the month ended (its last replies), an ok `discover` run started after the month ended (the
 articles published at its end), an ok `fetch_and_enrich` run started after that discovery finished
 with no failed article (counts `errors` and `fetch_retry` zero) and no article limit (count
-`limited`), so every discovered article was read, and an ok `match` run started after that fetch
-finished, so the authors are linked and the syndicated copies grouped (VOL-125). The earliest such
+`limited`), so every discovered article was read, and an ok `match` run started later than that fetch
+finished (a tie waits), so the authors are linked and the syndicated copies grouped (VOL-125). The earliest such
 discovery and fetch count: the daily runs after them ask for no newer match. Until then the month
 waits (counted `waiting`, exit 0). On day `LAST_DAY` of the next month (the schedule's last tick) or
 later it is posted anyway, with a line `Incomplete: <reason>`, so a month is never lost to a failing
@@ -126,7 +126,12 @@ def incomplete(conn, month: str) -> str | None:
 
     Each step takes the earliest finish of the step before it. A later daily discovery or fetch
     therefore never moves the requirement, and a fetch with failed articles is passed over for the
-    first clean one after it."""
+    first clean one after it.
+
+    The match must start in a later second than the fetch finished. Run times have whole seconds, so at
+    a tie the match may have listed its articles before the fetch stored its last one; it then proves
+    nothing, and the month waits for the next match. A tie between discovery and fetch counts, because
+    the fetch runs in the same job right after the discovery has ended."""
     end = month_end(month)
     reasons = []
     if not conn.execute("SELECT 1 FROM runs WHERE job = 'outreach_sync' AND status = 'ok' AND started_at >= ?",
@@ -142,7 +147,7 @@ def incomplete(conn, month: str) -> str | None:
             "AND started_at >= ?", (found,)) if _clean(r["counts"])), default=None)
         if read is None:
             reasons.append("no complete article fetch without failed articles after the discovery")
-        elif not conn.execute("SELECT 1 FROM runs WHERE job = 'match' AND status = 'ok' AND started_at >= ?",
+        elif not conn.execute("SELECT 1 FROM runs WHERE job = 'match' AND status = 'ok' AND started_at > ?",
                               (read,)).fetchone():
             reasons.append("no ok author matching after the article fetch")
     return "; ".join(reasons) or None

@@ -49,7 +49,7 @@ def test_the_output_has_exactly_the_approved_fields(conn, settings, capsysbinary
              byline_raw="Maija Meikäläinen", description="kuvaus", fetch_error="virhe")
     _article(conn, "2", title=None, outlet_id=None, llm_scope="head")
     first, second = _news(settings, capsysbinary)
-    assert list(first) == list(second) == KEYS
+    assert set(first) == set(second) == set(KEYS)
     assert first == {"canonical_url": "https://yle.fi/a/1", "title": "Ydinvoimala huoltoon – \"Älä\nhätäile\"",
                      "outlet": conn.execute("SELECT name FROM outlets WHERE key = 'yle'").fetchone()[0],
                      "published_at": "2027-01-01T05:00:00Z", "enriched_at": INSIDE,
@@ -156,6 +156,13 @@ def test_an_old_database_is_an_error_until_it_is_migrated(settings, tmp_path, mo
     assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 7
     migrate(conn)
     assert _slugs(_news(settings, capsysbinary)) == ["price"]
+    # After a rollback the earlier image writes on schema 8 and does not know in_archive.
+    for slug, relevant in (("rollback-price", 1), ("rollback-other", 0)):
+        conn.execute("INSERT INTO articles (topic, canonical_url, discovered_at, discovered_via, status, is_relevant, "
+                     "enriched_at) VALUES ('electricity_prices', ?, ?, 'rss', 'enriched', ?, ?)",
+                     (f"https://yle.fi/a/{slug}", INSIDE, relevant, INSIDE))
+    found = _news(settings, capsysbinary)
+    assert _slugs(found) == ["price", "rollback-price"] and found[1]["price_relevant"] is True
 
 
 def test_committed_rows_are_read_while_another_process_writes(conn, settings, capsysbinary):

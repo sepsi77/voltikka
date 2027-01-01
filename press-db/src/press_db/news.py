@@ -17,10 +17,12 @@ from .db import jload
 FIELDS = ("canonical_url", "title", "outlet", "published_at", "enriched_at", "summary_fi", "angles", "llm_scope",
           "price_relevant")
 
+# is_relevant too: a price story is always in the archive, but an image from before migration 008 (a
+# rollback) stores it with in_archive = 0.
 QUERY = """SELECT a.canonical_url, a.title, o.name AS outlet, a.published_at, a.enriched_at, a.summary_fi, a.angles,
                   a.llm_scope, a.is_relevant AS price_relevant
            FROM articles a LEFT JOIN outlets o ON o.id = a.outlet_id
-           WHERE a.status = 'enriched' AND a.in_archive = 1 AND a.anonymised = 0
+           WHERE a.status = 'enriched' AND (a.in_archive = 1 OR a.is_relevant = 1) AND a.anonymised = 0
              AND a.enriched_at >= ? AND a.enriched_at < ?
            ORDER BY a.enriched_at, a.id"""
 

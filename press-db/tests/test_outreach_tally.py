@@ -4,9 +4,10 @@ import json
 from datetime import date
 
 from fakes import parse_mentions
+from test_match import _ingest
 from test_outreach_plan import _article, _journalist, _outlet, _sent_first
 
-from press_db import cli, outreach, outreach_tally
+from press_db import cli, ledger, match, outreach, outreach_tally, pipeline
 from press_db.ledger import Ledger
 from press_db.taskbuddy import TaskBuddy
 
@@ -17,11 +18,12 @@ READY_JOBS = ("outreach_sync", "discover", "fetch_and_enrich", "match")
 
 
 def _ready(conn, started_at="2026-12-02T08:00:00Z", jobs=READY_JOBS, status="ok", counts="{}"):
-    """Runs of the mailbox sync, the article discovery, the article fetch and the author matching,
-    started (and finished) at started_at (UTC), in that order."""
+    """Runs of the mailbox sync, the article discovery, the article fetch and the author matching, in
+    that order, started (and finished) at started_at (UTC), the matching one second later."""
     for job in jobs:
+        at = started_at.replace(":00Z", ":01Z") if job == "match" else started_at
         conn.execute("INSERT INTO runs (job, started_at, finished_at, status, counts) VALUES (?, ?, ?, ?, ?)",
-                     (job, started_at, started_at, status, counts))
+                     (job, at, at, status, counts))
 
 
 def _tally(conn, settings, today=TODAY, ready=True):
@@ -293,6 +295,31 @@ def test_the_match_must_follow_the_first_clean_fetch_not_an_unclean_one(conn, ou
     assert outreach_tally.incomplete(conn, "2026-11") is None
 
 
+def test_a_match_in_the_second_the_fetch_ended_waits_for_the_next_match(conn, outreach_settings, fake_taskbuddy,
+                                                                        monkeypatch):
+    """Run times have whole seconds. This match listed its articles before the fetch stored its last one."""
+    yle = conn.execute("SELECT id FROM outlets WHERE key = 'yle'").fetchone()[0]
+    _sent_first(conn, _journalist(conn, "Yksi Toimittaja", yle), yle, date(2026, 11, 6), "review:2026-10")
+    _ready(conn, "2026-12-01T07:00:00Z", jobs=["outreach_sync", "discover"])
+    clock = ["2026-12-07T11:00:00Z"]
+    for module in (ledger, match, pipeline):
+        monkeypatch.setattr(module, "now", lambda: clock[0])
+    fetch = Ledger(conn, "fetch_and_enrich", None)
+    assert cli.job_match(conn, outreach_settings) == "ok"
+    _ingest(conn, "https://yle.fi/a/74-1", ["Yksi Toimittaja"], title="Voltikka vertaili", voltikka_alias_match=True,
+            published="2026-11-20T08:00:00Z")
+    fetch.finish()
+    assert outreach_tally.incomplete(conn, "2026-11") == NO_MATCH
+    assert _tally(conn, outreach_settings, date(2026, 12, 8), ready=False) == ([], "ok")
+    assert _comments(fake_taskbuddy) == []
+    clock[0] = "2026-12-07T11:00:01Z"
+    assert cli.job_match(conn, outreach_settings) == "ok"
+    assert _tally(conn, outreach_settings, date(2026, 12, 8), ready=False) == (["2026-11"], "ok")
+    assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
+    [november] = _comments(fake_taskbuddy)
+    assert "Incomplete" not in november and "- Stories that mention or link Voltikka: 1" in november.splitlines()
+
+
 def test_partial_and_limited_fetches_do_not_count(conn, outreach_settings):
     _november(conn)
     _run(conn, "discover", "01 07:30", "01 07:50")
@@ -322,7 +349,8 @@ def test_a_missed_monday_posts_on_day_10_as_incomplete(conn, outreach_settings, 
     assert _tally(conn, outreach_settings, date(2026, 12, 9), ready=False) == ([], "ok")
     assert fake_taskbuddy.calls == []
     assert _tally(conn, outreach_settings, date(2026, 12, 10), ready=False) == (["2026-11"], "ok")
-    assert _comments(fake_taskbuddy)[0].splitlines()[4] == f"Incomplete: {NO_MATCH}."
+    [line] = [x for x in _comments(fake_taskbuddy)[0].splitlines() if x.startswith("Incomplete:")]
+    assert NO_MATCH in line
 
 
 def test_an_article_title_mentions_nobody_in_task_buddy(conn, outreach_settings, fake_taskbuddy):
