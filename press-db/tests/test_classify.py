@@ -1,12 +1,14 @@
 """VOL-125 U2: wider discovery for the news archive, and two classifications in one article call."""
 
 import json
+import re
 import threading
 
 import pytest
 import yaml
 
 from press_db import cli, discover, pipeline, report
+from press_db.apis import ApiError
 from press_db.config import _topic, load_settings
 from press_db.db import now
 from press_db.enrich import build_prompt, clean
@@ -120,6 +122,12 @@ def google(monkeypatch):
     return FakeGoogle
 
 
+def _by_class(conn) -> dict:
+    """The newest run's `by_class` cell: {class: (number, USD)}."""
+    cell = report.costs(conn)[0]["by_class"]
+    return {label: (int(n), float(usd)) for label, n, usd in re.findall(r"([a-z][a-z ]*)=(\d+) \(\$([\d.]+)\)", cell)}
+
+
 def _queries(by_language):
     return [q for qs in by_language.values() for q in qs]
 
@@ -137,10 +145,43 @@ def test_daily_run_adds_the_broad_queries_and_counts_them_apart(conn, settings, 
     assert c["google_narrow_cost"] == pytest.approx(0.003 * len(narrow))
     assert c["google_broad_cost"] == pytest.approx(0.005 * len(broad))
     ledger.finish()
-    assert f"broad={len(broad)} (${0.005 * len(broad):.4f})" in report.costs(conn)[0]["by_class"]
+    assert _by_class(conn)["broad"] == (len(broad), pytest.approx(0.005 * len(broad)))
     again = Ledger(conn, "discover", None)
     discover.google_news(conn, settings, again, discover.daily_window(settings), 30)
     assert "google_items_new" not in again.counts   # a repeat run records nothing twice
+
+
+@pytest.mark.parametrize("fails, code", [
+    (lambda narrow, broad: narrow, 1), (lambda narrow, broad: narrow[1:] + broad[1:], 0),
+    (lambda narrow, broad: broad, 1),
+], ids=["every price search", "all but one of each", "every broad search"])
+def test_a_working_broad_search_does_not_hide_that_every_price_search_failed(conn, settings, google, monkeypatch,
+                                                                             fails, code):
+    narrow, broad = _queries(settings.topic.queries), _queries(settings.topic.broad_queries)
+    failing = fails(narrow, broad)
+    real = google.search
+
+    def search(self, query, *args):
+        if query in failing:
+            raise ApiError("down")
+        return real(self, query, *args)
+
+    class FakeNet:
+        def __init__(self, *args): pass
+        def get_text(self, url): return "<rss><channel></channel></rss>"
+        def resolve_google(self, url): return f"https://yle.fi/a/{abs(hash(url))}"
+
+    class FakeLLM:
+        def __init__(self, *args): pass
+        def json(self, system, user, max_tokens): return {"relevant": []}
+
+    monkeypatch.setattr(google, "search", search)
+    monkeypatch.setattr(cli, "Net", FakeNet)
+    monkeypatch.setattr(cli, "LLM", FakeLLM)
+    assert cli.main(["--settings", str(settings.path), "discover"]) == code
+    found = {r[0].removesuffix(" [daily]") for r in conn.execute("SELECT detail FROM discoveries")}
+    assert found == set(narrow + broad) - set(failing)   # what worked stays
+    assert conn.execute("SELECT status FROM runs").fetchone()[0] == ("failed" if code else "ok")
 
 
 def test_backfill_leaves_the_broad_queries_out(conn, settings, google):
@@ -279,7 +320,7 @@ def test_head_only_outlets_are_classified_from_the_page_head(conn, settings, new
     aid = newsroom.add(f"https://{outlet['domains'][0]}/uutiset/1", "Loviisan reaktorin vuosihuolto alkoi", BROAD)
     assert cli.job_enrich(conn, settings) == "ok"
     (_, user), = newsroom.asked
-    assert "Jukka Lähde" not in user and "not available" in user
+    assert "Jukka Lähde" not in user and "kertoo asiasta" not in user   # no body text
     assert _flags(conn, aid)[:3] == ("enriched", 1, 0) and _row(conn, aid)["llm_scope"] == "head"
 
 
@@ -291,6 +332,17 @@ def test_a_classification_that_is_not_a_boolean_is_rejected(settings, key, value
         del answer[key]
     with pytest.raises(ValueError, match=key):
         clean(settings, answer, shown_text="", byline_text="", agency_names=[])
+
+
+@pytest.mark.parametrize("value, kind", [("Liisa Virtanen liisa@yle.fi", "string"), (["Liisa Virtanen"], "array"),
+                                         ({"byline": "Liisa Virtanen"}, "object"), (None, "null"), (1, "number")])
+def test_the_stored_error_of_an_invalid_classification_has_no_model_text(conn, settings, newsroom, value, kind):
+    aid = newsroom.add("https://yle.fi/a/74-1", "Loviisan reaktorin vuosihuolto alkoi", {**BROAD, "in_archive": value})
+    assert cli.job_enrich(conn, settings) == "failed"
+    errors = conn.execute("SELECT errors FROM runs ORDER BY id DESC LIMIT 1").fetchone()[0]
+    for stored in (_row(conn, aid)["fetch_error"], errors):
+        assert "in_archive" in stored and kind in stored
+        assert "liisa" not in stored.lower()
 
 
 def test_an_invalid_classification_is_tried_again_on_the_next_runs(conn, settings, newsroom):
@@ -320,7 +372,7 @@ def test_cost_per_class_is_exact_with_parallel_workers(conn, settings, newsroom)
     assert cli.job_enrich(conn, settings) == "ok"
     c = _counts(conn)
     assert [c[f"cost_{k}"] for k in ("relevant", "archive_only", "unrelated")] == [pytest.approx(0.003)] * 3
-    assert report.costs(conn)[0]["by_class"] == "price=1 ($0.0030), archive only=1 ($0.0030), unrelated=1 ($0.0030)"
+    assert _by_class(conn) == dict.fromkeys(("price", "archive only", "unrelated"), (1, pytest.approx(0.003)))
 
 
 def test_a_fetch_that_will_be_retried_costs_no_class(conn, settings, newsroom):

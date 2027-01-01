@@ -56,12 +56,17 @@ def build_prompt(settings, *, outlet: str, title: str | None, description: str |
     return system, "\n".join(parts)
 
 
+_JSON_TYPES = {str: "string", int: "number", float: "number", list: "array", dict: "object", type(None): "null"}
+
+
 def _flag(result: dict, key: str) -> bool:
     """A classification must be a JSON boolean. Anything else ("false", 1, null, missing) is no answer:
-    the article fails and the next run tries it again."""
+    the article fails and the next run tries it again. The error is stored, so it names only the type:
+    the value is model output and can hold a person's name or article text."""
     value = result.get(key)
     if not isinstance(value, bool):
-        raise ValueError(f"LLM answer: {key} is not a boolean ({value!r:.40})")
+        found = _JSON_TYPES[type(value)] if key in result else "missing"
+        raise ValueError(f"LLM answer: {key} must be a boolean, got: {found}")
     return value
 
 

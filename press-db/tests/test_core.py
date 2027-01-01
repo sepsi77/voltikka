@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from press_db import cli, people
+from press_db import cli, discover, people
 from press_db.bylines import is_person_name, parse
 from press_db.config import load_settings
 from press_db.contacts import pattern_email
@@ -130,6 +130,17 @@ def test_parse_rss_and_news_sitemap():
             <news:publication_date>2026-03-01</news:publication_date></news:news></url></urlset>"""
     items = parse_feed(sm)
     assert items[0]["title"] == "Pörssisähkö on kallista" and items[0]["published"] == "2026-03-01T00:00:00Z"
+
+
+@pytest.mark.parametrize("value, stored", [
+    ("2026-03-01", "2026-03-01T00:00:00Z"), ("2028-02-29", "2028-02-29T00:00:00Z"),
+    ("2026-03-06 00:00:00 +00:00", "2026-03-06T00:00:00Z"), ("2026-03-06T02:00:00+02:00", "2026-03-06T00:00:00Z"),
+    ("Fri, 06 Mar 2026 08:00:00 +0200", "2026-03-06T06:00:00Z"), ("2026-03-06 klo 8", "2026-03-06"),
+    ("2027-02-30", None), ("2027-02-29", None), ("2027-13-01", None), ("2027-02-30T10:00:00+02:00", None),
+    ("2027-02-30 klo 8", None), ("eilen", None), ("", None), (None, None),
+])
+def test_a_publication_date_that_does_not_exist_is_unknown(value, stored):
+    assert discover._date(value) == stored
 
 
 # -- enrichment validation ---------------------------------------------------------------------

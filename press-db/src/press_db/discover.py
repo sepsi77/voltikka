@@ -86,7 +86,8 @@ def google_news(conn, settings, ledger, windows: list[tuple[str, str | None]], d
             ledger.count(f"google_{kind}_calls")
             if kind != "site":
                 ledger.count("google_calls")
-            ledger.outcome("google_search", exc is None)
+            # Apart: a broad search that works must not hide that every price search failed.
+            ledger.outcome("google_broad_search" if kind == "broad" else "google_search", exc is None)
             if exc is not None:
                 ledger.count("google_errors")
                 ledger.error(f"{query} [{label}]: {exc}")
@@ -397,7 +398,7 @@ def _date(value: str | None) -> str | None:
         return None
     value = value.strip()
     if len(value) == 10 and value[4] == "-":
-        return value + "T00:00:00Z"
+        return value + "T00:00:00Z" if _exists(value) else None
     if len(value) >= 25 and value[10] == " ":   # DataForSEO: "2026-03-06 00:00:00 +00:00"
         value = value[:10] + "T" + value[11:19] + value[20:]
     try:
@@ -407,4 +408,13 @@ def _date(value: str | None) -> str | None:
     try:
         return parsedate_to_datetime(value).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (TypeError, ValueError):
-        return value[:10] if len(value) >= 10 and value[4] == "-" else None
+        return value[:10] if len(value) >= 10 and value[4] == "-" and _exists(value[:10]) else None
+
+
+def _exists(day: str) -> bool:
+    """False for a date that no calendar has, such as 2027-02-30."""
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return False
+    return True
