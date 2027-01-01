@@ -12,11 +12,15 @@ use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\Indicator;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\SQLiteDatabaseDoesNotExistException;
 use Illuminate\Support\Facades\Schema;
+use PDOException;
 
 class PressArticleResource extends Resource
 {
@@ -54,9 +58,18 @@ class PressArticleResource extends Resource
 
     public static function canAccess(): bool
     {
-        return Article::databaseExists()
-            && parent::canAccess()
-            && Schema::connection('press')->hasColumn('articles', 'in_archive');
+        if (! Article::databaseExists() || ! parent::canAccess()) {
+            return false;
+        }
+
+        // Filament calls this on every admin page. An unreadable press file hides only this resource.
+        try {
+            return Schema::connection('press')->hasColumn('articles', 'in_archive');
+        } catch (QueryException|PDOException|SQLiteDatabaseDoesNotExistException $exception) {
+            report($exception);
+
+            return false;
+        }
     }
 
     public static function getEloquentQuery(): Builder
@@ -78,7 +91,7 @@ class PressArticleResource extends Resource
                     ->label('Päivä')
                     ->date('d.m.Y', timezone: 'Europe/Helsinki')
                     ->placeholder('–')
-                    ->sortable(),
+                    ->sortable(query: fn (Builder $query, string $direction) => self::sortByPublication($query, $direction)),
                 TextColumn::make('title')
                     ->label('Otsikko')
                     ->state(fn (Article $record) => $record->title ?: $record->canonical_url)
@@ -103,7 +116,11 @@ class PressArticleResource extends Resource
                     ->schema([DatePicker::make('from')->label('Alkaen'), DatePicker::make('until')->label('Päättyen')])
                     ->query(fn (Builder $query, array $data) => $query
                         ->when($data['from'] ?? null, fn (Builder $q, string $day) => $q->where('published_at', '>=', self::boundary($day)))
-                        ->when($data['until'] ?? null, fn (Builder $q, string $day) => $q->where('published_at', '<', self::boundary($day, true)))),
+                        ->when($data['until'] ?? null, fn (Builder $q, string $day) => $q->where('published_at', '<', self::boundary($day, true))))
+                    ->indicateUsing(fn (array $data) => array_filter([
+                        'from' => filled($data['from'] ?? null) ? Indicator::make('Alkaen '.self::day($data['from'])) : null,
+                        'until' => filled($data['until'] ?? null) ? Indicator::make('Päättyen '.self::day($data['until'])) : null,
+                    ])),
                 SelectFilter::make('outlet_id')->label('Väline')
                     ->options(fn () => Outlet::query()->orderBy('name')->pluck('name', 'id')->all())->searchable(),
                 SelectFilter::make('angle')->label('Aihe')->options(self::TOPICS)
@@ -112,12 +129,23 @@ class PressArticleResource extends Resource
                 Filter::make('price')->label('Vain sähkön hintaan liittyvät uutiset')
                     ->query(fn (Builder $query) => $query->where('is_relevant', 1)),
             ])
-            ->defaultSort(fn (Builder $query) => $query->orderByDesc('published_at')->orderByDesc('id'))
+            ->defaultSort(fn (Builder $query) => self::sortByPublication($query, 'desc'))
             ->defaultPaginationPageOption(25)
             ->paginationPageOptions([25, 50, 100])
             ->emptyStateHeading('Ei uutisia')
             ->recordActions([])
             ->toolbarActions([]);
+    }
+
+    /** Undated stories stay last in both directions (SQLite puts NULL first in ascending order). */
+    private static function sortByPublication(Builder $query, string $direction): Builder
+    {
+        return $query->orderByRaw('published_at IS NULL')->orderBy('published_at', $direction)->orderBy('id', $direction);
+    }
+
+    private static function day(string $day): string
+    {
+        return CarbonImmutable::parse($day)->format('d.m.Y');
     }
 
     private static function boundary(string $day, bool $nextDay = false): string

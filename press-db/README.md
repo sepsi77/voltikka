@@ -85,7 +85,7 @@ PRESS_DB_DATABASE="$PWD/data/test.db" uv run press-db --settings config/test/set
   Temporal-only schedule group, not a `TEMPORAL_SCHEDULE_GROUPS` group of the web role: releasing
   it means deploying the worker role and applying the group (AGENTS.md, "Release procedure").
 - **Database:** `/app/storage/app/press-db/press.db` on the `voltikka-storage` volume. The admin
-  page "Toimittajat" at https://voltikka.fi/admin reads it (read-only). The nightly database backup
+  pages "Toimittajat" and "Uutiset" at https://voltikka.fi/admin read it (read-only). The nightly database backup
   includes it.
 - **Keys:** `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `FIRECRAWL_API_KEY` (worker role, GCP Secret
   Manager) and the site's `OPENROUTER_API_KEY`. No Decodo. Outreach: the variables of

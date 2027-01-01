@@ -211,7 +211,7 @@ voltikka/
 ├── market-review/           # Monthly electricity market review: tools and one folder per edition; see market-review/AGENTS.md
 ├── media/                   # Dated media story pitches and press material built from Voltikka data
 ├── videos/                  # Code-rendered marketing video (HTML scenes → Playwright → ffmpeg); see videos/AGENTS.md
-├── press-db/                # Electricity news archive and journalist database for PR (Python, SQLite, personal data kept out of the site DB; Temporal jobs: news daily, journalists weekly; read-only Filament page "Toimittajat"); see press-db/AGENTS.md
+├── press-db/                # Electricity news archive and journalist database for PR (Python, SQLite, personal data kept out of the site DB; Temporal jobs: news daily, journalists weekly; read-only Filament pages "Toimittajat" and "Uutiset"); see press-db/AGENTS.md
 │                            #   Journalist outreach (VOL-58): Task Buddy task per conversation, mail from a voltikka.fi mailbox only after Seppo's `approved`
 ├── legacy/                  # Deprecated code (not in active use)
 │   ├── python/              # Old Python services

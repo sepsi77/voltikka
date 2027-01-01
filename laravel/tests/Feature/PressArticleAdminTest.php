@@ -7,8 +7,10 @@ use App\Filament\Resources\PressArticles\PressArticleResource;
 use App\Models\Press\Article;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -42,18 +44,40 @@ class PressArticleAdminTest extends TestCase
     public function test_archive_visibility_order_and_article_links(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $unknown = $this->story('Undated', ['canonical_url' => 'javascript:alert(1)']);
+        // Inserted newest first, so the order below proves publication order, not insertion order.
+        $newer = $this->story('Olkiluodon huoltotauko', [
+            'canonical_url' => 'https://example.org/reactor-story', 'published_at' => '2026-12-01T22:00:00Z',
+            'summary_fi' => 'Huoltotauko', 'angles' => '["nuclear_power"]', 'byline_raw' => null,
+        ]);
         $older = $this->story('Price', ['published_at' => '2026-12-01T21:59:59Z', 'in_archive' => 0, 'is_relevant' => 1]);
-        $newer = $this->story('Reactor', ['published_at' => '2026-12-01T22:00:00Z', 'summary_fi' => 'Huoltotauko', 'angles' => '["nuclear_power"]']);
+        $unknown = $this->story('Undated', ['canonical_url' => 'javascript:alert(1)']);
         $this->story('Removed', ['anonymised' => 1, 'is_relevant' => 1]);
         $this->story('Unrelated', ['in_archive' => 0]);
         $this->story('Unfinished', ['status' => 'new', 'is_relevant' => 1]);
+        $journalist = DB::connection('press')->table('journalists')->insertGetId([
+            'full_name' => 'Pia Privaatti', 'name_key' => 'pia privaatti', 'primary_outlet_id' => 1,
+        ]);
+        DB::connection('press')->table('article_authors')->insert(['article_id' => $older->id, 'journalist_id' => $journalist, 'byline_raw' => 'Pia Privaatti']);
+        DB::connection('press')->table('contacts')->insert([
+            'journalist_id' => $journalist, 'type' => 'email', 'value' => 'pia.privaatti@example.org',
+            'status' => 'verified', 'source_url' => 'https://example.org/staff', 'collected_at' => '2026-12-02T12:00:00Z',
+        ]);
 
-        $this->get('/admin/uutiset')->assertOk()->assertSee('Uutiset')->assertSee('Huoltotauko')
-            ->assertSee('Ydinvoima')->assertSee('02.12.2026')->assertSee('YLE')->assertSee('https://example.org/Reactor')
-            ->assertDontSee('PrivateName')->assertDontSee('javascript:alert(1)');
-        Livewire::test(ListPressArticles::class)->assertCountTableRecords(3)
-            ->assertCanSeeTableRecords([$newer, $older, $unknown], inOrder: true);
+        $response = $this->get('/admin/uutiset')->assertOk()->assertSee('Uutiset')->assertSee('02.12.2026')
+            ->assertDontSee('PrivateName')->assertDontSee('Pia Privaatti')->assertDontSee('pia.privaatti@example.org')
+            ->assertDontSee('javascript:alert(1)');
+        $this->assertMatchesRegularExpression('/<a\b[^>]*href="https:\/\/example\.org\/reactor-story"[^>]*target="_blank"|<a\b[^>]*target="_blank"[^>]*href="https:\/\/example\.org\/reactor-story"/', $response->getContent());
+        $list = Livewire::test(ListPressArticles::class)->assertCountTableRecords(3)
+            ->assertCanSeeTableRecords([$newer, $older, $unknown], inOrder: true)
+            ->assertTableColumnStateSet('title', 'Olkiluodon huoltotauko', $newer)
+            ->assertTableColumnHasDescription('title', 'Huoltotauko', $newer)
+            ->assertTableColumnStateSet('outlet.name', 'YLE', $newer)
+            ->assertTableColumnStateSet('angles', ['nuclear_power'], $newer);
+        // The topic badge is formatted per list item; Filament's formatted-state helper passes the whole list.
+        $topics = $list->instance()->getTable()->getColumn('angles')->record($list->instance()->getTableRecord((string) $newer->id));
+        $this->assertSame('Ydinvoima', $topics->formatState('nuclear_power'));
+        $list->sortTable('published_at')->assertCanSeeTableRecords([$older, $newer, $unknown], inOrder: true)
+            ->sortTable('published_at', 'desc')->assertCanSeeTableRecords([$newer, $older, $unknown], inOrder: true);
         $this->assertFalse(PressArticleResource::canCreate());
         $this->assertFalse(PressArticleResource::canEdit($newer));
         $this->assertFalse(PressArticleResource::canDelete($newer));
@@ -69,7 +93,10 @@ class PressArticleAdminTest extends TestCase
         Livewire::test(ListPressArticles::class)->searchTable('myrsky sähkö')->assertCountTableRecords(1)->assertCanSeeTableRecords([$story])
             ->searchTable('spot')->assertCountTableRecords(1)->assertCanSeeTableRecords([$price]);
         Livewire::test(ListPressArticles::class)->filterTable('published_at', ['from' => '2026-12-02', 'until' => '2026-12-02'])
-            ->assertCountTableRecords(1)->assertCanSeeTableRecords([$story]);
+            ->assertCountTableRecords(1)->assertCanSeeTableRecords([$story])
+            ->assertSee('Alkaen 02.12.2026')->assertSee('Päättyen 02.12.2026')
+            ->removeTableFilter('published_at', 'until')->assertDontSee('Päättyen 02.12.2026')->assertSee('Alkaen 02.12.2026')
+            ->assertCountTableRecords(2)->assertCanSeeTableRecords([$story, $price]);
         Livewire::test(ListPressArticles::class)->filterTable('angle', 'renewables')->assertCountTableRecords(1)->assertCanSeeTableRecords([$story])
             ->filterTable('outlet_id', 2)->assertCountTableRecords(0);
         Livewire::test(ListPressArticles::class)->filterTable('outlet_id', 2)->assertCountTableRecords(1)->assertCanSeeTableRecords([$price]);
@@ -81,6 +108,23 @@ class PressArticleAdminTest extends TestCase
         DB::connection('press')->statement('ALTER TABLE articles DROP COLUMN in_archive');
         $this->actingAs(User::factory()->create(['is_admin' => true]))->get('/admin')->assertOk()->assertDontSee('Uutiset');
         $this->get('/admin/uutiset')->assertForbidden();
+    }
+
+    public function test_unreadable_database_keeps_admin_available(): void
+    {
+        Exceptions::fake();
+        $path = storage_path('framework/testing/invalid-press.db');
+        file_put_contents($path, str_repeat('not a database ', 100));
+        try {
+            config(['database.connections.press.database' => $path]);
+            DB::purge('press');
+            $this->actingAs(User::factory()->create(['is_admin' => true]))->get('/admin')->assertOk()->assertDontSee('Uutiset');
+            $this->get('/admin/uutiset')->assertForbidden();
+            Exceptions::assertReported(QueryException::class);
+        } finally {
+            DB::purge('press');
+            @unlink($path);
+        }
     }
 
     public function test_access_requires_admin_and_database(): void
