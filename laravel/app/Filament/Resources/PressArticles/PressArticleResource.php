@@ -62,9 +62,21 @@ class PressArticleResource extends Resource
             return false;
         }
 
-        // Filament calls this on every admin page. An unreadable press file hides only this resource.
+        return once(fn (): bool => self::archiveReadable());
+    }
+
+    private static function archiveReadable(): bool
+    {
         try {
-            return Schema::connection('press')->hasColumn('articles', 'in_archive');
+            if (! Schema::connection('press')->hasColumn('articles', 'in_archive')) {
+                return false;
+            }
+
+            // SQLite metadata can survive damage to the article data. Check the paginator's
+            // count once per request, including when a healthy archive has no rows.
+            self::getEloquentQuery()->count();
+
+            return true;
         } catch (QueryException|PDOException|SQLiteDatabaseDoesNotExistException $exception) {
             report($exception);
 

@@ -110,6 +110,36 @@ class PressArticleAdminTest extends TestCase
         $this->get('/admin/uutiset')->assertForbidden();
     }
 
+    public function test_unreadable_article_data_with_readable_schema_hides_the_archive(): void
+    {
+        $this->story('Example');
+        $path = storage_path('framework/testing/damaged-press-'.bin2hex(random_bytes(8)).'.db');
+        try {
+            $db = DB::connection('press');
+            $db->statement('VACUUM INTO ?', [$path]);
+            $copy = new \PDO('sqlite:'.$path);
+            $root = $copy->query("SELECT rootpage FROM sqlite_master WHERE name = 'articles'")->fetchColumn();
+            $pageSize = $copy->query('PRAGMA page_size')->fetchColumn();
+            unset($copy);
+
+            // Break just the articles B-tree in the disposable copy, leaving SQLite metadata intact.
+            $file = fopen($path, 'r+b');
+            fseek($file, ($root - 1) * $pageSize);
+            fwrite($file, "\x00");
+            fclose($file);
+            config(['database.connections.press.database' => $path]);
+            DB::purge('press');
+            $this->assertTrue(DB::connection('press')->getSchemaBuilder()->hasColumn('articles', 'in_archive'));
+            Exceptions::fake();
+            $this->actingAs(User::factory()->create(['is_admin' => true]))->get('/admin')->assertOk()->assertDontSee('Uutiset');
+            $this->get('/admin/uutiset')->assertForbidden();
+            Exceptions::assertReported(QueryException::class);
+        } finally {
+            DB::purge('press');
+            @unlink($path);
+        }
+    }
+
     public function test_unreadable_database_keeps_admin_available(): void
     {
         Exceptions::fake();
