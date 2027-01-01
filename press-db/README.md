@@ -121,6 +121,32 @@ uv run press-db --settings config/test/settings.yaml run-all
 About $2.50 a month in steady state. Google News depth-100 searches cost $0.012 each; organic
 `site:` searches $0.04.
 
+## News archive output
+
+```bash
+uv run press-db news --since 2027-01-01T07:30:00Z --until 2027-01-02T07:30:00Z
+```
+
+Prints the archive's electricity news as JSON Lines (UTF-8, one object per line, split on `\n`), ordered
+by `enriched_at`, then article id. It only reads the database. Messages go to stderr.
+
+- **Range:** `enriched_at` (when the article was processed, not when it was published) in
+  `[since, until)`. Both bounds are required, in exactly the form `YYYY-MM-DDTHH:MM:SSZ`.
+- **Exit codes:** 0 also for an empty result; 1 when the database is missing, unreadable or not migrated;
+  2 for a wrong or reversed bound. Stdout is empty for 1 and 2.
+- **Overlap your reads and keep one row per `canonical_url`.** A row is committed a little after its
+  `enriched_at`, so a read up to the present can miss one. An article that is enriched again comes
+  again with a new `enriched_at`; use the newest.
+
+| Field | Value |
+|---|---|
+| `canonical_url` | the article's address, unique |
+| `title`, `outlet`, `published_at`, `summary_fi` | text, or null when not known (`outlet` is the name) |
+| `enriched_at` | UTC time of processing |
+| `angles` | list of angle keys, possibly empty |
+| `llm_scope` | `body`, or `head`: judged from the headline and the page's metadata only |
+| `price_relevant` | true for a story about prices, contracts or bills |
+
 ## Reports and export
 
 ```bash

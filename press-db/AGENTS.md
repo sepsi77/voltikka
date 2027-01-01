@@ -152,6 +152,24 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
   `enrich.clean`).
 - `config/`: settings, topic, outlets (research notes per outlet in `docs/outlets.md`).
 
+## News archive output (VOL-125)
+
+`press-db news --since <UTC> --until <UTC>` (`news.py`) is the only interface to the news archive for
+other internal workflows. README "News archive output" has the contract for consumers.
+
+- **Trusted worker only.** Consumers get its stdout, never the database file or a credential: anyone
+  with the SQLite file can read the private tables.
+- **Read only.** `cli.main` runs it before `connect()`, so no migration, outlet sync, ledger run, paid
+  key or network call is involved. It opens the file with `mode=ro`. Keep it above `connect()`.
+- **Fixed fields.** `FIELDS` and the explicit column list are the privacy boundary: no author, contact,
+  byline evidence or outreach field. A new field is a product decision.
+- **Rows:** `status = 'enriched'`, `in_archive = 1`, `anonymised = 0`. There is no content-type filter.
+- **WAL:** it reads committed rows while another process writes. SQLite needs the `-shm` file, also for
+  a reader: with no other connection open it creates empty `press.db-wal` and `press.db-shm` files and
+  can leave them there. In a directory it cannot write to, it works only while they already exist;
+  otherwise it fails ("attempt to write a readonly database"). Do not use `immutable=1` to avoid this:
+  it ignores the WAL and is unsafe while the worker writes.
+
 ## Decisions and constraints (do not change casually)
 
 - **robots.txt is obeyed** for the honest user agent `VoltikkaPressBot`, except for outlets with

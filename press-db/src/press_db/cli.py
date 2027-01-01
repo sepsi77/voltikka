@@ -6,8 +6,8 @@ import argparse
 import sqlite3
 import sys
 
-from . import (contacts, discover, export, match, outreach, outreach_mail, outreach_sync, outreach_tally, people,
-               pipeline, report, scoring)
+from . import (contacts, discover, export, match, news, outreach, outreach_mail, outreach_sync, outreach_tally,
+               people, pipeline, report, scoring)
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
@@ -163,6 +163,9 @@ def main(argv=None) -> int:
     r = sub.add_parser("run-all", help="discover → enrich → freshness → contacts (add --backfill on a first run)")
     r.add_argument("--backfill", action="store_true")
     r.add_argument("--limit", type=int)
+    n = sub.add_parser("news", help="read-only: archive articles enriched in [since, until) as JSON Lines on stdout")
+    n.add_argument("--since", required=True, type=news.bound, metavar="UTC", help="YYYY-MM-DDTHH:MM:SSZ, included")
+    n.add_argument("--until", required=True, type=news.bound, metavar="UTC", help="YYYY-MM-DDTHH:MM:SSZ, not included")
     x = sub.add_parser("export", help="CSV of journalists (suppression list applied)")
     x.add_argument("--out", required=True)
     x.add_argument("--min-articles", type=int, default=3)
@@ -217,8 +220,12 @@ def main(argv=None) -> int:
     osub.add_parser("sync", help="read replies, opt-outs and bounces from the outreach mailbox; follow-ups, closing")
     osub.add_parser("tally", help="monthly tally comment on the Task Buddy task \"Outreach tally\"")
     args = p.parse_args(argv)
+    if args.cmd == "news" and args.since > args.until:
+        p.error("news: --since is later than --until")
 
     settings = load_settings(args.settings)
+    if args.cmd == "news":
+        return news.run(settings.database, args.since, args.until)   # read only: no migration, sync or ledger
     if args.cmd == "outreach" and (missing := outreach.missing_config(settings)):
         # Before the mailbox and Task Buddy setup: a scheduled step is a quiet no-op, not a failure.
         print(f"outreach {args.outreach_cmd}: skipped (not configured: {', '.join(missing)})")
