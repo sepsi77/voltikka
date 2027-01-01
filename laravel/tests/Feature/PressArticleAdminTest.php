@@ -44,13 +44,13 @@ class PressArticleAdminTest extends TestCase
     public function test_archive_visibility_order_and_article_links(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        // Inserted newest first, so the order below proves publication order, not insertion order.
+        // Inserted newest, undated, older: the expected order below is neither ascending nor descending id order.
         $newer = $this->story('Olkiluodon huoltotauko', [
             'canonical_url' => 'https://example.org/reactor-story', 'published_at' => '2026-12-01T22:00:00Z',
             'summary_fi' => 'Huoltotauko', 'angles' => '["nuclear_power"]', 'byline_raw' => null,
         ]);
-        $older = $this->story('Price', ['published_at' => '2026-12-01T21:59:59Z', 'in_archive' => 0, 'is_relevant' => 1]);
         $unknown = $this->story('Undated', ['canonical_url' => 'javascript:alert(1)']);
+        $older = $this->story('Price', ['published_at' => '2026-12-01T21:59:59Z', 'in_archive' => 0, 'is_relevant' => 1]);
         $this->story('Removed', ['anonymised' => 1, 'is_relevant' => 1]);
         $this->story('Unrelated', ['in_archive' => 0]);
         $this->story('Unfinished', ['status' => 'new', 'is_relevant' => 1]);
@@ -113,9 +113,9 @@ class PressArticleAdminTest extends TestCase
     public function test_unreadable_database_keeps_admin_available(): void
     {
         Exceptions::fake();
-        $path = storage_path('framework/testing/invalid-press.db');
-        file_put_contents($path, str_repeat('not a database ', 100));
+        $path = storage_path('framework/testing/invalid-press-'.bin2hex(random_bytes(8)).'.db');
         try {
+            file_put_contents($path, str_repeat('not a database ', 100));
             config(['database.connections.press.database' => $path]);
             DB::purge('press');
             $this->actingAs(User::factory()->create(['is_admin' => true]))->get('/admin')->assertOk()->assertDontSee('Uutiset');
