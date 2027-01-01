@@ -118,8 +118,19 @@ uv run press-db --settings config/test/settings.yaml run-all
 | 12-month backfill (408 searches + archives) | $9.49 | $0.03 | — | $9.52 |
 | Backfill enrichment (~3,300 articles) | — | $0.94 | ~$0 | $0.94 |
 
-About $2.50 a month in steady state. Google News depth-100 searches cost $0.012 each; organic
+About $2.50 a month in steady state with these 14 queries. Google News depth-100 searches cost $0.012 each; organic
 `site:` searches $0.04.
+
+**Estimate with the wider archive queries (2027-01-01, not measured):** 28 daily queries.
+
+| Job | Basis | A day | A 31-day month | Monthly cap |
+|---|---|---|---|---|
+| discover | 28 searches at the measured $0.0027, headline checks assumed three times the measured $0.002 | $0.08 | ~$2.5 | $15 |
+| fetch_and_enrich | assumed 300 new articles at $0.0005 (measured $0.0003–0.0004, now a longer prompt) | $0.15 | ~$4.7 | $30 |
+
+Half of a cap is reached at about $0.006 a search plus $0.07 of headline checks a day, or at about 970
+new articles a day. Each run's `counts` (and `press-db report`, column `by_class`) has the real numbers:
+articles and cost per class (price, archive only, unrelated) and new items and cost of the narrow and broad queries.
 
 ## News archive output
 
@@ -171,7 +182,7 @@ Journalists with a suppressed address are left out.
 | File | Contents |
 |---|---|
 | `config/settings.yaml` | database path, user agent, fetch order, LLM model, Google settings, budgets, prices, schedule, reader-letter sections |
-| `config/topics/electricity_prices.yaml` | topic description for the LLM, search queries (fi, sv), per-outlet site query, keyword regexes, angles, competitors and their aliases, agency bylines |
+| `config/topics/electricity_prices.yaml` | price description and wider `archive_description` for the LLM, search queries (`queries` and the daily-only `broad_queries`; fi, sv), per-outlet site query, keyword regexes, angles, competitors and their aliases, agency bylines |
 | `config/outlets.yaml` | seed outlets: domains, type, owner group, feeds, archive sitemaps, byline selector, email pattern and its source, staff pages, `ai_restricted` |
 | `config/test/settings.yaml` | the small test configuration |
 
@@ -181,8 +192,17 @@ staff page follows it (`email_pattern_source` records where). Add one by hand wh
 ## How it decides
 
 - **Relevance.** A headline (or URL slug) with a strong keyword is a candidate. A weak keyword
-  (`sähk…`, `energi…`) goes to a batched LLM headline check. The article-level LLM call then
-  decides `is_relevant`; passing mentions are rejected.
+  (`sähk…`, `energi…`, `Loviisa…`) goes to a batched LLM headline check against the topic's
+  `archive_description`. The one article-level LLM call then answers two questions; passing mentions
+  are rejected in both:
+  - `in_archive`: is the article electricity news for the archive (prices, production, nuclear power,
+    renewables, consumption, grids, policy; foreign news only with a substantive impact on Finland)?
+  - `is_relevant`: is it a price, contract or bill story (`description`)? Only these reach journalist
+    discovery, scoring and pitches, and they are always in the archive.
+
+  An answer that is not a plain true or false fails the article, and a later run tries it again (up to
+  `max_attempts`). An archive-only article keeps its angles and summary, but no byline, quoted sources or
+  competitors. A topic file without `archive_description` and `broad_queries` archives its price stories only.
 - **Author.** In order: JSON-LD `author`, meta tags (`article:author`, `author`, …), the outlet's
   byline element, and last the LLM reading the first 2,000 characters. `author_source` records the
   method. The LLM's names must appear in the text it saw. Agency bylines (STT, Lehtikuva,

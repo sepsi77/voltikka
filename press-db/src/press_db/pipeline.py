@@ -63,6 +63,16 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     rows = [dict(r) for r in conn.execute(sql, params)]
 
     def work(row: dict) -> Outcome:
+        before, kind = ledger.thread_spent(), "failed"
+        try:
+            out = fetch_and_classify(row)
+            if not out.retry:
+                kind = _class(out.enriched)
+            return out
+        finally:   # a failed article (retried later) has a cost too
+            ledger.add_cost(f"cost_{kind}", ledger.thread_spent() - before)
+
+    def fetch_and_classify(row: dict) -> Outcome:
         outlet = outlets.get(row["outlet_id"])
         cfg = outlet["config"]
         out = Outcome(row["id"])
@@ -149,6 +159,13 @@ def fetch_and_enrich(conn, settings, ledger, limit: int | None = None, retry_no_
     if stopped:
         ledger.error(stopped)
         raise BudgetExceeded(stopped)
+
+
+def _class(enriched: dict) -> str:
+    """The ledger's article classes: relevant (a price story), archive_only or unrelated."""
+    if enriched["is_relevant"]:
+        return "relevant"
+    return "archive_only" if enriched.get("in_archive") else "unrelated"
 
 
 def _enriched_this_run(conn, row: dict) -> str | None:
@@ -256,7 +273,9 @@ def apply(conn, outlets: Outlets, row: dict, o: Outcome, ledger, sections: dict)
     evidence.store(conn, article_id, waiting)
     conn.execute("COMMIT")
     ledger.count("enriched")
-    ledger.count("relevant" if relevant else "not_relevant")
+    ledger.count(_class(e))
+    if not relevant:
+        ledger.count("not_relevant")
     return True
 
 

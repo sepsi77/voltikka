@@ -6,6 +6,7 @@ import csv
 import random
 
 from . import evidence
+from .db import jload
 
 
 def coverage(conn) -> list[dict]:
@@ -50,12 +51,27 @@ def authors(conn) -> list[dict]:
 
 
 def costs(conn, last: int = 20) -> list[dict]:
-    return [dict(r) for r in conn.execute(
+    rows = [dict(r) for r in conn.execute(
         """SELECT r.id, r.job, r.started_at, r.status, r.api_cost_estimate,
                   (SELECT group_concat(service || '=' || printf('%.4f', c) || ' (' || n || ')', ', ') FROM
                      (SELECT service, SUM(cost_usd) AS c, COUNT(*) AS n FROM api_calls
-                      WHERE run_id = r.id GROUP BY service)) AS by_service
+                      WHERE run_id = r.id GROUP BY service)) AS by_service,
+                  r.counts AS by_class
            FROM runs r ORDER BY r.id DESC LIMIT ?""", (last,))]
+    for row in rows:
+        row["by_class"] = _by_class(jload(row["by_class"], {}) or {})
+    return rows
+
+
+def _by_class(counts: dict) -> str | None:
+    """Enriched articles per class, and new Google results per kind of query, each with its cost. Runs
+    from before VOL-125 have no costs per class."""
+    parts = [(label, counts.get(key), counts.get(f"cost_{key}"))
+             for label, key in (("price", "relevant"), ("archive only", "archive_only"), ("unrelated", "unrelated"))]
+    parts += [(kind, counts.get(f"google_{kind}_items_new", 0), counts[f"google_{kind}_cost"])
+              for kind in ("narrow", "broad") if f"google_{kind}_cost" in counts]
+    return ", ".join(f"{label}={n or 0}" + (f" (${cost:.4f})" if cost is not None else "")
+                     for label, n, cost in parts if n or cost) or None
 
 
 def spot_check_sample(conn, out_path: str, n: int = 30, seed: int | None = None) -> int:

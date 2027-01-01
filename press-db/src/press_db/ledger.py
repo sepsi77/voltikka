@@ -22,8 +22,9 @@ class Ledger:
         self.job = job
         self.cap = monthly_cap
         self._lock = threading.Lock()
+        self._thread = threading.local()
         self._pending: list[tuple] = []
-        self.counts: dict[str, int] = {}
+        self.counts: dict[str, float] = {}   # cost_* and *_cost keys hold USD
         self.errors: list[str] = []
         # kind -> [succeeded, failed] for job items: Google searches (DataForSEO), feeds, Google
         # links, articles (fetch + LLM). A kind with work and no success fails the job. Raw API call
@@ -53,9 +54,19 @@ class Ledger:
 
     # Called from any thread after a call.
     def record(self, service: str, endpoint: str, ok: bool, cost: float) -> None:
+        self._thread.spent = self.thread_spent() + cost
         with self._lock:
             self.spent_run += cost
             self._pending.append((self.run_id, self.job, service, endpoint, int(ok), cost, now()))
+
+    def thread_spent(self) -> float:
+        """USD recorded by the calling thread. The difference over one item's work is that item's cost;
+        spent_run also holds what the other threads spent meanwhile."""
+        return getattr(self._thread, "spent", 0.0)
+
+    def add_cost(self, key: str, usd: float) -> None:
+        with self._lock:
+            self.counts[key] = round(self.counts.get(key, 0) + usd, 8)
 
     def outcome(self, kind: str, ok: bool) -> None:
         with self._lock:

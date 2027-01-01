@@ -1,4 +1,5 @@
-# Small test configuration: two queries, three outlets, a separate database, low budgets.
+# Small test configuration: two price and two wider queries per language, three outlets, a separate
+# database, low budgets.
 # Run: uv run press-db --settings config/test/settings.yaml run-all
 extends: ../settings.yaml
 database: ../../data/test.db

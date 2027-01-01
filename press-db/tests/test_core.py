@@ -134,7 +134,8 @@ def test_parse_rss_and_news_sitemap():
 
 # -- enrichment validation ---------------------------------------------------------------------
 def test_clean_drops_names_not_in_text(settings):
-    result = {"is_relevant": True, "angles": ["spot_market", "made_up"], "summary_fi": "Tiivistelmä.",
+    result = {"is_relevant": True, "in_archive": True, "angles": ["spot_market", "made_up"],
+              "summary_fi": "Tiivistelmä.",
               "quoted_sources": [{"organisation": "Fingrid", "person_name": "Keksitty Henkilö", "person_title": "x"},
                                  {"organisation": None, "person_name": "Jukka Ruusunen", "person_title": "toimitusjohtaja"}],
               "competitors_mentioned": ["Fortum", "Unknown Co"], "mentions_voltikka": False,
@@ -1250,7 +1251,8 @@ def test_links_voltikka_reads_hrefs_in_the_content_root():
 
 
 def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
-    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+    base = {"is_relevant": True, "in_archive": True, "angles": ["spot_market"], "summary_fi": "x",
+            "quoted_sources": [],
             "competitors_mentioned": []}
     said = clean(settings, {**base, "mentions_voltikka": True}, shown_text="Sähkön hinta nousee.",
                  byline_text="", agency_names=AGENCIES)
@@ -1263,7 +1265,8 @@ def test_clean_keeps_the_alias_match_apart_from_the_model_flag(settings):
 @pytest.mark.parametrize("text", ["Voltikan mukaan hinnat nousevat.", "Tiedot ovat Voltikasta.",
                                   "Kerroimme Voltikalle."])
 def test_an_inflected_voltikka_sets_the_alias_match(settings, text):
-    base = {"is_relevant": True, "angles": ["spot_market"], "summary_fi": "x", "quoted_sources": [],
+    base = {"is_relevant": True, "in_archive": True, "angles": ["spot_market"], "summary_fi": "x",
+            "quoted_sources": [],
             "competitors_mentioned": [], "mentions_voltikka": False}
     assert clean(settings, base, shown_text=text, byline_text="", agency_names=AGENCIES)["voltikka_alias_match"]
 

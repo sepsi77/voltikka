@@ -113,13 +113,14 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - `src/press_db/cli.py`: commands and job wrappers (`_job` creates the `runs` row and ledger).
 - `ledger.py`: run records, `api_calls` log, monthly budget caps. Workers record into a buffer;
   only the main thread writes SQLite.
-- `discover.py`: Google News (DataForSEO), organic `site:` backfill, RSS/news sitemaps, archive
+- `discover.py`: Google News (DataForSEO; the topic's `queries`, and `broad_queries` in the daily
+  window only), organic `site:` backfill, RSS/news sitemaps, archive
   sitemaps, keyword + LLM headline screening, Google-link resolution (`promote`).
 - `net.py`: robots.txt-aware fetching (direct → Firecrawl → Decodo), per-host politeness, Google
   `goto` redirect resolution including the JavaScript interstitial's `redirectUrl`.
 - `extract.py` + `bylines.py`: JSON-LD → meta → byline element; byline splitting, agency
   detection, name validation.
-- `enrich.py`: the one LLM call per article and its validation (`clean`).
+- `enrich.py`: the one LLM call per article (both classifications) and its validation (`clean`).
 - `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, `reclassify`. It links no journalist and
   no syndicated copy since VOL-125.
 - `evidence.py`: private byline evidence (`pending_bylines`, migration 008) between `enrich` and
@@ -192,8 +193,9 @@ other internal workflows. README "News archive output" has the contract for cons
 - **Job failure rule:** the ledger counts success and failure per kind of work (`google_search`,
   `feed`, `google_link`, `article`); a kind with work and no success makes the job `failed`. The
   CLI exits non-zero for `failed` and `budget_stopped`, which Temporal reports to Sentry.
-- **Google-link retries:** a failed resolution is retried for 9 days, so a weekly run gets one
-  more try. The promote dedupe key includes the publisher Google names (`outlet_hint`, migration
+- **Google-link retries:** a failed resolution is retried in every run for 9 days
+  (`RESOLVE_RETRY_DAYS`). The tries go straight to Google and cost nothing. The
+  promote dedupe key includes the publisher Google names (`outlet_hint`, migration
   004), so identical wire copies of two outlets stay separate.
 - **Exports agree:** press-db's CSV and the Filament page use the same 365-day window capped at
   now, the newest copy of a syndicated story (lower article id on a date tie), suppressed
@@ -208,6 +210,24 @@ other internal workflows. README "News archive output" has the contract for cons
 - **Google result URLs are `google.com/goto` redirects.** Some answer with a JavaScript page whose
   `var redirectUrl='...'` must be followed. One article found by several queries has the same title,
   snippet and date; only one of those links is resolved.
+- **Two classifications, one call (VOL-125, `enrich.clean`).** `is_relevant` stays the price, contract
+  and bill decision, from the topic's `description`; do not widen that text, because journalists,
+  scoring, pitches and the tally read the flag. `in_archive` comes from `archive_description`, which
+  also is the topic of the headline check (`discover.SCREEN_SYSTEM`), so it must keep covering
+  everything in `description`. A price story is always in the archive. Rules:
+  - Both must be JSON booleans. Anything else raises and the article takes the normal failed/`attempts`
+    path; a string such as "false" must never count as an answer. There is no second request within
+    the run: the model runs at temperature 0, and the next run asks again.
+  - An archive-only article keeps its angles but stores no quoted sources, competitors or byline.
+  - `broad_queries` run only in the daily window: the coverage grows forward, and a backfill stays a
+    price backfill (its archive sitemaps do use the wider keywords).
+  - A strong keyword skips the headline check and costs an article call. Keep strong patterns specific
+    (Olkiluoto and Loviisa only with a plant word) and put ambiguous stems in weak;
+    `tests/test_classify.py` has the counter-examples.
+  - Ledger counts: `relevant`, `archive_only`, `unrelated` (`not_relevant` = the last two) with
+    `cost_<class>`, and `cost_failed` for articles without a classification; `google_narrow_*` and
+    `google_broad_*` for calls, new items and cost (an item two queries find counts for both). Costs
+    use `Ledger.thread_spent()` differences, because `spent_run` mixes the worker threads.
 - **Pending byline evidence (VOL-125, `evidence.py`, `match.py`).** An article is usable news as soon
   as `enrich` commits it; its authors are linked later by the weekly `press-db match`. `apply` writes
   the article and its `pending_bylines` row (validated names, author URLs, raw byline) in one

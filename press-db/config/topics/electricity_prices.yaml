@@ -1,5 +1,8 @@
 # Topic: electricity prices in Finland. Copy this file to add another topic and point
 # settings.yaml `topic:` at it.
+# description decides price relevance (is_relevant: journalists, scoring, pitches). The optional
+# archive_description decides what the wider news archive keeps (in_archive) and is the topic of the
+# headline check; without it the archive holds only the price stories.
 key: electricity_prices
 name: Sähkön hinta Suomessa
 description: >
@@ -10,6 +13,16 @@ description: >
   An article counts only when Finnish electricity prices, contracts or bills are a main subject,
   not a passing mention (for example a data-centre story that mentions the electricity price once
   is not relevant; a story about Swedish prices is relevant only when it explains the effect on Finland).
+
+archive_description: >
+  News about electricity in Finland: electricity and spot prices, Nord Pool, retail contracts and bills,
+  grid transfer fees, electricity companies, electricity taxes and subsidies, and the weather, supply and
+  policy factors that move prices; electricity production and power plants; nuclear power, for example
+  reactor maintenance and outages; renewables such as wind, solar and hydro power; electricity
+  consumption and demand; the transmission grid, distribution networks, cross-border connections and
+  power cuts; and electricity policy. A foreign development counts only when it has a substantive impact
+  on electricity in Finland. An article counts only when one of these is a main subject, not a passing
+  mention.
 
 # Google News queries (DataForSEO). Keys are the query language.
 queries:
@@ -29,6 +42,25 @@ queries:
   sv:
     - elpris Finland
     - börsel
+
+# Wider queries for the news archive, run only in the daily window, never in a backfill.
+broad_queries:
+  fi:
+    - ydinvoima
+    - Olkiluoto reaktori
+    - Loviisan ydinvoimala
+    - tuulivoima
+    - aurinkovoima
+    - sähköntuotanto
+    - sähkönkulutus
+    - sähköverkko
+    - datakeskus sähkö
+    - energiapolitiikka sähkö
+  sv:
+    - kärnkraft Finland
+    - vindkraft Finland
+    - elproduktion Finland
+    - elnät Finland
 
 # Per-outlet backfill query, run as "site:<domain> <query>".
 site_query:
@@ -68,12 +100,49 @@ keywords:
     - '\belbolag'
     - '\belmarknad'
     - '\belnatsavgift'
+    # Wider electricity news (the archive): only words that are specific on their own. A strong match
+    # skips the headline check and costs one article call, so ambiguous stems go to weak.
+    - '\b(pien)?ydin(voima|reaktor)'
+    - '\b(meri)?tuuli(voima|puisto|sahko)'
+    - '\baurinko(voima|paneel|sahko)'
+    - '\bvesivoima'
+    - '\bsahkon ?(tuotan|tuotto|kulutu|tuonti|tuonni|vienti|vienni|jakelu|riittavy)'
+    - '\bsahko(verko|verkk|katko|pula)'
+    - '\bkantaverk'
+    - '\bvoimajoh[td]o'
+    - '\bkulutusjousto'
+    - '\bestlink'
+    - '\bfennovoima'
+    # Olkiluoto and Loviisa (Lovisa) are also places: only together with a reactor or plant word.
+    - '\bol[123]\b'
+    - '\bolkiluo[td]\w* [123]\b'
+    - '\b(olkiluo[td]|loviisa|lovisa)\w*( \w+){0,3} (reaktor|voimala|ydinjat|ydinlaito|karnavfall|kraftverk)'
+    - '\b(reaktor|voimala|ydinjat|ydinlaito|karnavfall|kraftverk)\w*( \w+){0,3} (olkiluo[td]|loviisa|lovisa)'
+    - '\bkarn(kraft|reaktor)'
+    - '\b(havs)?vind(kraft|park)'
+    - '\bsol(kraft|panel|el\b)'
+    - '\bvattenkraft'
+    - '\bel(produktion|forbrukning|konsumtion|avbrott|brist\b)'
+    - '\bstromavbrott'
+    - '\b(elnat|stamnat)'
   weak:
     - '\bsahk'
     - '\benergi'
     - '\bkwh\b'
     - '\bmwh\b'
     - '\bel(en|et|nat\w*|produktion|forbrukning)\b'
+    - '\bolkiluo[td]'
+    - '\b(loviisa|lovisa)'
+    - '\breaktor'
+    - '\bydinjat'
+    - '\bkarnavfall'
+    - '\bvoimala'
+    - '\bvoimalinj'
+    - '\baurinkopuisto'
+    - '\bkraftverk'
+    - '\bdatakesku'
+    - '\bdatacent(er|ral)'
+    - '\bmerikaapel'
 
 angles:
   - consumer_advice
@@ -84,6 +153,11 @@ angles:
   - energy_companies
   - weather_supply
   - household_cost_of_living
+  - electricity_production
+  - nuclear_power
+  - renewables
+  - electricity_consumption
+  - electricity_grid
   - other
 
 # Name → aliases (matched case-insensitively on word boundaries in the article text).

@@ -177,7 +177,8 @@ def test_daily_run_then_match_with_only_the_remote_services_stubbed(conn, settin
         def __init__(self, *a): pass
         def json(self, system, user):
             calls.append("llm")
-            return {"is_relevant": True, "angles": [], "summary_fi": "Tiivistelmä.", "quoted_sources": []}
+            return {"is_relevant": True, "in_archive": True, "angles": [], "summary_fi": "Tiivistelmä.",
+                    "quoted_sources": []}
 
     monkeypatch.setattr(pipeline, "Net", FakeNet)
     monkeypatch.setattr(pipeline, "LLM", FakeLLM)
