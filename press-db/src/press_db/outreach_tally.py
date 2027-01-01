@@ -209,9 +209,13 @@ def stories(conn) -> list[dict]:
             "(SELECT group_concat(journalist_id) FROM article_authors WHERE article_id = a.id) AS authors "
             "FROM articles a LEFT JOIN outlets o ON o.id = a.outlet_id WHERE a.status = 'enriched' "
             "AND a.published_at IS NOT NULL AND (a.voltikka_alias_match = 1 OR a.links_voltikka = 1)"):
-        published = _helsinki(a["published_at"])
+        try:
+            published = _helsinki(a["published_at"])
+            since = published - STORY_WINDOW
+        except (ValueError, OverflowError):
+            continue   # an impossible date (2027-02-30, 0001-01-01): left out like an article without one
         authors = [int(x) for x in (a["authors"] or "").split(",") if x]
-        if not any(published - STORY_WINDOW <= at <= published for j in authors for at in firsts.get(j, [])):
+        if not any(since <= at <= published for j in authors for at in firsts.get(j, [])):
             continue
         current = best.get(a["story"])
         if current is None or (published, a["id"]) < (current["date"], current["id"]):

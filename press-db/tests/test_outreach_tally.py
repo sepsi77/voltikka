@@ -363,3 +363,21 @@ def test_an_article_title_mentions_nobody_in_task_buddy(conn, outreach_settings,
     assert "Voltikka ja @\u200dpress-outreach kommentoivat" in november
     assert parse_mentions(november) == []
     assert parse_mentions("@press-outreach") == ["press-outreach"]   # the port does find a mention
+
+
+def test_a_mention_with_an_impossible_date_does_not_stop_the_month(conn, outreach_settings, fake_taskbuddy):
+    """Earlier versions stored dates without a calendar check. Such an article needs no author and no
+    first message to stop every month, so it is left out like an article without a date."""
+    _november(conn)
+    a = _outlet(conn, "x")
+    j = _journalist(conn, "Kaksi Toimittaja", a)
+    _sent_first(conn, j, a, date(2026, 11, 2), "pitch:2026-W45", kind="pitch")
+    _article(conn, j, a, date(2026, 11, 15), title="Kelvollinen juttu", mentions=1)
+    for n, published in enumerate(["2027-02-30", "2027-02-30T10:00:00Z", "0001-01-01T00:00:00Z", "0001-03-01", "9999-12-31T23:59:59Z"]):
+        bad = _article(conn, j, a, date(2026, 11, 16), title=f"Rikki {n}", mentions=1)
+        conn.execute("UPDATE articles SET published_at = ? WHERE id = ?", (published, bad))
+        conn.execute("DELETE FROM article_authors WHERE article_id = ?", (bad,))
+    assert _tally(conn, outreach_settings) == (["2026-11"], "ok")
+    assert _tally(conn, outreach_settings, ready=False) == ([], "ok")
+    [text] = _comments(fake_taskbuddy)
+    assert "Kelvollinen juttu" in text and "Rikki" not in text
