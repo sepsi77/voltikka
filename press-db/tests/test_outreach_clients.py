@@ -50,7 +50,7 @@ def test_migration_007_reaches_a_database_at_version_6(tmp_path):
     old.execute("INSERT INTO articles (topic, canonical_url, outlet_id, discovered_at, discovered_via) "
                 "VALUES ('t', 'https://yle.fi/a/1', 1, 'x', 'rss')")
     migrate(old)
-    assert max(r[0] for r in old.execute("SELECT version FROM schema_version")) == 7
+    assert 7 in {r[0] for r in old.execute("SELECT version FROM schema_version")}
     assert old.execute("SELECT links_voltikka FROM articles").fetchone()[0] is None
     assert "outreach_threads" in {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import random
 
+from . import evidence
+
 
 def coverage(conn) -> list[dict]:
     return [dict(r) for r in conn.execute(
@@ -23,18 +25,20 @@ def coverage(conn) -> list[dict]:
 
 def authors(conn) -> list[dict]:
     """Author extraction on relevant journalism per outlet: person named, any byline, by method.
-    Reader letters, sponsored content, e-paper pages and broadcast clips are excluded."""
+    Reader letters, sponsored content, e-paper pages and broadcast clips are excluded. An article
+    whose people still wait for `press-db match` has a person."""
+    waiting = "EXISTS (SELECT 1 FROM pending_bylines p WHERE p.article_id = a.id AND p.people != '[]')"
     out = []
     for r in conn.execute(
-        """SELECT o.key AS outlet, o.core, COUNT(*) AS relevant,
+        f"""SELECT o.key AS outlet, o.core, COUNT(*) AS relevant,
                   SUM(EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id)
-                      OR (a.anonymised = 1)) AS with_person,
+                      OR (a.anonymised = 1) OR {waiting}) AS with_person,
                   SUM(a.author_source != 'none') AS with_byline,
                   SUM(a.fetch_method = 'none') AS not_fetched,
                   SUM(a.author_source = 'jsonld') AS jsonld, SUM(a.author_source = 'meta') AS meta,
                   SUM(a.author_source = 'html') AS html, SUM(a.author_source = 'llm') AS llm,
                   SUM(a.agency_bylines != '[]' AND NOT EXISTS (SELECT 1 FROM article_authors aa
-                      WHERE aa.article_id = a.id)) AS agency_only
+                      WHERE aa.article_id = a.id) AND NOT {waiting}) AS agency_only
            FROM articles a JOIN outlets o ON o.id = a.outlet_id
            WHERE a.is_relevant = 1 AND a.content_type = 'article'
            GROUP BY o.id ORDER BY o.core DESC, relevant DESC"""):
@@ -69,8 +73,10 @@ def spot_check_sample(conn, out_path: str, n: int = 30, seed: int | None = None)
                    (SELECT group_concat(j.full_name, '; ') FROM article_authors aa JOIN journalists j
                     ON j.id = aa.journalist_id WHERE aa.article_id = a.id) AS authors
                    FROM articles a JOIN outlets o ON o.id = a.outlet_id WHERE a.id = ?""", (article_id,)).fetchone()
+            waiting = evidence.load(conn, article_id)   # not linked yet: the names the match will use
+            authors = a["authors"] or ("; ".join(waiting.people) if waiting else "")
             w.writerow([a["id"], a["outlet"], a["canonical_url"], a["title"], (a["published_at"] or "")[:10],
-                        a["is_relevant"], a["angles"], a["author_source"], a["authors"] or "",
+                        a["is_relevant"], a["angles"], a["author_source"], authors,
                         a["agency_bylines"], a["llm_scope"], a["fetch_method"], "", "", ""])
     return len(sample)
 

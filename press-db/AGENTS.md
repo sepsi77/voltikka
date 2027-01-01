@@ -120,7 +120,12 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - `extract.py` + `bylines.py`: JSON-LD → meta → byline element; byline splitting, agency
   detection, name validation.
 - `enrich.py`: the one LLM call per article and its validation (`clean`).
-- `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, syndication linking.
+- `pipeline.py`: `fetch_and_enrich`, canonical-URL merging, `reclassify`. It links no journalist and
+  no syndicated copy since VOL-125.
+- `evidence.py`: private byline evidence (`pending_bylines`, migration 008) between `enrich` and
+  `match`, and its redaction.
+- `match.py`: `press-db match` (job `match`, `cli.job_match`): `match_article` links the waiting
+  authors, `link_syndication` groups copies.
 - `people.py`: journalist resolution, manual merge, GDPR delete (`delete`) and its external clean-up
   (`erasure_cleanup`, CLI `erasure-cleanup`; table `erasure_leftovers`, migration 007).
 - `contacts.py`, `scoring.py` (freshness), `export.py`, `report.py`.
@@ -185,6 +190,39 @@ Canonical copy of the mailbox's operating facts (user requirement 2026-12-06; Ta
 - **Google result URLs are `google.com/goto` redirects.** Some answer with a JavaScript page whose
   `var redirectUrl='...'` must be followed. One article found by several queries has the same title,
   snippet and date; only one of those links is resolved.
+- **Pending byline evidence (VOL-125, `evidence.py`, `match.py`).** An article is usable news as soon
+  as `enrich` commits it; its authors are linked later by the weekly `press-db match`. `apply` writes
+  the article and its `pending_bylines` row (validated names, author URLs, raw byline) in one
+  transaction. Rules:
+  - Only a price story (`is_relevant = 1`, `content_type = 'article'`) with a named person waits.
+    While it waits, `articles.byline_raw` is NULL. Agency-only and guest bylines wait for nobody, so
+    they are stored in `articles.byline_raw` at ingestion. An archive-only article
+    (`in_archive = 1`, `is_relevant = 0`) stores no byline. `agency_bylines` and `author_source` are
+    not personal and are always written at ingestion.
+  - Re-enrichment adds the new result's people to those already waiting (an alias URL in the same
+    run), and drops the evidence when the article is no longer a price story. `reclassify` drops it
+    for pages that are not articles, `match` checks eligibility again, and a folded duplicate row
+    takes its evidence with it (cascade).
+  - **Redaction** covers the names, the author URLs and the raw string, which can name people who
+    were not parsed as authors (a photographer). Only name hashes are stored, so `_redact_raw` hashes
+    every run of up to six words. It runs at capture, in `suppress --name`
+    (`people.suppress_name`), in `people.delete` and in `match`. `apply` takes `BEGIN IMMEDIATE`
+    before it reads the suppressions, so a name suppressed during an enrich run never stays.
+  - `people.delete` also anonymises waiting articles that `match` would link to the person
+    (`people.resolve`, the one identity rule), as it does linked ones. With `--no-suppress` (a
+    misparsed name) only those articles lose the name; otherwise every waiting byline does.
+  - `report` and `spot-check` treat a waiting person as an author.
+- **`match` run contract (VOL-125):** one cutoff (`enriched_at`) is taken at the start; later
+  articles wait for the next run. One `BEGIN IMMEDIATE` transaction per article, then the grouping
+  in its own, always, so links missing after a crash are made up without any waiting row. A failure
+  rolls back only its own article, and the run then ends `failed`: `runs` status `ok` means that
+  everything up to the start is matched and grouped.
+- **Syndication groups stay flat (VOL-125, `match.link_syndication`).** A copy points to a lower
+  article id, and an article can be matched weeks after newer copies were grouped. When a group's
+  canonical article itself gets a canonical article, its copies move there too; a chain 8 → 7 → 5
+  would count one story twice, because every reader uses `COALESCE(syndication_of, id)`. Waiting
+  articles are left out (their authors are unknown, so they would look like articles without a
+  byline), as are archive-only and post-cutoff ones. Existing links are never cleared.
 - **Same name at an unrelated outlet is never merged automatically** (`possible_move` + review).
   Same owner group (`group` in outlets.yaml) is treated as syndication of the same person.
 - **`pipeline.reclassify` never hard-deletes a journalist with an outreach conversation** (VOL-58

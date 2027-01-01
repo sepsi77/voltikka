@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from press_db import people
+from press_db import cli, people
 from press_db.bylines import is_person_name, parse
 from press_db.config import load_settings
 from press_db.contacts import pattern_email
@@ -12,8 +12,8 @@ from press_db.discover import month_windows, parse_feed, record
 from press_db.enrich import clean
 from press_db.export import journalists_csv
 from press_db.extract import extract
+from press_db.match import link_syndication
 from press_db.outlets import Outlets, sync
-from press_db.pipeline import link_syndication
 from press_db.text import fold, screen
 from press_db.urls import normalize_url
 
@@ -228,7 +228,7 @@ def test_syndicated_copies_link_to_one_story(conn):
     a2, ess = _article(conn, "https://ess.fi/u/1", "ess", title="Pörssisähkö kallistuu huomenna rajusti!")
     for aid in (a1, a2):
         conn.execute("UPDATE articles SET agency_bylines = '[\"STT\"]' WHERE id = ?", (aid,))
-    assert link_syndication(conn, "electricity_prices") == 1
+    assert link_syndication(conn, "electricity_prices", now()) == 1
     assert conn.execute("SELECT syndication_of FROM articles WHERE id = ?", (a2,)).fetchone()[0] == a1
 
 
@@ -269,7 +269,7 @@ def test_google_goto_follows_redirect_and_interstitial(settings):
     assert net._follow_google("https://www.google.com/goto?url=first", client) == "https://www.kaleva.fi/x/1"
 
 
-def test_apply_stores_enrichment_and_links_authors(conn):
+def test_apply_stores_enrichment_and_match_links_authors(conn, settings):
     from press_db.extract import Extracted
     from press_db.outlets import Outlets
     from press_db.pipeline import Outcome, apply
@@ -289,6 +289,7 @@ def test_apply_stores_enrichment_and_links_authors(conn):
     apply(conn, Outlets(conn), row, o, L(), {})
     a = conn.execute("SELECT status, content_type, author_source FROM articles WHERE id = ?", (aid,)).fetchone()
     assert tuple(a) == ("enriched", "article", "jsonld")
+    assert cli.job_match(conn, settings) == "ok"
     assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE article_id = ?", (aid,)).fetchone()[0] == 1
 
 
@@ -596,7 +597,7 @@ def test_run_all_runs_every_job_then_fails(settings, monkeypatch):
     assert cli.main(["--settings", str(settings.path), "run-all"]) == 1   # enrich was budget_stopped
 
 
-def test_fold_into_unenriched_article_keeps_the_enrichment(conn):
+def test_fold_into_unenriched_article_keeps_the_enrichment(conn, settings):
     from press_db.extract import Extracted
     from press_db.pipeline import Outcome, apply
 
@@ -619,6 +620,7 @@ def test_fold_into_unenriched_article_keeps_the_enrichment(conn):
     assert conn.execute("SELECT COUNT(*) FROM articles WHERE id = ?", (dup,)).fetchone()[0] == 0
     a = conn.execute("SELECT status, canonical_url, summary_fi FROM articles WHERE id = ?", (survivor,)).fetchone()
     assert tuple(a) == ("enriched", "https://yle.fi/a/74-1", "x")
+    assert cli.job_match(conn, settings) == "ok"
     assert conn.execute("SELECT COUNT(*) FROM article_authors WHERE article_id = ?", (survivor,)).fetchone()[0] == 1
     assert conn.execute("SELECT article_id FROM article_urls WHERE url = 'https://yle.fi/a/74-1-copy'").fetchone()[0] == survivor
 

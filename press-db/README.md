@@ -37,9 +37,10 @@ Production runs the first four weekly, in this order (see "Production" below).
 | Command | Schedule | What it does |
 |---|---|---|
 | `press-db discover` | weekly | Google News for each query (past week), outlet RSS feeds and news sitemaps, keyword + LLM headline screening, Google-link resolution |
-| `press-db enrich` | weekly, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call, link journalists, link syndicated copies |
+| `press-db enrich` | weekly, after discover | `fetch_and_enrich`: fetch each new article, extract metadata and byline, one LLM call. The named authors of price stories wait for `match` |
 | `press-db contacts` | weekly | outlet email patterns, staff pages, author pages and the social handles they link to, then email verification |
 | `press-db freshness` | weekly | primary outlet, `inactive_at_outlet` after 120 days without a byline, topic scores |
+| `press-db match` | weekly, after enrich | local only (no fetch, no LLM, no keys): link the waiting authors to journalists, then link syndicated copies. Ends `failed` (exit 1) when an article or the grouping failed; the next run retries what is left |
 | `press-db backfill` | first run | 12 Google News month windows per query, per-outlet `site:` searches, archive sitemaps |
 | `press-db run-all [--backfill]` | — | discover → enrich → freshness → contacts in one command |
 

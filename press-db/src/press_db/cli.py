@@ -6,8 +6,8 @@ import argparse
 import sqlite3
 import sys
 
-from . import (contacts, discover, export, outreach, outreach_mail, outreach_sync, outreach_tally, people, pipeline,
-               report, scoring)
+from . import (contacts, discover, export, match, outreach, outreach_mail, outreach_sync, outreach_tally, people,
+               pipeline, report, scoring)
 from .apis import LLM
 from .config import load_settings
 from .db import connect, now
@@ -75,6 +75,10 @@ def job_backfill(conn, settings, months: int, google: bool = True, archives: boo
 def job_enrich(conn, settings, limit=None, retry_no_author=False) -> str:
     return _job(conn, settings, "fetch_and_enrich",
                 lambda ledger: pipeline.fetch_and_enrich(conn, settings, ledger, limit, retry_no_author))
+
+
+def job_match(conn, settings) -> str:
+    return _job(conn, settings, "match", lambda ledger: match.run(conn, settings, ledger))
 
 
 def job_contacts(conn, settings) -> str:
@@ -148,10 +152,11 @@ def main(argv=None) -> int:
     b.add_argument("--months", type=int)
     b.add_argument("--no-google", action="store_true")
     b.add_argument("--no-archives", action="store_true")
-    e = sub.add_parser("enrich", help="fetch_and_enrich: fetch, extract, LLM-enrich and link journalists")
+    e = sub.add_parser("enrich", help="fetch_and_enrich: fetch, extract and LLM-enrich")
     e.add_argument("--limit", type=int)
     e.add_argument("--retry-no-author", action="store_true",
                    help="re-read relevant fetched articles that have no byline (after a selector fix)")
+    sub.add_parser("match", help="weekly, local: link waiting bylines to journalists and syndicated copies")
     sub.add_parser("reclassify", help="apply content_types to stored articles (after editing them)")
     sub.add_parser("contacts", help="weekly contact enrichment")
     sub.add_parser("freshness", help="monthly: primary outlet, inactive status, topic scores")
@@ -240,6 +245,8 @@ def main(argv=None) -> int:
                                      google=not args.no_google, archives=not args.no_archives))
     elif args.cmd == "enrich":
         statuses.append(job_enrich(conn, settings, args.limit, args.retry_no_author))
+    elif args.cmd == "match":
+        statuses.append(job_match(conn, settings))
     elif args.cmd == "reclassify":
         print(pipeline.reclassify(conn, settings))
     elif args.cmd == "contacts":
@@ -300,8 +307,7 @@ def main(argv=None) -> int:
                          (args.email.strip().lower(), args.reason, now()))
             print(f"suppressed {args.email}")
         if args.name:
-            conn.execute("INSERT OR REPLACE INTO suppressed_names (name_hash, reason, added_at) VALUES (?, ?, ?)",
-                         (people.name_hash(args.name), args.reason, now()))
+            people.suppress_name(conn, args.name, args.reason)
             print("suppressed the name (stored as a hash)")
     elif args.cmd == "mark-email":
         result, raw = ("invalid", "bounced") if args.bounced else ("valid", "delivered")

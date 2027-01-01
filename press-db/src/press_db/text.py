@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -39,7 +40,14 @@ def name_key(name: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", name)).strip().casefold()
 
 
-def similarity(a: str, b: str) -> float:
+def name_hash(name: str) -> str:
+    return hashlib.sha256(name_key(name).encode()).hexdigest()
+
+
+def similar(a: str, b: str, at_least: float) -> bool:
+    """SequenceMatcher's ratio of the folded texts reaches at_least. Its two quick ratios are upper
+    bounds, so they only skip the slow comparison of clearly different texts."""
     from difflib import SequenceMatcher
 
-    return SequenceMatcher(None, fold(a), fold(b)).ratio()
+    m = SequenceMatcher(None, fold(a), fold(b))
+    return m.real_quick_ratio() >= at_least and m.quick_ratio() >= at_least and m.ratio() >= at_least
